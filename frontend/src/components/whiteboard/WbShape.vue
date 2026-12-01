@@ -383,6 +383,21 @@ const addrStyle = computed(() => ({
   width: `${Math.max(10, props.w - 62) - 16}px`,
   height: '14px',
 }))
+// Isian di tempat berukuran layar tetap (tinggi 44 px, huruf 16 px, lebar minimal 260 px) pada zoom berapa pun,
+// berpusat di kolom alamat, karena kolomnya hanya 14 px dunia dan pada zoom kecil tidak bisa disentuh atau dibaca.
+const addrInputStyle = computed(() => {
+  const k = 1 / (props.zoom || 1)
+  return {
+    left: '58px',
+    top: `${14 - 22 * k}px`,
+    width: `${Math.max(Math.max(10, props.w - 62) - 16, 260 * k)}px`,
+    height: `${44 * k}px`,
+    fontSize: `${16 * k}px`,
+    padding: `0 ${8 * k}px`,
+    borderRadius: `${4 * k}px`,
+    outlineWidth: `${2 * k}px`,
+  }
+})
 function startAddress() {
   if (!props.canWrite || lockedNotice()) return
   addrDraft.value = props.content.address ?? ''
@@ -862,8 +877,8 @@ const field = 'block w-full'
         type="text"
         maxlength="200"
         aria-label="Alamat halaman"
-        class="absolute rounded-sm bg-surface px-1 text-[11px] leading-[14px] text-ink outline-2 outline-mark"
-        :style="addrStyle"
+        class="absolute z-10 border border-line bg-surface text-ink outline outline-mark"
+        :style="addrInputStyle"
         data-address-input
         @keydown="onAddrKey"
         @blur="commitAddress"
