@@ -97,8 +97,10 @@ export type TaskCan = {
   move_to: TaskStatus[]
   // Pengguna ini PIC salah satu sub task (revisi 17). Hanya untuk teks; haknya sudah ada di move_to.
   subtask_pic: boolean
-  // Boleh menghentikan pengulangan, juga lewat pilihan di dialog hapus (revisi 31).
+  // Boleh menghentikan pengulangan, juga lewat pilihan di dialog hapus (revisi 31); juga pembuat task (revisi 58).
   stop_series: boolean
+  // Brief task induk hanya Manajer (FR-TASK-23), terpisah dari edit sejak revisi 58.
+  edit_brief: boolean
 }
 
 export type TaskHistoryItem = {

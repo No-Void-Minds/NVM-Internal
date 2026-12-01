@@ -343,11 +343,24 @@ func stopSeries(ctx context.Context, q *sqlc.Queries, actor Actor, taskID string
 // StopSeries menghentikan pengulangan dari task mana pun di seri itu. Hak mengatur jadwal mengikuti hak membuat
 // task (keputusan 5), jadi hanya Manajer. Kemunculan yang sudah ada tidak berubah.
 func (s *Service) StopSeries(ctx context.Context, actor Actor, taskID string) error {
-	if actor.Role != RoleManager {
+	if actor.Role != RoleManager && actor.Role != RoleStaff {
 		return errStopSeriesForbidden
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
+		// Pembuat task boleh menghentikan pengulangan task buatannya selama belum Completed (revisi 58).
+		if actor.Role != RoleManager {
+			cur, err := q.GetTaskForUpdate(ctx, taskID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
+			if err != nil {
+				return err
+			}
+			if !CanEditOwn(cur.RequestedBy == actor.ID, Status(cur.Status)) {
+				return errStopSeriesForbidden
+			}
+		}
 		ref, err := q.GetTaskSeriesRef(ctx, taskID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound

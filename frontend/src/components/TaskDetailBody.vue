@@ -1175,15 +1175,15 @@ const buttonSecondary =
           <p class="mt-2 text-sm whitespace-pre-line break-words">{{ task.description }}</p>
         </section>
 
-        <FileDropTarget as="section" :enabled="task.can.edit" @files="(f) => dropTargets.brief?.add(f)">
+        <FileDropTarget as="section" :enabled="task.can.edit_brief" @files="(f) => dropTargets.brief?.add(f)">
           <component :is="sectionTag" class="font-semibold">Lampiran brief</component>
           <AttachmentSection
             :ref="(el) => setDropTarget('brief', el)"
             :task-id="task.id"
             kind="brief"
             :items="briefs"
-            :can-upload="task.can.edit"
-            :can-delete="task.can.edit"
+            :can-upload="task.can.edit_brief"
+            :can-delete="task.can.edit_brief"
             @changed="onFilesChanged"
           />
         </FileDropTarget>

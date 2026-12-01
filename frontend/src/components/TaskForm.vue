@@ -431,7 +431,8 @@ const optionClass =
     <details class="rounded-card border border-line" :open="detailsOpen" @toggle="onDetailsToggle">
       <summary class="flex min-h-11 cursor-pointer items-center px-3 font-medium">Detail tambahan</summary>
       <div class="space-y-4 border-t border-line p-3">
-        <div>
+        <!-- Brief hanya Manajer (FR-TASK-23): saat mengubah, pembuat Staf tidak ditawari unggahan yang pasti ditolak. -->
+        <div v-if="!isEdit || task?.can.edit_brief">
           <p class="text-sm font-medium">Lampiran brief</p>
           <p v-if="existingBriefs" class="mt-1 text-sm text-ink-muted">
             Sudah ada {{ existingBriefs }} berkas. Unduh atau hapus dari detail task.

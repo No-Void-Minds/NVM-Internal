@@ -46,8 +46,8 @@ func TestStafMembuatTask(t *testing.T) {
 	}
 }
 
-// Revisi 27: pembuat task boleh mengubah dan menghapus task buatannya selama masih Requested. Setelah keluar
-// dari Requested, berlaku aturan biasa.
+// Revisi 27 dan 58: pembuat task boleh mengubah dan menghapus task buatannya di semua status kecuali Completed.
+// Aturan per status lengkap diuji TestPembuatSemuaStatus.
 func TestPembuatMengubahTaskRequested(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
@@ -80,18 +80,14 @@ func TestPembuatMengubahTaskRequested(t *testing.T) {
 		t.Fatalf("judul %q", d.Task.Title)
 	}
 
-	// Setelah pindah ke On Progress, pembuat yang bukan PIC tidak boleh lagi.
+	// Revisi 58: sesudah pindah ke On Progress pembuat yang bukan PIC tetap boleh mengubah.
 	if _, err := f.svc.Move(ctx, f.stafC, id, f.version(t, id), OnProgress, "", nil); err != nil {
 		t.Fatal(err)
 	}
-	_, err = f.svc.Update(ctx, f.stafA, id, UpdateInput{
+	if _, err := f.svc.Update(ctx, f.stafA, id, UpdateInput{
 		Title: "Diubah lagi", Urgency: "high", PICIDs: []int64{f.stafC.ID}, Version: f.version(t, id),
-	})
-	if !errors.Is(err, ErrForbidden) {
-		t.Fatalf("pembuat di On Progress harus ditolak, dapat %v", err)
-	}
-	if err := f.svc.Delete(ctx, f.stafA, id, f.version(t, id)); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("hapus di On Progress harus ditolak, dapat %v", err)
+	}); err != nil {
+		t.Fatalf("pembuat di On Progress harus boleh mengubah (revisi 58): %v", err)
 	}
 
 	// Manajer tetap boleh di status apa pun.

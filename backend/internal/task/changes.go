@@ -59,7 +59,8 @@ func canContribute(ctx context.Context, q *sqlc.Queries, actor Actor, id string)
 }
 
 // Update mengubah atribut task, daftar PIC, dan daftar sub task sekaligus. Manajer selalu boleh; pembuat task
-// boleh selama task masih Requested (revisi 27). Kedua daftar yang dikirim menggantikan daftar lama secara
+// boleh selama task belum Completed (revisi 58). Status tidak ikut diubah di sini (UpdateInput tidak punya status,
+// dan field status di permintaan diabaikan), jadi pembuat tidak bisa melewati alur Move. Kedua daftar yang dikirim menggantikan daftar lama secara
 // utuh. Divisi ikut PIC pertama sesudah perubahan.
 func (s *Service) Update(ctx context.Context, actor Actor, id string, in UpdateInput) (int32, error) {
 	if actor.Role != RoleManager && actor.Role != RoleStaff {
@@ -329,7 +330,8 @@ func (s *Service) Delete(ctx context.Context, actor Actor, id string, version in
 }
 
 // DeleteAndStopSeries menghapus task dan menghentikan serinya dalam satu transaksi (revisi 31): menghapus
-// kemunculan saja tidak menghentikan pengulangan, dan pemakai sering mengira sebaliknya. Hanya Manajer.
+// kemunculan saja tidak menghentikan pengulangan, dan pemakai sering mengira sebaliknya. Manajer, atau pembuat
+// task selama belum Completed (revisi 58).
 func (s *Service) DeleteAndStopSeries(ctx context.Context, actor Actor, id string, version int32) error {
 	return s.deleteTask(ctx, actor, id, version, true)
 }
@@ -337,9 +339,6 @@ func (s *Service) DeleteAndStopSeries(ctx context.Context, actor Actor, id strin
 func (s *Service) deleteTask(ctx context.Context, actor Actor, id string, version int32, stop bool) error {
 	if actor.Role != RoleManager && actor.Role != RoleStaff {
 		return errDeleteForbidden
-	}
-	if stop && actor.Role != RoleManager {
-		return errStopSeriesForbidden
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)

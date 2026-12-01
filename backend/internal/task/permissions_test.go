@@ -79,7 +79,8 @@ func TestMoveOptionsSubtaskRevision(t *testing.T) {
 	}
 }
 
-// Revisi 27: pembuat task boleh mengubah dan menghapus task buatannya selama masih Requested.
+// Revisi 27 dan 58: pembuat task boleh mengubah, menghapus, dan menghentikan pengulangan task buatannya di semua
+// status kecuali Completed.
 func TestHakPembuatTask(t *testing.T) {
 	if !CanCreateTask(RoleStaff) || !CanCreateTask(RoleManager) {
 		t.Fatal("Staf dan Manajer harus boleh membuat task")
@@ -88,26 +89,27 @@ func TestHakPembuatTask(t *testing.T) {
 		t.Fatal("Admin tidak boleh membuat task")
 	}
 
-	// Pembuat, masih Requested: boleh ubah dan hapus walau bukan PIC.
-	own := PermissionsFor(RoleStaff, false, false, true, Requested)
-	if !own.Edit || !own.Delete {
-		t.Fatalf("pembuat task di Requested: %+v", own)
-	}
-	// Status apa pun selain Requested: kembali ke aturan biasa.
-	for _, st := range []Status{OnProgress, Ready, Completed} {
-		c := PermissionsFor(RoleStaff, true, false, true, st)
-		if c.Edit || c.Delete {
-			t.Fatalf("pembuat task di %s tidak boleh ubah atau hapus: %+v", st, c)
+	// Pembuat, walau bukan PIC: boleh ubah, hapus, dan hentikan pengulangan sampai Ready; brief tetap Manajer.
+	for _, st := range []Status{Requested, OnProgress, Ready} {
+		own := PermissionsFor(RoleStaff, false, false, true, st)
+		if !own.Edit || !own.Delete || !own.StopSeries || own.EditBrief {
+			t.Fatalf("pembuat task di %s: %+v", st, own)
 		}
 	}
+	// Completed: kembali ke aturan biasa, hanya Manajer.
+	if c := PermissionsFor(RoleStaff, true, false, true, Completed); c.Edit || c.Delete || c.StopSeries {
+		t.Fatalf("pembuat task di Completed tidak boleh ubah, hapus, atau hentikan: %+v", c)
+	}
 	// Bukan pembuat: tidak dapat hak tambahan.
-	lain := PermissionsFor(RoleStaff, true, false, false, Requested)
-	if lain.Edit || lain.Delete {
-		t.Fatalf("Staf lain tidak boleh ubah atau hapus: %+v", lain)
+	for _, st := range []Status{Requested, OnProgress, Ready, Completed} {
+		lain := PermissionsFor(RoleStaff, true, false, false, st)
+		if lain.Edit || lain.Delete || lain.StopSeries {
+			t.Fatalf("PIC yang bukan pembuat di %s tidak boleh ubah, hapus, atau hentikan: %+v", st, lain)
+		}
 	}
 	// Manajer tetap boleh di status apa pun.
 	for _, st := range []Status{Requested, OnProgress, Ready, Completed} {
-		if c := PermissionsFor(RoleManager, false, false, false, st); !c.Edit || !c.Delete {
+		if c := PermissionsFor(RoleManager, false, false, false, st); !c.Edit || !c.Delete || !c.EditBrief {
 			t.Fatalf("Manajer di %s: %+v", st, c)
 		}
 	}

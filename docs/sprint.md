@@ -1998,6 +1998,29 @@ Audit operasi garis (sebelum revisi 55):
 - Editor daftar dan editor tabel: setiap aksi satu langkah undo, juga selama mode edit (`actionEdited` di `utils/wbShapes.ts`). Ketikan yang belum tersimpan disimpan sebagai langkah sendiri sebelum aksi keyboard (Enter menambah baris, Alt dan panah memindah), jadi ketikan dan pindah tidak tergabung dalam satu undo. Fokus sesudah tambah, hapus, atau pindah menunggu isi kartu diperbarui.
 - Kontras: teks tipe data dan "null" memakai ink-muted (minimal 5,01:1 di semua isian, terang dan gelap), tombol kunci aktif accent dengan teks on-accent (13,31:1), border tombol line (3,86:1 terang, 3,91:1 gelap). Ikon kunci dan pegangan digambar sendiri. Tanpa migrasi: kolom dan ujung garis ke kolom disimpan di jsonb yang sudah ada.
 
+## Sprint 12q: Pembuat task mengubah dan menghapus task buatannya (revisi 58)
+
+**Tujuan:** Staf yang membuat main task bisa mengubah dan menghapus task buatannya, tidak hanya selama Requested.
+
+**Aturan sebelum revisi 58 (dari kode):**
+- Ubah (`task.Service.Update`, `backend/internal/task/changes.go`) dan hapus (`deleteTask`, termasuk `Delete` dan `DeleteAndStopSeries`): Manajer di semua status; Staf hanya bila pembuat task (`requested_by`, diisi pelaku saat task dibuat) dan status Requested (`CanEditOwn` di `backend/internal/task/permissions.go`, revisi 27); Admin ditolak. Dicek dari baris yang sudah dikunci di transaksi. PIC yang bukan pembuat tidak boleh ubah atau hapus.
+- Hentikan pengulangan: hanya Manajer, baik lewat hapus dengan `stop_series` (dialog hapus, revisi 31) maupun `StopSeries` (`backend/internal/task/series.go`, rute `POST /api/tasks/:id/stop-series` dengan middleware `managerOnly`). Kemunculan task berulang dibuat ticker dengan `requested_by` pembuat serinya, jadi pembuat seri dihitung pembuat setiap kemunculan.
+- Status tidak pernah berubah lewat ubah: `UpdateInput` tidak punya field status, `PUT /api/tasks/:id` mengabaikan field yang tidak dikenal, dan status hanya berubah lewat `Move` dengan `CheckTransition`.
+- Frontend mengikuti `can.edit`, `can.delete`, dan `can.stop_series` dari server (`PermissionsFor`, dikirim di detail task) untuk tombol Ubah, Hapus, dan pilihan hentikan pengulangan (`TaskDetailBody.vue`). Bug: halaman detail task (`TaskPage.vue`) hanya merender form ubah untuk Manajer dan hanya memuat daftar akun untuk Manajer, jadi tombol Ubah di halaman detail tidak membuka apa pun bagi pembuat Staf, juga selama Requested. Papan task (`BoardPage.vue`) sudah merender form untuk semua yang boleh membuat task.
+
+- [x] S12q-01 `CanEditOwn`: pembuat task boleh mengubah dan menghapus task buatannya di semua status kecuali Completed. Task Completed tetap hanya Manajer. Aturan Manajer dan Admin tidak berubah; PIC yang bukan pembuat tidak mendapat hak baru.
+- [x] S12q-02 Hapus oleh pembuat memakai jalur yang sama dengan Manajer: dialog konfirmasi, pilihan "Hapus dan hentikan pengulangan" untuk task berulang (`can.stop_series` sekarang juga untuk pembuat), soft delete, audit log `task_deleted` (dan `series_stopped`), siaran papan task revisi 47 (rute `DELETE /api/tasks/:id` yang sama). `StopSeries` juga menerima pembuat selama belum Completed, dan middleware `managerOnly` di rute `stop-series` dilepas (hak dicek di service), supaya tombol Hentikan pengulangan di form ubah jalan untuk pembuat.
+- [x] S12q-03 Frontend: `TaskPage.vue` merender form ubah untuk semua yang boleh membuat task, dengan kandidat PIC dari `/api/people` untuk Staf, sama dengan papan task. Bagian brief di detail task dan di form ubah mengikuti `can.edit_brief` baru (brief task induk hanya Manajer, FR-TASK-23), bukan `can.edit`, supaya pembuat Staf tidak ditawari unggahan yang pasti ditolak.
+- [x] S12q-04 Test: `TestPembuatSemuaStatus` (pembuat Staf ubah dan hapus di Requested, On Progress, dan Ready, status tidak berubah lewat ubah, audit hapus; ditolak di Completed; PIC dan Staf lain ditolak 403; task berulang dengan stop_series oleh pembuat, ditolak untuk Staf lain; StopSeries oleh pembuat dan ditolak di Completed), `TestHakPembuatTask`, `TestPembuatMengubahTaskRequested`, dan `TestDeleteStopSeriesPerPeran` (httpapi: pembuat dengan stop_series sekarang 204 dan serinya berhenti; PIC yang bukan pembuat dan Admin tetap 403) disesuaikan, E2E `scripts/e2e/uji-r58.mjs` (1280 px).
+
+**Keputusan:**
+- Pembuat task adalah `requested_by` ("Diminta oleh" di detail). Tabel `tasks` tidak punya kolom `created_by`; `requested_by` diisi pelaku saat task dibuat lewat form, dan pembuat seri untuk kemunculan task berulang.
+- Ubah oleh pembuat tidak bisa memindah status atau melewati alur persetujuan: field status di `PUT /api/tasks/:id` diabaikan (diuji E2E dengan `status: "completed"`), dan perpindahan status tetap lewat `Move` dengan aturan peran dan PIC yang sama.
+- Pembuat juga boleh menghentikan pengulangan task buatannya selama belum Completed, lewat dialog hapus dan lewat tombol di form ubah, karena keduanya bagian dari mengubah dan menghapus task itu. Mengubah jadwal lewat form ubah (termasuk menjadikannya tidak berulang) sudah mengikuti hak ubah sejak revisi 27.
+- Pesan 403: "Task ini hanya bisa diubah Manajer, atau pembuatnya selama belum Completed." dan "Task ini hanya bisa dihapus Manajer, atau pembuatnya selama belum Completed."; hentikan pengulangan: "Pengulangan task ini hanya bisa dihentikan Manajer, atau pembuatnya selama belum Completed."
+- Ditemukan, tidak diubah (untuk Sprint 13): `E2E_ONLY=createtask` di `uji13.mjs` masih mengharapkan Staf melihat 404 di `/task/baru` (aturan revisi 26), padahal sejak revisi 27 Staf boleh membuat task; tiga kegagalannya (360, 768, 1280 px) tidak terkait revisi 58.
+- Ditemukan, tidak diubah (di luar revisi 58): form Buat task menawarkan "Lampiran brief" ke Staf sejak revisi 27, padahal unggah brief hanya Manajer (FR-TASK-23), jadi task Staf tersimpan dengan pesan unggahan brief gagal. Perlu keputusan: brief boleh untuk pembuat, atau bagian itu disembunyikan untuk Staf.
+
 ## Sprint 12: Persiapan deploy dan migrasi data
 
 **Tujuan:** semua yang dibutuhkan untuk go-live sudah tertulis, tetapi belum dijalankan di VM.
@@ -2209,14 +2232,16 @@ Masih terbuka: uji restart Windows di PC tim (S14-18), salinan backup ke luar VM
 | 55 | 2026-11-26 | Whiteboard (bug): setiap perubahan garis satu langkah undo dan redo, jalur siku dengan titik belok tidak memotong dirinya, garis tidak bergeser dua kali saat kedua ujung diseret | Sprint 12n |
 | 56 | 2026-11-27 | Whiteboard: lane langsung di kanvas (ganti nama di tempat, tombol tambah lane, klik kanan untuk urutan dan hapus) untuk pool, swimlane, dan operand fragmen | Sprint 12o |
 | 57 | 2026-11-27 | Whiteboard: bentuk yang berfungsi. Audit semua bentuk, tabel ERD dengan kolom dan garis ke kolom (57a), gambar di bingkai (57b), mind map, garis waktu, corong, dan chevron (57c), sisa audit (57d) | Sprint 12p |
+| 58 | 2026-11-30 | Task: pembuat task (Staf) boleh mengubah dan menghapus task buatannya di semua status kecuali Completed, termasuk hentikan pengulangan; form ubah di halaman detail task untuk pembuat Staf | Sprint 12q |
 | 33b | 2026-11-20 | Poles tampilan kartu Aktivitas: tombol rantai pindah ke celah antar isian dan jadi ikon kecil tanpa bingkai, tombol mati tidak dirender, jam tersambung menyatu dengan jam kepalanya, status simpan punya baris tetap, Tambah berkas di sel tabel tanpa bingkai | Sprint 12c |
 | 5 | 2026-11-16 | NVM-Internal publik di `https://novoidminds.xyz`, bukan LAN-only. NVM Launcher (`https://dash.novoidminds.xyz`) dan Remotion Studio (`https://studio.novoidminds.xyz`) di PC tim dijaga Caddy forward_auth ke NVM-Internal, jadi hanya akun NVM-Internal yang sudah login yang bisa masuk | Sprint 12 (kode) dan 14 (pemasangan) |
 
-SRS v1.0 belum memuat kelima puluh tujuh revisi (revisi 5 di S14-17). SRS diperbarui sebelum UAT supaya checklist AC sesuai aplikasi.
+SRS v1.0 belum memuat kelima puluh delapan revisi (revisi 5 di S14-17). SRS diperbarui sebelum UAT supaya checklist AC sesuai aplikasi.
 
 ## Menunggu jawaban Manajer
 
-Belum ada. Semua pertanyaan sebelumnya sudah dikonfirmasi (lihat bagian berikut).
+- Revisi 58, task Completed: pembuat task (Staf) sekarang boleh mengubah dan menghapus task buatannya di Requested, On Progress, dan Ready. Apakah pembuat juga boleh mengubah (atau menghapus) task yang sudah Completed? Sementara tidak: task Completed tetap hanya Manajer, pilihan paling aman karena task selesai sudah masuk laporan dan Arsip.
+- Revisi 27 dan 58, lampiran brief dari Staf: form Buat task menawarkan "Lampiran brief" ke Staf, tetapi unggah brief hanya Manajer (FR-TASK-23), jadi unggahannya ditolak. Apakah pembuat Staf boleh menaruh brief di task buatannya? Sementara tidak berubah; di form ubah, bagian brief sudah disembunyikan untuk Staf.
 
 ## Keputusan yang dikonfirmasi Manajer
 

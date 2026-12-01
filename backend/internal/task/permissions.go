@@ -20,6 +20,10 @@ type Can struct {
 	SubtaskPIC bool `json:"subtask_pic"`
 	// StopSeries: boleh menghentikan pengulangan, termasuk lewat pilihan di dialog hapus (revisi 31).
 	StopSeries bool `json:"stop_series"`
+	// EditBrief: brief task induk hanya Manajer (FR-TASK-23). Terpisah dari Edit sejak pembuat Staf boleh
+	// mengubah task di semua status kecuali Completed (revisi 58), supaya tombol unggah brief tidak tampil
+	// untuk pembuat yang pasti ditolak server.
+	EditBrief bool `json:"edit_brief"`
 }
 
 // CanCreateTask: Staf dan Manajer boleh membuat task dengan aturan yang sama (revisi 27). Admin tidak.
@@ -27,14 +31,15 @@ func CanCreateTask(role Role) bool {
 	return role == RoleManager || role == RoleStaff
 }
 
-// CanEditOwn: pembuat task boleh mengubah dan menghapus task buatannya selama masih Requested (revisi 27).
-// Setelah keluar dari Requested, berlaku aturan biasa, yaitu hanya Manajer.
+// CanEditOwn: pembuat task (requested_by, diisi pelaku saat task dibuat) boleh mengubah dan menghapus task
+// buatannya di semua status kecuali Completed (revisi 58; revisi 27 hanya Requested). Task Completed tetap hanya
+// Manajer. Ubah tidak pernah memindah status: status hanya berubah lewat Move, dengan aturan CheckTransition.
 func CanEditOwn(isCreator bool, status Status) bool {
-	return isCreator && status == Requested
+	return isCreator && status != Completed
 }
 
 // PermissionsFor menghitung hak pelaku. isSubtaskPIC hanya menambah perpindahan status (revisi 17);
-// isCreator menambah ubah dan hapus selama task masih Requested (revisi 27).
+// isCreator menambah ubah, hapus, dan hentikan pengulangan selama task belum Completed (revisi 58).
 func PermissionsFor(role Role, isPIC, isSubtaskPIC, isCreator bool, status Status) Can {
 	manager := role == RoleManager
 	contributor := manager || (role == RoleStaff && isPIC)
@@ -50,7 +55,9 @@ func PermissionsFor(role Role, isPIC, isSubtaskPIC, isCreator bool, status Statu
 		AddSubtask: contributor && SubtaskWindowOpen(status),
 		MoveTo:     []Status{},
 		SubtaskPIC: isSubtaskPIC,
-		StopSeries: manager,
+		// Pembuat menghentikan pengulangan lewat jalur yang sama dengan Manajer (dialog hapus, form ubah).
+		StopSeries: manager || own,
+		EditBrief:  manager,
 	}
 	for _, to := range []Status{Requested, OnProgress, Ready, Completed} {
 		// Catatan diisi sembarang supaya aturan wajib-catatan tidak menyembunyikan tujuan yang sebenarnya boleh.

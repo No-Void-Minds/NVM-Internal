@@ -163,14 +163,15 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 	app.GET("/people/:id", s.getPerson)
 	app.GET("/tasks/:id", s.getTask)
 	// Tanpa middleware peran: Staf dan Manajer boleh membuat task (revisi 27), dan pembuat task boleh
-	// mengubah serta menghapus task buatannya selama masih Requested. Keduanya dicek di service, yang
+	// mengubah serta menghapus task buatannya selama belum Completed (revisi 58). Keduanya dicek di service, yang
 	// memegang status dan pembuat task.
 	ubah, pindah := s.taskEvent(aksiUbah), s.taskEvent(aksiPindah)
 	app.POST("/tasks", s.taskEvent(aksiBaru), s.createTask)
 	managerOnly := requireRole(sqlc.UserRoleManager)
 	app.PUT("/tasks/:id", ubah, s.updateTask)
 	app.DELETE("/tasks/:id", s.taskEvent(aksiHapus), s.deleteTask)
-	app.POST("/tasks/:id/stop-series", managerOnly, ubah, s.stopSeries)
+	// Tanpa managerOnly sejak revisi 58: pembuat task juga boleh; haknya dicek di service.
+	app.POST("/tasks/:id/stop-series", ubah, s.stopSeries)
 	app.PUT("/tasks/:id/labels", ubah, s.setTaskLabels)
 	app.PUT("/tasks/:id/deliverable", ubah, s.setTaskDeliverable)
 	app.POST("/tasks/:id/move", pindah, s.moveTask)

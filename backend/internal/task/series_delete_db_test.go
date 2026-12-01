@@ -19,7 +19,8 @@ func seriesActive(t *testing.T, f fixture, sid int64) bool {
 }
 
 // Revisi 31: hapus dengan stop_series menghentikan seri dalam transaksi yang sama, sehingga ticker tidak membuat
-// apa pun; hapus biasa tetap membiarkan seri berjalan; Staf tidak boleh memakai stop_series.
+// apa pun; hapus biasa tetap membiarkan seri berjalan; Staf yang bukan pembuat tidak boleh memakai stop_series
+// (pembuat boleh sejak revisi 58, TestPembuatSemuaStatus).
 func TestDeleteAndStopSeries(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
@@ -38,7 +39,7 @@ func TestDeleteAndStopSeries(t *testing.T) {
 	}
 
 	stop, stopSID := newSeriesTask(t, f, "2026-11-21", daily)
-	// Staf ditolak sebelum apa pun berubah, walau dia PIC task.
+	// Staf yang bukan pembuat ditolak sebelum apa pun berubah, walau dia PIC task.
 	if err := f.svc.DeleteAndStopSeries(ctx, f.stafA, stop, 1); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("Staf memakai stop_series: err %v, mau ErrForbidden", err)
 	}

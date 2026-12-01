@@ -21,11 +21,11 @@ var statusName = map[Status]string{
 // Pesan per aksi. Hanya aksi atas sub task yang menyebut sub task.
 var (
 	errCreateForbidden      = forbidden("Hanya Staf dan Manajer yang bisa membuat task.")
-	errUpdateForbidden      = forbidden("Task ini hanya bisa diubah Manajer, atau pembuatnya selama masih Requested.")
-	errDeleteForbidden      = forbidden("Task ini hanya bisa dihapus Manajer, atau pembuatnya selama masih Requested.")
+	errUpdateForbidden      = forbidden("Task ini hanya bisa diubah Manajer, atau pembuatnya selama belum Completed.")
+	errDeleteForbidden      = forbidden("Task ini hanya bisa dihapus Manajer, atau pembuatnya selama belum Completed.")
 	errLabelsForbidden      = forbidden("Hanya PIC task ini dan Manajer yang bisa mengubah labelnya.")
 	errDeliverableForbidden = forbidden("Hanya PIC task ini dan Manajer yang bisa mengubah tautan deliverable.")
-	errStopSeriesForbidden  = forbidden("Hanya Manajer yang bisa menghentikan pengulangan task.")
+	errStopSeriesForbidden  = forbidden("Pengulangan task ini hanya bisa dihentikan Manajer, atau pembuatnya selama belum Completed.")
 	errAddSubtaskForbidden  = forbidden("Hanya PIC task ini dan Manajer yang bisa menambah sub task.")
 )
 
