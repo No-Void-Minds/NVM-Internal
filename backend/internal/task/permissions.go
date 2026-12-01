@@ -31,6 +31,12 @@ func CanCreateTask(role Role) bool {
 	return role == RoleManager || role == RoleStaff
 }
 
+// CanEditBrief: brief task induk hanya Manajer (FR-TASK-23). Satu sumber untuk unggah dan hapus brief, Can.EditBrief,
+// dan can_edit_brief di /api/auth/me (form Buat task, yang belum punya task).
+func CanEditBrief(role Role) bool {
+	return role == RoleManager
+}
+
 // CanEditOwn: pembuat task (requested_by, diisi pelaku saat task dibuat) boleh mengubah dan menghapus task
 // buatannya di semua status kecuali Completed (revisi 58; revisi 27 hanya Requested). Task Completed tetap hanya
 // Manajer. Ubah tidak pernah memindah status: status hanya berubah lewat Move, dengan aturan CheckTransition.
@@ -57,7 +63,7 @@ func PermissionsFor(role Role, isPIC, isSubtaskPIC, isCreator bool, status Statu
 		SubtaskPIC: isSubtaskPIC,
 		// Pembuat menghentikan pengulangan lewat jalur yang sama dengan Manajer (dialog hapus, form ubah).
 		StopSeries: manager || own,
-		EditBrief:  manager,
+		EditBrief:  CanEditBrief(role),
 	}
 	for _, to := range []Status{Requested, OnProgress, Ready, Completed} {
 		// Catatan diisi sembarang supaya aturan wajib-catatan tidak menyembunyikan tujuan yang sebenarnya boleh.

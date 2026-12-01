@@ -27,6 +27,7 @@ import type { PicCandidate } from '../api/people'
 import type { LabelItem } from '../api/labels'
 import { formatBytes, precheck } from '../utils/attachment'
 import { urgencies, urgencyLabel, type Urgency } from '../utils/task'
+import { useSessionStore } from '../stores/session'
 
 const props = defineProps<{
   // Isian diisi ulang setiap kali open menjadi true. Halaman penuh memberi true sejak awal.
@@ -39,6 +40,11 @@ const props = defineProps<{
 const emit = defineEmits<{ saved: [id: string, message: string, partial: boolean] }>()
 
 const isEdit = computed(() => props.task !== null)
+const session = useSessionStore()
+// Brief hanya Manajer (FR-TASK-23), dari server: can.edit_brief per task, atau can_edit_brief akun saat membuat.
+const canBrief = computed(() =>
+  props.task ? props.task.can.edit_brief : session.user?.can_edit_brief === true,
+)
 
 const title = ref('')
 const urgency = ref<Urgency>('medium')
@@ -154,8 +160,9 @@ function removePending(index: number) {
 // Penamaan tempelan sama dengan lampiran di detail task (revisi 36): tempel-<waktu>.<ext>.
 function onPaste(e: ClipboardEvent) {
   const files = pastedFiles(e.clipboardData, new Date())
-  // Tempelan teks biasa dibiarkan masuk ke kolom yang sedang difokus.
-  if (files.length === 0) return
+  // Tempelan teks biasa dibiarkan masuk ke kolom yang sedang difokus. Tanpa hak brief, berkas tempelan juga tidak
+  // ditahan sebagai brief (unggahannya pasti ditolak).
+  if (files.length === 0 || !canBrief.value) return
   e.preventDefault()
   addPending(files)
 }
@@ -431,8 +438,9 @@ const optionClass =
     <details class="rounded-card border border-line" :open="detailsOpen" @toggle="onDetailsToggle">
       <summary class="flex min-h-11 cursor-pointer items-center px-3 font-medium">Detail tambahan</summary>
       <div class="space-y-4 border-t border-line p-3">
-        <!-- Brief hanya Manajer (FR-TASK-23): saat mengubah, pembuat Staf tidak ditawari unggahan yang pasti ditolak. -->
-        <div v-if="!isEdit || task?.can.edit_brief">
+        <!-- Brief hanya Manajer (FR-TASK-23): Staf tidak ditawari unggahan yang pasti ditolak, saat membuat maupun
+             mengubah task. Nilainya dari server: can.edit_brief per task, atau can_edit_brief akun saat membuat. -->
+        <div v-if="canBrief">
           <p class="text-sm font-medium">Lampiran brief</p>
           <p v-if="existingBriefs" class="mt-1 text-sm text-ink-muted">
             Sudah ada {{ existingBriefs }} berkas. Unduh atau hapus dari detail task.

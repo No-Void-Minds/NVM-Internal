@@ -16,6 +16,8 @@ export type SessionUser = {
   // Dihitung server (revisi 27): Staf dan Manajer boleh membuat task, Admin tidak. Frontend tidak menulis
   // sendiri daftar perannya.
   can_create_task: boolean
+  // Dihitung server: boleh mengunggah lampiran brief task (hanya Manajer, FR-TASK-23).
+  can_edit_brief: boolean
 }
 
 export const useSessionStore = defineStore('session', () => {

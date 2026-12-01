@@ -24,6 +24,7 @@ func (s *Server) me(c *gin.Context) {
 		AvatarID:           avatarID(u.AvatarID),
 		MustChangePassword: u.MustChangePassword,
 		CanCreateTask:      task.CanCreateTask(task.Role(u.Role)),
+		CanEditBrief:       task.CanEditBrief(task.Role(u.Role)),
 	}})
 }
 

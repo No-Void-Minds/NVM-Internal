@@ -2013,13 +2013,15 @@ Audit operasi garis (sebelum revisi 55):
 - [x] S12q-03 Frontend: `TaskPage.vue` merender form ubah untuk semua yang boleh membuat task, dengan kandidat PIC dari `/api/people` untuk Staf, sama dengan papan task. Bagian brief di detail task dan di form ubah mengikuti `can.edit_brief` baru (brief task induk hanya Manajer, FR-TASK-23), bukan `can.edit`, supaya pembuat Staf tidak ditawari unggahan yang pasti ditolak.
 - [x] S12q-04 Test: `TestPembuatSemuaStatus` (pembuat Staf ubah dan hapus di Requested, On Progress, dan Ready, status tidak berubah lewat ubah, audit hapus; ditolak di Completed; PIC dan Staf lain ditolak 403; task berulang dengan stop_series oleh pembuat, ditolak untuk Staf lain; StopSeries oleh pembuat dan ditolak di Completed), `TestHakPembuatTask`, `TestPembuatMengubahTaskRequested`, dan `TestDeleteStopSeriesPerPeran` (httpapi: pembuat dengan stop_series sekarang 204 dan serinya berhenti; PIC yang bukan pembuat dan Admin tetap 403) disesuaikan, E2E `scripts/e2e/uji-r58.mjs` (1280 px).
 
+- [x] S12q-05 Gerbang akhir rilis 57a sampai 57d1 dan 58 (2026-12-01): pra-deploy, check.sh dan eslint tanpa warning, wb1 sampai wb5, uji-kursor, E2E Whiteboard revisi 45 sampai 57d1, E2E task (createtask, centang, schedule, revision, subtaskform, subtaskresult, popover, todo, paste, completed, uji-r58), uji-kunci, uji-lebar, uji-restart, uji-wss (Chrome, Edge, Firefox), dan uji performa di build produksi. Frame p95 bimodal (13,4 atau 26,5 ms, satu atau dua interval frame layar) muncul sama pada build rilis revisi 56 (`1abd6c9`) yang dijalankan bergantian, jadi dari beban mesin (CPU 39 persen sebelum uji), bukan regresi.
+
 **Keputusan:**
 - Pembuat task adalah `requested_by` ("Diminta oleh" di detail). Tabel `tasks` tidak punya kolom `created_by`; `requested_by` diisi pelaku saat task dibuat lewat form, dan pembuat seri untuk kemunculan task berulang.
 - Ubah oleh pembuat tidak bisa memindah status atau melewati alur persetujuan: field status di `PUT /api/tasks/:id` diabaikan (diuji E2E dengan `status: "completed"`), dan perpindahan status tetap lewat `Move` dengan aturan peran dan PIC yang sama.
 - Pembuat juga boleh menghentikan pengulangan task buatannya selama belum Completed, lewat dialog hapus dan lewat tombol di form ubah, karena keduanya bagian dari mengubah dan menghapus task itu. Mengubah jadwal lewat form ubah (termasuk menjadikannya tidak berulang) sudah mengikuti hak ubah sejak revisi 27.
 - Pesan 403: "Task ini hanya bisa diubah Manajer, atau pembuatnya selama belum Completed." dan "Task ini hanya bisa dihapus Manajer, atau pembuatnya selama belum Completed."; hentikan pengulangan: "Pengulangan task ini hanya bisa dihentikan Manajer, atau pembuatnya selama belum Completed."
-- Ditemukan, tidak diubah (untuk Sprint 13): `E2E_ONLY=createtask` di `uji13.mjs` masih mengharapkan Staf melihat 404 di `/task/baru` (aturan revisi 26), padahal sejak revisi 27 Staf boleh membuat task; tiga kegagalannya (360, 768, 1280 px) tidak terkait revisi 58.
-- Ditemukan, tidak diubah (di luar revisi 58): form Buat task menawarkan "Lampiran brief" ke Staf sejak revisi 27, padahal unggah brief hanya Manajer (FR-TASK-23), jadi task Staf tersimpan dengan pesan unggahan brief gagal. Perlu keputusan: brief boleh untuk pembuat, atau bagian itu disembunyikan untuk Staf.
+- Perbaikan sesudah revisi 58: form Buat task menawarkan "Lampiran brief" ke Staf sejak revisi 27, padahal unggah brief hanya Manajer (FR-TASK-23), jadi task Staf tersimpan dengan pesan unggahan brief gagal. Bagian itu (termasuk tempel Ctrl+V sebagai brief) sekarang mengikuti `can_edit_brief` dari `/api/auth/me` (`task.CanEditBrief`, satu sumber dengan unggah brief dan `can.edit_brief`), jadi tidak tampil untuk Staf. Apakah Staf boleh mengunggah brief masuk "Menunggu jawaban Manajer".
+- Perbaikan sesudah revisi 58: `E2E_ONLY=createtask` di `uji13.mjs` masih mengharapkan Staf melihat 404 di `/task/baru` (aturan revisi 26). Sejak revisi 27 Staf boleh membuat task, jadi ujinya sekarang memeriksa Staf melihat form Buat task tanpa bagian Lampiran brief, dan Manajer melihat bagian itu.
 
 ## Sprint 12: Persiapan deploy dan migrasi data
 
@@ -2241,7 +2243,7 @@ SRS v1.0 belum memuat kelima puluh delapan revisi (revisi 5 di S14-17). SRS dipe
 ## Menunggu jawaban Manajer
 
 - Revisi 58, task Completed: pembuat task (Staf) sekarang boleh mengubah dan menghapus task buatannya di Requested, On Progress, dan Ready. Apakah pembuat juga boleh mengubah (atau menghapus) task yang sudah Completed? Sementara tidak: task Completed tetap hanya Manajer, pilihan paling aman karena task selesai sudah masuk laporan dan Arsip.
-- Revisi 27 dan 58, lampiran brief dari Staf: form Buat task menawarkan "Lampiran brief" ke Staf, tetapi unggah brief hanya Manajer (FR-TASK-23), jadi unggahannya ditolak. Apakah pembuat Staf boleh menaruh brief di task buatannya? Sementara tidak berubah; di form ubah, bagian brief sudah disembunyikan untuk Staf.
+- Revisi 58, lampiran brief: apakah Staf boleh mengunggah brief? Sementara tidak (FR-TASK-23, hanya Manajer): bagian "Lampiran brief" disembunyikan untuk Staf di form Buat task, form ubah, dan detail task.
 
 ## Keputusan yang dikonfirmasi Manajer
 

@@ -38,6 +38,9 @@ type sessionUser struct {
 	// CanCreateTask: Staf dan Manajer boleh membuat task (revisi 27). Dikirim server supaya tombol
 	// "Buat task" dan rute /task/baru tidak memakai daftar peran yang ditulis di frontend.
 	CanCreateTask bool `json:"can_create_task"`
+	// CanEditBrief: boleh mengunggah lampiran brief task (hanya Manajer, FR-TASK-23); form Buat task belum punya
+	// can.edit_brief per task.
+	CanEditBrief bool `json:"can_edit_brief"`
 }
 
 func (s *Server) login(c *gin.Context) {

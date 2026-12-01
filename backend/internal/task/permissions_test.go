@@ -88,6 +88,9 @@ func TestHakPembuatTask(t *testing.T) {
 	if CanCreateTask(RoleAdmin) {
 		t.Fatal("Admin tidak boleh membuat task")
 	}
+	if !CanEditBrief(RoleManager) || CanEditBrief(RoleStaff) || CanEditBrief(RoleAdmin) {
+		t.Fatal("brief hanya Manajer (FR-TASK-23)")
+	}
 
 	// Pembuat, walau bukan PIC: boleh ubah, hapus, dan hentikan pengulangan sampai Ready; brief tetap Manajer.
 	for _, st := range []Status{Requested, OnProgress, Ready} {

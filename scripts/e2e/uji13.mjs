@@ -23,7 +23,7 @@
 // membuat satu task uji per lebar di database dev lewat API, dengan Manajer sebagai PIC task).
 // E2E_ONLY=status (revisi 23: halaman Status hanya untuk Admin; Manajer dan Staf melihat 404 di /status dan tidak
 // punya menu Status; tidak menyimpan apa pun).
-// E2E_ONLY=createtask (revisi 26: pemilih berkas yang dibatalkan tidak menutup panel Buat task, panel tidak
+// E2E_ONLY=createtask (revisi 26 dan 27: pemilih berkas yang dibatalkan tidak menutup panel Buat task, panel tidak
 // melompat saat pilih berkas diklik, Escape tetap menutup, dan halaman /task/baru; membuat satu task uji per lebar
 // di database dev lewat form, dengan Manajer sebagai PIC).
 // E2E_ONLY=timeline (revisi 30: grid dan agenda, keyboard dan popover tanggal, Manajer membuat satu kartu per
@@ -1974,6 +1974,12 @@ async function checkCreateTask(width) {
     "judul halaman bukan Buat task",
   );
   await audit(page, errors, where("halaman"));
+  // Manajer boleh mengunggah brief (FR-TASK-23), jadi bagian Lampiran brief ada di form.
+  expect(
+    (await page.getByText("Lampiran brief", { exact: true }).count()) === 1,
+    "brief manajer",
+    "bagian Lampiran brief tidak ada di form Manajer",
+  );
   const judul = `[DUMMY] E2E halaman Buat task ${width}`;
   await page.locator("#task-title").fill(judul);
   await page
@@ -1996,20 +2002,25 @@ async function checkCreateTask(width) {
   await audit(page, errors, where("hasil"));
   await ctx.close();
 
-  // Staf tidak boleh membuat task: 404 dengan URL tetap.
+  // Sejak revisi 27 Staf boleh membuat task: /task/baru menampilkan form Buat task. Brief hanya Manajer
+  // (FR-TASK-23), jadi bagian Lampiran brief tidak ditawarkan ke Staf (perbaikan sesudah revisi 58).
   const staf = await open("staf", width, "terang");
   await staf.page.goto(BASE + "/task/baru");
   await staf.page.waitForLoadState("networkidle");
   expect(
-    (await staf.page.locator("h1").first().textContent())?.trim() ===
-      "Halaman tidak ditemukan",
+    (await staf.page.locator("h1").first().textContent())?.trim() === "Buat task",
     "staf",
-    "Staf tidak melihat 404 di /task/baru",
+    "Staf tidak melihat form Buat task di /task/baru",
   );
   expect(
     new URL(staf.page.url()).pathname === "/task/baru",
     "staf",
     "URL Staf berubah",
+  );
+  expect(
+    (await staf.page.getByText("Lampiran brief", { exact: true }).count()) === 0,
+    "staf brief",
+    "bagian Lampiran brief tampil untuk Staf",
   );
   await audit(staf.page, staf.errors, where("staf"));
   await staf.ctx.close();
