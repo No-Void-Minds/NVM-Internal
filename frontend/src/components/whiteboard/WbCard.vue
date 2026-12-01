@@ -63,7 +63,7 @@ const props = defineProps<{
   layer?: number
   // Revisi 56: orang lain yang memegang kunci lunak kartu ini, dan permintaan edit nama lane dari menu.
   lockedBy?: string | null
-  laneEdit?: { index: number | 'title'; nonce: number } | null
+  laneEdit?: { index: number | 'title' | 'address'; nonce: number } | null
   // Revisi 57b: mode geser posisi gambar bingkai.
   panning?: boolean
 }>()

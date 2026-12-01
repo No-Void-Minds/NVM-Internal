@@ -23,6 +23,7 @@ import WbStylePanel from '../components/whiteboard/WbStylePanel.vue'
 import WbImageDialog from '../components/whiteboard/WbImageDialog.vue'
 import WbTeamDialog from '../components/whiteboard/WbTeamDialog.vue'
 import WbPicker from '../components/whiteboard/WbPicker.vue'
+import WbLinkTargetDialog from '../components/whiteboard/WbLinkTargetDialog.vue'
 import type { DrawnLine } from '../components/whiteboard/WbConnector.vue'
 import type { ConnectorUpdate } from '../components/whiteboard/WbConnectorDialog.vue'
 import {
@@ -57,6 +58,9 @@ import {
   type Pt,
   type ShapeContent,
   type PaletteEntry,
+  type Attach,
+  type ShapeLink,
+  clampTail,
 } from '../utils/wbShapes'
 import {
   addLane,
@@ -67,6 +71,7 @@ import {
   removeLane,
   swapLanes,
 } from '../utils/wbContainers'
+import { BOUNDARY_HOSTS, BOUNDARY_SHAPE, attachAt, attachedBox } from '../utils/wbBoundary'
 import {
   GAP_X,
   descendants,
@@ -113,6 +118,7 @@ import {
   type SearchResult,
   type TableOp,
   type TemplateInfo,
+  listBoards,
 } from '../api/whiteboard'
 import { formatBytes } from '../utils/attachment'
 import { pastedFiles } from '../utils/pasteFiles'
@@ -530,7 +536,16 @@ const rendered = computed(() => {
     return m ? { ...c, x: m.x, y: m.y, w: m.w, h: m.h } : c
   })
   const hidden = mind.value.hidden
-  return readingOrder(list.filter((c) => !hidden.has(c.id) && (keep.has(c.id) || intersects(area, c))))
+  const shown = list.filter((c) => !hidden.has(c.id) && (keep.has(c.id) || intersects(area, c)))
+  // Kartu yang sedang diedit diurutkan dengan letak awal sesi editnya: kelas yang diputar bergeser saat tingginya
+  // ikut isi (revisi 57d3), dan node DOM yang berpindah urutan kehilangan fokus editornya.
+  const ed = editingId.value
+  const at = ed ? editBefore.get(ed) : undefined
+  if (!at) return readingOrder(shown)
+  const real = new Map(shown.map((c) => [c.id, c]))
+  return readingOrder(shown.map((c) => (c.id === ed ? { ...c, x: at.x, y: at.y } : c))).map((c) =>
+    real.get(c.id)!,
+  )
 })
 const ordered = computed(() => readingOrder(shownCards.value.filter((c) => !mind.value.hidden.has(c.id))))
 
@@ -548,19 +563,78 @@ function containerCarry(ids: string[]): string[] {
   const boxes = (id: string) => shownById.value.get(id)
   const containers = ids.flatMap((id) => {
     const c = boxes(id)
-    return c?.kind === 'shape' && isContainer((c.content as ShapeContent).shape) ? [c] : []
+    return c?.kind === 'shape' && isContainer(c.content as ShapeContent) ? [c] : []
   })
-  if (!containers.length) return []
-  const members = containerMembers(
-    containers,
-    shownCards.value,
-    (c) => rotatedBounds(c, rotations.value.get(c.id) ?? 0),
-    (id) => (rotations.value.get(id) ?? 0) !== 0,
-  )
   const have = new Set(ids)
   const out = new Set<string>()
-  for (const m of members) for (const u of unitIds(m)) if (!have.has(u)) out.add(u)
+  if (containers.length) {
+    const members = containerMembers(
+      containers,
+      shownCards.value,
+      (c) => rotatedBounds(c, rotations.value.get(c.id) ?? 0),
+      (id) => (rotations.value.get(id) ?? 0) !== 0,
+    )
+    for (const m of members) for (const u of unitIds(m)) if (!have.has(u)) out.add(u)
+  }
+  // Revisi 57d4: event batas ikut task-nya, juga task yang ikut terseret wadahnya.
+  for (const e of boundaryEvents([...have, ...out])) for (const u of unitIds(e)) if (!have.has(u)) out.add(u)
   return [...out]
+}
+// Event batas (revisi 57d4) yang menempel di salah satu task ids.
+function boundaryEvents(ids: Iterable<string>): string[] {
+  const tasks = new Set(ids)
+  return shownCards.value.flatMap((c) => {
+    const a = c.kind === 'shape' ? (c.content as ShapeContent).attach : undefined
+    return a && tasks.has(a.card) && !tasks.has(c.id) ? [c.id] : []
+  })
+}
+// Letak baru event batas task id bila kotak task menjadi box (sesudah ubah ukuran).
+function boundaryFollow(id: string, box: Rect): { id: string; after: Geo }[] {
+  return boundaryEvents([id]).flatMap((eid) => {
+    const e = byId.value.get(eid)
+    const a = (e?.content as ShapeContent | undefined)?.attach
+    if (!e || !a || e.locked) return []
+    const p = attachedBox(box, a, e.w, e.h)
+    return p.x === e.x && p.y === e.y ? [] : [{ id: eid, after: p }]
+  })
+}
+const isBoundaryHost = (c: Card) =>
+  c.kind === 'shape' &&
+  BOUNDARY_HOSTS.has((c.content as ShapeContent).shape) &&
+  ((c.content as ShapeContent).rotation || 0) === 0
+// Event antara yang dilepas sendirian: menempel ke tepi task terdekat (letaknya ditarik tepat ke tepi dan dinaikkan di
+// atas task), atau lepas dari task-nya bila dilepas jauh dari tepi. Mengembalikan isi baru event bila berubah.
+function attachBoundary(changes: { id: string; after: Geo }[], moving: Set<string>): ShapeContent | null {
+  if (changes.length !== 1) return null
+  const ch = changes[0]!
+  const ev = byId.value.get(ch.id)
+  const sc = ev?.kind === 'shape' ? (ev.content as ShapeContent) : null
+  if (!ev || !sc || sc.shape !== BOUNDARY_SHAPE || (sc.rotation || 0) !== 0) return null
+  const cx = (ch.after.x ?? ev.x) + ev.w / 2
+  const cy = (ch.after.y ?? ev.y) + ev.h / 2
+  let host: Card | null = null
+  let attach: Attach | null = null
+  for (const t of [...shownCards.value].sort((a, b) => b.z - a.z)) {
+    if (moving.has(t.id) || !isBoundaryHost(t)) continue
+    const a = attachAt(t, { x: cx, y: cy })
+    if (a) {
+      host = t
+      attach = { card: t.id, ...a }
+      break
+    }
+  }
+  if (!host || !attach) {
+    if (!sc.attach) return null
+    const next = { ...sc }
+    delete next.attach
+    return next
+  }
+  const p = attachedBox(host, attach, ev.w, ev.h)
+  ch.after.x = p.x
+  ch.after.y = p.y
+  if (ev.z <= host.z) ch.after.z = Math.max(...cards.value.map((c) => c.z)) + 1
+  const same = sc.attach && JSON.stringify(sc.attach) === JSON.stringify(attach)
+  return same ? null : { ...sc, attach }
 }
 // Geometri tampil plus geser seret, untuk ujung garis penghubung.
 const geomMap = computed(() => {
@@ -1491,7 +1565,10 @@ async function onChecklist(id: string, op: ChecklistOp, recordStep = true) {
 
 // Kunci lunak: membuka editor mengambil kunci kartu itu. Kartu yang dikunci orang lain tidak dibuka; kartu yang
 // dikunci tab lain milik akun sendiri menawarkan "Edit di sini".
-const editBefore = new Map<string, { content: Card['content']; version: number; h: number }>()
+const editBefore = new Map<
+  string,
+  { content: Card['content']; version: number; x: number; y: number; h: number }
+>()
 let pendingForce: string | null = null
 
 // Petunjuk posisi kursor dari dobel klik, dipakai editor yang dibuka (kosong untuk Enter dan tombol Ubah isi).
@@ -1525,7 +1602,14 @@ function beginEdit(id: string) {
   focusedId.value = id
   editingId.value = id
   const card = byId.value.get(id)
-  if (card) editBefore.set(id, { content: card.content, version: card.content_version, h: card.h })
+  if (card)
+    editBefore.set(id, {
+      content: card.content,
+      version: card.content_version,
+      x: card.x,
+      y: card.y,
+      h: card.h,
+    })
 }
 
 function editHere() {
@@ -1581,14 +1665,19 @@ async function finishEdit(id: string) {
   // ini masuk langkah yang sama dengan isinya.
   if (before && isClassCard(after)) {
     const h = !after!.locked ? classHeight(id) : null
-    if (h && h !== after!.h) {
-      patchLocal(id, { h })
-      recentGeom.set(id, Date.now())
-      void sendGeometry([{ id, h }])
-    }
+    if (h && h !== after!.h) patchClassHeight(after!, h)
     after = byId.value.get(id)
     if (after && after.h !== before.h)
-      steps.push({ kind: 'layout', cards: [{ id, before: { h: before.h }, after: { h: after.h } }] })
+      steps.push({
+        kind: 'layout',
+        cards: [
+          {
+            id,
+            before: { x: before.x, y: before.y, h: before.h },
+            after: { x: after.x, y: after.y, h: after.h },
+          },
+        ],
+      })
   }
   if (steps.length === 1) record(steps[0]!)
   else if (steps.length) record({ kind: 'batch', steps })
@@ -2083,7 +2172,7 @@ function raiseIntoContainers(
   wasCarried: Set<string>,
 ) {
   const containers = shownCards.value.filter(
-    (c) => c.kind === 'shape' && isContainer((c.content as ShapeContent).shape) && !moving.has(c.id),
+    (c) => c.kind === 'shape' && isContainer(c.content as ShapeContent) && !moving.has(c.id),
   )
   if (!containers.length) return
   let top = Math.max(...cards.value.map((c) => c.z))
@@ -2604,6 +2693,18 @@ function selectionMenu(): MenuItem[] {
     })
   if (one?.kind === 'shape' && w)
     out.push({ id: 'shapestyle', label: 'Gaya bentuk', run: () => (shapeStyleId.value = one.id) })
+  // Revisi 57d5: tautan konektor halaman lain.
+  if (one?.kind === 'shape' && (one.content as ShapeContent).shape === 'fc_offpage') {
+    const link = offpageLink(one)
+    if (link) out.push({ id: 'followLink', label: 'Buka tujuan', run: () => void followLink(one) })
+    if (w)
+      out.push({
+        id: 'setLink',
+        label: link ? 'Ganti tujuan tautan' : 'Tautkan ke kartu atau papan',
+        run: () => (linkFor.value = one.id),
+      })
+    if (w && link) out.push({ id: 'unlink', label: 'Lepas tautan', run: () => unlink(one) })
+  }
   // Revisi 56: aksi lane yang diklik kanan (ganti nama, urutan, hapus).
   if (one && w && menuLane?.id === one.id) {
     const sc = one.content as ShapeContent
@@ -3059,6 +3160,8 @@ type ClipCard = {
   style?: CardStyle
   locked?: boolean
   group_ids?: string[]
+  // Id asal (revisi 57d4): rujukan event batas dan tautan ke kartu yang ikut disalin dipetakan ke salinannya.
+  id?: string
 }
 let clipMemory = ''
 
@@ -3080,6 +3183,7 @@ function clipOf(ids: string[]): string {
       style: c.style,
       locked: c.locked,
       group_ids: c.group_ids,
+      id: c.id,
     }))
   return CLIP_PREFIX + JSON.stringify({ v: 1, board: bid.value, cards: list })
 }
@@ -3121,9 +3225,11 @@ async function pasteText(text: string, sameOffset = false, at?: { x: number; y: 
     newId,
   )
   const made: string[] = []
+  const ids = new Map(list.map((k, i) => [k.id ?? `#${i}`, newId()]))
+  const sameBoard = data.board === bid.value
   for (const [i, k] of list.entries()) {
     const input: NewCard = {
-      id: newId(),
+      id: ids.get(k.id ?? `#${i}`)!,
       kind: k.kind,
       x: clamp(k.x + dx, -COORD_LIMIT, COORD_LIMIT),
       y: clamp(k.y + dy, -COORD_LIMIT, COORD_LIMIT),
@@ -3133,7 +3239,8 @@ async function pasteText(text: string, sameOffset = false, at?: { x: number; y: 
     }
     // Kartu papan ditempel sebagai papan baru yang kosong; isinya tidak ikut tersalin.
     if (k.kind === 'board') input.title = `${k.title ?? 'Papan'} (salinan)`.slice(0, 120)
-    else input.content = k.content
+    else
+      input.content = k.kind === 'shape' ? pastedRefs(k.content as ShapeContent, ids, sameBoard) : k.content
     if (k.file_id) input.file_id = k.file_id
     if (k.style) input.style = k.style
     if (k.locked) input.locked = true
@@ -3154,6 +3261,26 @@ async function pasteText(text: string, sameOffset = false, at?: { x: number; y: 
     announce.value = `${made.length} kartu ditempel.`
   }
   return true
+}
+
+// Rujukan kartu di isi bentuk yang ditempel (revisi 57d4 dan 57d5). Event batas menempel ke salinan task-nya, atau
+// dilepas bila task-nya tidak ikut disalin (supaya salinan tidak ikut task aslinya). Tautan ke kartu yang ikut disalin
+// menaut ke salinannya; tautan ke kartu lain tetap bila ditempel di papan yang sama, dan dilepas di papan lain
+// (konektor hanya menaut ke kartu di papannya sendiri). Tautan ke papan tetap.
+function pastedRefs(c: ShapeContent, ids: Map<string, string>, sameBoard: boolean): ShapeContent {
+  if (!c.attach && c.link?.kind !== 'card') return c
+  const out = { ...c }
+  if (c.attach) {
+    const to = ids.get(c.attach.card)
+    if (to) out.attach = { ...c.attach, card: to }
+    else delete out.attach
+  }
+  if (c.link?.kind === 'card') {
+    const to = ids.get(c.link.id)
+    if (to) out.link = { kind: 'card', id: to }
+    else if (!sameBoard) delete out.link
+  }
+  return out
 }
 
 function duplicateSelection() {
@@ -3761,10 +3888,87 @@ function recordContent(id: string, after: Card['content']) {
   })
 }
 function onCardContent(id: string, after: Card['content']) {
+  if (convertCallout(id, after as ShapeContent)) return
   if (actionEdited((after as ShapeContent).shape)) saveTable(id, after as ShapeContent)
   else if (editingId.value === id || finishing.has(id)) onContent(id, after)
   else recordContent(id, after)
 }
+// Revisi 57d5: callout lama tanpa ekor yang ujung ekornya digeser menjadi callout berekor. Badan lama 75 persen tinggi
+// kartu, badan berekor seluas kartu, jadi tinggi kartu dikecilkan ke tinggi badan lama dan ujung ekor dihitung ulang
+// terhadap kotak baru; isi dan tinggi satu langkah undo.
+function convertCallout(id: string, after: ShapeContent): boolean {
+  const c = byId.value.get(id)
+  const before = c?.kind === 'shape' ? (c.content as ShapeContent) : null
+  if (!c || !before || after.shape !== 'callout' || !after.tail || before.tail || editingId.value === id)
+    return false
+  if (c.locked) {
+    showToast(`Callout terkunci. Buka kunci dulu (${keyLabel('lock')}) untuk mengarahkan ekornya.`)
+    return true
+  }
+  const h = Math.max(MIN_SIZE, Math.round(c.h * 0.75))
+  asOneStep(() => {
+    applyLayout([{ id, after: anchoredHeight(c, h) }])
+    recordContent(id, { ...after, tail: clampTail({ x: after.tail!.x, y: (after.tail!.y * c.h) / h }) })
+  })
+  return true
+}
+// Revisi 57d5: tujuan konektor halaman lain. Kartu di papan ini dipilih dan dipusatkan; papan dibuka. Hanya kartu dan
+// papan di aplikasi ini (server menolak bentuk lain), jadi tidak ada tautan keluar.
+const linkFor = ref<string | null>(null)
+const linkForCard = computed(() => (linkFor.value ? (byId.value.get(linkFor.value) ?? null) : null))
+const linkCards = computed(() =>
+  shownCards.value.filter((c) => c.id !== linkFor.value).map((c) => ({ id: c.id, name: cardLabel(c) })),
+)
+const offpageLink = (c: Card | undefined) =>
+  c?.kind === 'shape' && (c.content as ShapeContent).shape === 'fc_offpage'
+    ? (c.content as ShapeContent).link
+    : undefined
+function onPickLink(link: ShapeLink) {
+  const c = linkForCard.value
+  linkFor.value = null
+  if (!c || !canWrite.value) return
+  recordContent(c.id, { ...(c.content as ShapeContent), link })
+  announce.value = 'Tautan disimpan.'
+}
+function unlink(c: Card) {
+  const next = { ...(c.content as ShapeContent) }
+  delete next.link
+  recordContent(c.id, next)
+  announce.value = 'Tautan dilepas.'
+}
+async function followLink(c: Card) {
+  const link = offpageLink(c)
+  if (!link) return
+  // Tujuan yang sudah di Tempat sampah, dipindah, atau tidak boleh dibuka: pengguna tetap di papan ini dengan pesan,
+  // bukan dibawa ke halaman galat. Daftar papan dari server hanya memuat papan aktif yang boleh dilihat.
+  if (link.kind === 'board') {
+    let open = false
+    try {
+      open = (await listBoards()).boards.some((b) => b.id === link.id)
+    } catch {
+      showToast('Daftar papan gagal dimuat. Periksa koneksi, lalu coba lagi.')
+      return
+    }
+    if (!open) {
+      showToast(
+        'Papan tujuan sudah tidak ada (mungkin di Tempat sampah) atau tidak bisa kamu buka. Ganti tujuan tautannya.',
+      )
+      return
+    }
+    router.push({ name: 'whiteboard-board', params: { id: link.id } })
+    return
+  }
+  if (!byId.value.has(link.id)) {
+    showToast(
+      'Kartu tujuan sudah tidak ada di papan ini (dihapus atau dipindah ke papan lain). Ganti tujuan tautannya.',
+    )
+    return
+  }
+  select([link.id])
+  await focusCard(link.id)
+  announce.value = `Pindah ke ${cardName(link.id)}.`
+}
+
 // Tabel ERD (revisi 57a): setiap aksi di editor (ketikan satu isian, tambah, hapus, urutan, kunci) satu langkah
 // undo, juga selama mode edit; tinggi kartu mengikuti jumlah baris dalam langkah yang sama. Kartu terkunci tidak bisa
 // berubah ukuran, jadi menambah atau menghapus kolomnya ditolak; isi kolomnya tetap bisa diubah.
@@ -3779,7 +3983,7 @@ function saveTable(id: string, after: ShapeContent) {
     return
   }
   asOneStep(() => {
-    if (c.h !== h) applyLayout([{ id, after: { h } }])
+    if (c.h !== h) applyLayout([{ id, after: anchoredHeight(c, h) }])
     recordContent(id, after)
   })
 }
@@ -3793,7 +3997,7 @@ function onShapeStyle(c: ShapeContent) {
     await nextTick()
     const card = byId.value.get(id)
     const h = card && !card.locked ? classHeight(id) : null
-    if (card && h && h !== card.h) applyLayout([{ id, after: { h } }])
+    if (card && h && h !== card.h) applyLayout([{ id, after: anchoredHeight(card, h) }])
   })
 }
 const isCheckbox = (c: Card) => (c.content as ShapeContent).shape === 'wf_checkbox'
@@ -3834,9 +4038,26 @@ function fitClassLive(id: string) {
   if (editingId.value !== id || !isClassCard(c) || c!.locked) return
   const h = classHeight(id)
   if (!h || h === c!.h) return
-  patchLocal(id, { h })
-  recentGeom.set(id, Date.now())
-  void sendGeometry([{ id, h }])
+  patchClassHeight(c!, h)
+}
+function patchClassHeight(c: Card, h: number) {
+  const g = anchoredHeight(c, h)
+  patchLocal(c.id, g)
+  recentGeom.set(c.id, Date.now())
+  void sendGeometry([{ id: c.id, ...g }])
+}
+// Tinggi baru dengan tepi atas bentuk tetap di tempatnya, juga saat bentuk diputar (revisi 57d3). Putaran berporos di
+// pusat kartu, jadi tanpa ini menambah tinggi menggeser pusat setengah selisihnya lurus ke bawah dan kelas atau tabel
+// yang diputar bergeser miring dari tempatnya.
+function anchoredHeight(
+  c: Pick<Card, 'x' | 'y' | 'h' | 'kind' | 'content'>,
+  h: number,
+): { x?: number; y?: number; h: number } {
+  const rot = c.kind === 'shape' ? (c.content as ShapeContent).rotation || 0 : 0
+  if (!rot) return { h }
+  const dh = h - c.h
+  const r = rotatePoint({ x: 0, y: dh / 2 }, { x: 0, y: 0 }, rot)
+  return { x: Math.round(c.x + r.x), y: Math.round(c.y + r.y - dh / 2), h }
 }
 // Tambah lane (revisi 54b): lane baru seukuran rata-rata dan pool atau swimlane bertambah sepanjang itu, supaya lane
 // lain tidak menyempit. Isi dan ukuran satu langkah undo.
@@ -3871,7 +4092,7 @@ function addLaneTo(id: string) {
 // Revisi 56: lane di kanvas. Lane di titik dunia (klik kanan), kotak lane di dunia, dan kartu yang seluruhnya ada di
 // dalam satu lane (anggota wadah yang jatuh di lane itu).
 let menuLane: { id: string; index: number } | null = null
-const laneEdit = ref<{ id: string; index: number | 'title'; nonce: number } | null>(null)
+const laneEdit = ref<{ id: string; index: number | 'title' | 'address'; nonce: number } | null>(null)
 const laneConfirm = ref<{ id: string; index: number; count: number; label: string } | null>(null)
 function laneAtPoint(id: string, p: Pt): { id: string; index: number } | null {
   const c = shownById.value.get(id)
@@ -3953,9 +4174,12 @@ function moveLane(id: string, i: number, dir: -1 | 1) {
 
 function onShapeSize(sz: { w: number; h: number }) {
   const id = shapeStyleId.value
-  if (!id) return
-  const h = isClassCard(byId.value.get(id)) ? classHeight(id, sz.w) : null
-  applyLayout([{ id, after: h ? { ...sz, h } : sz }])
+  const c = id ? byId.value.get(id) : undefined
+  if (!id || !c) return
+  const h = isClassCard(c) ? classHeight(id, sz.w) : null
+  const after: Geo = h ? { ...sz, ...anchoredHeight({ ...c, w: sz.w } as Card, h) } : sz
+  const box = { x: after.x ?? c.x, y: after.y ?? c.y, w: after.w ?? c.w, h: after.h ?? c.h }
+  applyLayout([{ id, after }, ...boundaryFollow(id, box)])
 }
 
 // Jenis bentuk per kartu, untuk kotak port bentuk yang gambarnya lebih kecil dari kotaknya (batang fork, lingkaran).
@@ -4093,7 +4317,7 @@ const quickSource = computed(() => {
   const c = shownById.value.get([...selected.value][0]!)
   if (!c || c.kind !== 'shape' || c.column_id || mind.value.hidden.has(c.id)) return null
   const sh = (c.content as ShapeContent).shape
-  return isContainer(sh) || isMindmap(sh) || isLifeline(sh) ? null : c
+  return isContainer(c.content as ShapeContent) || isMindmap(sh) || isLifeline(sh) ? null : c
 })
 const quickAdds = computed(() => {
   const c = quickSource.value
@@ -4148,7 +4372,7 @@ async function addConnected(dir: Dir) {
     (c) =>
       c.id !== src.id &&
       !mind.value.hidden.has(c.id) &&
-      !(c.kind === 'shape' && isContainer((c.content as ShapeContent).shape) && inside(c)),
+      !(c.kind === 'shape' && isContainer(c.content as ShapeContent) && inside(c)),
   )
   const r = placeNext(src, dir, { w: src.w, h: src.h }, obstacles)
   let made: string | null = null
@@ -5350,9 +5574,18 @@ function onUp(e: PointerEvent) {
     })
     snapActivations(changes, new Set(g.ids), wasCarried)
     raiseIntoContainers(changes, new Set(g.ids), wasCarried)
-    announce.value = `${changes.length} kartu dipindah.`
-    applyLayout(changes)
-    anchorBends(new Set(g.ids), dx, dy)
+    const attached = canWrite.value ? attachBoundary(changes, new Set(g.ids)) : null
+    announce.value = attached
+      ? attached.attach
+        ? 'Event menempel di tepi task.'
+        : 'Event dilepas dari task.'
+      : `${changes.length} kartu dipindah.`
+    // Letak dan tempel event batas satu langkah undo.
+    asOneStep(() => {
+      applyLayout(changes)
+      anchorBends(new Set(g.ids), dx, dy)
+      if (attached) recordContent(changes[0]!.id, attached)
+    })
   }
   if (g.kind === 'resize') {
     const { dx, dy, dw, dh } = resizeDelta.value
@@ -5362,21 +5595,16 @@ function onUp(e: PointerEvent) {
     const c = byId.value.get(g.id)
     if (g.cancelled || !c || (dx === 0 && dy === 0 && dw === 0 && dh === 0)) return
     // Kelas UML: lebar baru mengubah bungkus baris, jadi tingginya diukur ulang pada lebar itu (revisi 57d2).
-    const fh = isClassCard(c) ? classHeight(c.id, Math.round(c.w + dw)) : null
-    applyLayout([
-      {
-        id: g.id,
-        after:
-          dx || dy
-            ? {
-                x: Math.round(c.x + dx),
-                y: Math.round(c.y + dy),
-                w: Math.round(c.w + dw),
-                h: fh ?? Math.round(c.h + dh),
-              }
-            : { w: c.w + dw, h: fh ?? c.h + dh },
-      },
-    ])
+    const nw = Math.round(c.w + dw)
+    const fh = isClassCard(c) ? classHeight(c.id, nw) : null
+    let after: Geo =
+      dx || dy
+        ? { x: Math.round(c.x + dx), y: Math.round(c.y + dy), w: nw, h: Math.round(c.h + dh) }
+        : { w: c.w + dw, h: c.h + dh }
+    if (fh) after = { ...after, ...anchoredHeight({ ...c, ...after } as Card, fh) }
+    const box = { x: after.x ?? c.x, y: after.y ?? c.y, w: after.w ?? c.w, h: after.h ?? c.h }
+    // Revisi 57d4: event batas pindah sepanjang sisinya bersama ukuran task, satu langkah undo.
+    applyLayout([{ id: g.id, after }, ...boundaryFollow(g.id, box)])
   }
   if (g.kind === 'rotate') {
     send({ t: 'release', ids: [g.id] })
@@ -5469,9 +5697,17 @@ function onCanvasDblClick(e: MouseEvent) {
   // semua elemen di titik itu ditelusuri; seret tetap mengenai pembatas.
   const under = document
     .elementsFromPoint(e.clientX, e.clientY)
-    .find((x) => x.closest(`[data-card="${card.id}"]`) && x.closest('[data-lane-index], [data-lane-title]'))
+    .find(
+      (x) =>
+        x.closest(`[data-card="${card.id}"]`) &&
+        x.closest('[data-lane-index], [data-lane-title], [data-address]'),
+    )
   const lane = under?.closest<HTMLElement>('[data-lane-index]')?.dataset.laneIndex
   const title = under?.closest('[data-lane-title]')
+  if (canWrite.value && under?.closest('[data-address]')) {
+    laneEdit.value = { id: card.id, index: 'address', nonce: Date.now() }
+    return
+  }
   if (canWrite.value && (lane !== undefined || title)) {
     laneEdit.value = { id: card.id, index: lane !== undefined ? Number(lane) : 'title', nonce: Date.now() }
     return
@@ -5557,7 +5793,8 @@ function nudge(dx: number, dy: number) {
     lockedToast()
     return
   }
-  for (const id of selected.value) {
+  // Event batas ikut task-nya (revisi 57d4).
+  for (const id of [...selected.value, ...boundaryEvents(selected.value)]) {
     const c = byId.value.get(id)
     if (!c || c.column_id) continue
     if (!nudgeStart.has(id)) nudgeStart.set(id, { x: c.x, y: c.y })
@@ -5714,7 +5951,16 @@ function onKeydown(e: KeyboardEvent) {
       if (!card) return
       e.preventDefault()
       if (card.kind === 'board') openBoard(card)
+      else if (offpageLink(card)) void followLink(card)
       else if (canWrite.value) startEdit(card.id)
+      return
+    }
+    // F2 mengubah isi kartu terfokus; dipakai konektor bertaut, yang Enter-nya membuka tujuan (revisi 57d5).
+    case 'F2': {
+      const card = focusedId.value ? byId.value.get(focusedId.value) : undefined
+      if (!card || !canWrite.value || card.kind === 'board') return
+      e.preventDefault()
+      startEdit(card.id)
       return
     }
     case 'Escape':
@@ -6537,6 +6783,16 @@ const toolBtn =
             >
               {{ byId.get([...selected][0]!)?.kind === 'board' ? 'Ubah judul' : 'Ubah isi' }}
             </button>
+            <!-- Revisi 57d5: konektor halaman lain yang bertaut; juga Enter pada kartunya dan menu klik kanan. -->
+            <button
+              v-if="selected.size === 1 && offpageLink(byId.get([...selected][0]!))"
+              type="button"
+              :class="barBtn"
+              data-testid="wb-follow-link"
+              @click="followLink(byId.get([...selected][0]!)!)"
+            >
+              Buka tujuan
+            </button>
             <button
               type="button"
               :class="barBtn"
@@ -6954,6 +7210,14 @@ const toolBtn =
     </BaseDialog>
 
     <WbTrashPanel :open="trashOpen" @close="trashOpen = false" @restored="onRestored" />
+    <WbLinkTargetDialog
+      :open="linkFor !== null"
+      :current="bid"
+      :cards="linkCards"
+      :value="offpageLink(linkForCard ?? undefined) ?? null"
+      @close="linkFor = null"
+      @pick="onPickLink"
+    />
     <WbShapePalette :open="shapePaletteOpen" @close="shapePaletteOpen = false" @pick="addShape" />
     <WbShapeStyle
       :open="shapeStyleCard !== null"

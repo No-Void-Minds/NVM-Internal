@@ -553,7 +553,17 @@
       "label": "Sub-proses",
       "group": "BPMN",
       "w": 200,
-      "h": 120
+      "h": 120,
+      "variants": [
+        {
+          "id": "collapsed",
+          "label": "Sub-proses tertutup"
+        },
+        {
+          "id": "expanded",
+          "label": "Sub-proses terbuka"
+        }
+      ]
     },
     {
       "id": "bpmn_gateway",
@@ -698,6 +708,13 @@
       "group": "Arsitektur",
       "w": 160,
       "h": 110
+    },
+    {
+      "id": "arch_zone",
+      "label": "Zona",
+      "group": "Arsitektur",
+      "w": 420,
+      "h": 280
     },
     {
       "id": "wf_browser",

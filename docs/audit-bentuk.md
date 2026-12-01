@@ -64,9 +64,9 @@ Butir prioritas sedang dari tabel di atas, urut dari yang paling sering dipakai 
 1. Tambah bentuk tersambung dari bentuk terpilih (lintas bentuk). Selesai di 57d1.
 2. Kotak centang wireframe bisa dicentang langsung. Selesai di 57d2.
 3. Tinggi kelas UML mengikuti isi. Selesai di 57d2.
-4. Paket UML dan Zona arsitektur sebagai wadah.
-5. BPMN: event batas menempel di tepi task, penanda task (loop, multi-instance, kompensasi), sub-proses tertutup dan terbuka (terbuka sebagai wadah).
-6. Ekor callout bisa diarahkan.
-7. Konektor halaman lain menaut ke kartu atau papan tujuan, dan alamat di kolom alamat jendela browser.
+4. Paket UML dan Zona arsitektur sebagai wadah. Selesai di 57d3.
+5. BPMN: event batas menempel di tepi task, penanda task (loop, multi-instance, kompensasi), sub-proses tertutup dan terbuka (terbuka sebagai wadah). Selesai di 57d4, tanpa penanda kompensasi.
+6. Ekor callout bisa diarahkan. Selesai di 57d5.
+7. Konektor halaman lain menaut ke kartu atau papan tujuan, dan alamat di kolom alamat jendela browser. Selesai di 57d5 (kartu di papan yang sama atau papan).
 
 Butir rendah tidak dikerjakan di revisi 57 kecuali diminta.

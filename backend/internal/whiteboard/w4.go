@@ -2,6 +2,7 @@ package whiteboard
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"strings"
@@ -201,7 +202,7 @@ func (s *Service) FromTemplate(ctx context.Context, actor Actor, boardText strin
 			}
 			p := sqlc.InsertWbCardCopyParams{
 				ID: cardMap[c.ID.Bytes], BoardID: boardMap[c.BoardID.Bytes], Kind: c.Kind, FileID: c.FileID,
-				X: c.X, Y: c.Y, W: c.W, H: c.H, Z: c.Z, Color: c.Color, Content: c.Content, Plain: c.Plain, ActorID: actor.ID,
+				X: c.X, Y: c.Y, W: c.W, H: c.H, Z: c.Z, Color: c.Color, Content: remapShapeRefs(c.Kind, c.Content, cardMap, boardMap), Plain: c.Plain, ActorID: actor.ID,
 				Style: c.Style, Locked: c.Locked, GroupIds: groups,
 			}
 			if c.RefBoardID.Valid {
@@ -259,6 +260,59 @@ func (s *Service) FromTemplate(ctx context.Context, actor Actor, boardText strin
 }
 
 // mapEnd memetakan ujung garis ke kartu salinannya; ujung bebas (NULL) tetap bebas.
+// remapShapeRefs: rujukan kartu dan papan di isi bentuk (revisi 57d4 dan 57d5) ikut id salinan, supaya event batas
+// tetap menempel di task salinannya dan konektor halaman lain menaut ke kartu atau papan salinannya. Event yang task-nya
+// tidak ikut tersalin dilepas; tautan ke papan di luar template tetap ke papan itu. Isi yang tidak bisa dibaca
+// disalin apa adanya.
+func remapShapeRefs(kind string, content []byte, cards, boards map[[16]byte]pgtype.UUID) []byte {
+	if kind != KindShape {
+		return content
+	}
+	var m map[string]any
+	if json.Unmarshal(content, &m) != nil {
+		return content
+	}
+	mapped := func(id any, in map[[16]byte]pgtype.UUID) (string, bool) {
+		s, _ := id.(string)
+		u, err := ParseID(s)
+		if err != nil {
+			return "", false
+		}
+		n, ok := in[u.Bytes]
+		if !ok {
+			return "", false
+		}
+		return idString(n), true
+	}
+	changed := false
+	if a, ok := m["attach"].(map[string]any); ok {
+		if id, ok := mapped(a["card"], cards); ok {
+			a["card"] = id
+		} else {
+			delete(m, "attach")
+		}
+		changed = true
+	}
+	if l, ok := m["link"].(map[string]any); ok {
+		in := cards
+		if l["kind"] == "board" {
+			in = boards
+		}
+		if id, ok := mapped(l["id"], in); ok {
+			l["id"] = id
+			changed = true
+		}
+	}
+	if !changed {
+		return content
+	}
+	out, err := json.Marshal(m)
+	if err != nil {
+		return content
+	}
+	return out
+}
+
 func mapEnd(m map[[16]byte]pgtype.UUID, id pgtype.UUID) (pgtype.UUID, bool) {
 	if !id.Valid {
 		return id, true

@@ -33,6 +33,8 @@ import {
   solidShape,
   strokeScale,
   type ShapeContent,
+  type Pt,
+  clampTail,
 } from '../../utils/wbShapes'
 import { BAND, laneBoxes, resizeLane, type Lane } from '../../utils/wbContainers'
 
@@ -49,7 +51,7 @@ const props = defineProps<{
   // Revisi 56: nama orang lain yang sedang mengedit kartu ini (kunci lunak), dan permintaan edit nama lane dari
   // menu klik kanan halaman (nonce membedakan dua permintaan untuk lane yang sama).
   lockedBy?: string | null
-  laneEdit?: { index: number | 'title'; nonce: number } | null
+  laneEdit?: { index: number | 'title' | 'address'; nonce: number } | null
   // Revisi 57b: alamat gambar bingkai, dan mode geser posisi gambar.
   image?: string | null
   panning?: boolean
@@ -74,17 +76,16 @@ const fillVar: Record<string, string> = {
   merah: 'var(--color-danger-bg)',
 }
 
+// Isi yang digambar: ujung ekor callout mengikuti draf selama diseret.
+const shown = computed<ShapeContent>(() =>
+  tailDraft.value ? { ...props.content, tail: tailDraft.value } : props.content,
+)
 // Tebal garis tepi efektif: event selesai BPMN memakai garis tebal (pengali di definisi bentuk).
 const sw = computed(() => props.content.stroke_width * strokeScale(props.content.shape))
 // Garis tepi digambar di dalam kotak: path dikecilkan setengah tebal garis supaya tidak terpotong tepi SVG.
 const inset = computed(() => sw.value / 2)
 const d = computed(() =>
-  shapePath(
-    props.content.shape,
-    Math.max(1, props.w - sw.value),
-    Math.max(1, props.h - sw.value),
-    props.content,
-  ),
+  shapePath(shown.value, Math.max(1, props.w - sw.value), Math.max(1, props.h - sw.value), shown.value),
 )
 const fill = computed(() =>
   openShape(props.content.shape)
@@ -252,7 +253,7 @@ const isEnum = computed(() => props.content.variant === 'enum')
 const underline = computed(() => underlineText(props.content.shape))
 
 // Area teks dan tanda di dalam bentuk dari definisi bentuk (utils/wbShapes.ts), sama dengan ekspor.
-const textInset = computed(() => shapeInset(props.content.shape))
+const textInset = computed(() => shapeInset(shown.value))
 
 // Pool dan swimlane (revisi 54b): judul di pita kiri (ditulis tegak) atau atas, label tiap lane, dan pembatas lane
 // yang bisa diseret atau digeser dengan panah saat bentuk terpilih. Ukuran lane draf selama diseret.
@@ -307,6 +308,105 @@ function toggleCheck() {
     return
   }
   emit('save', { ...props.content, variant: checked.value ? 'unchecked' : 'checked' })
+}
+
+// Revisi 57d5: ujung ekor callout, diseret atau digeser dengan panah (8 px, Shift 1 px) saat callout terpilih; satu
+// langkah undo per seret atau tombol. Callout lama tanpa ekor memakai ujung lamanya (kiri bawah); menggesernya
+// menjadikannya callout berekor, dan halaman menyesuaikan tingginya supaya badannya tetap sebesar sebelumnya.
+const LEGACY_TAIL: Pt = { x: 0.16, y: 1 }
+const tailDraft = ref<Pt | null>(null)
+const tailOn = computed(
+  () => props.content.shape === 'callout' && props.selected && props.canWrite && !props.editing,
+)
+const tailAt = computed(() => tailDraft.value ?? props.content.tail ?? LEGACY_TAIL)
+const tailStyle = computed(() => {
+  const s = 44 / (props.zoom || 1)
+  return {
+    left: `${tailAt.value.x * props.w - s / 2}px`,
+    top: `${tailAt.value.y * props.h - s / 2}px`,
+    width: `${s}px`,
+    height: `${s}px`,
+  }
+})
+function saveTail(t: Pt) {
+  tailDraft.value = null
+  const next = clampTail(t)
+  const cur = props.content.tail
+  if (cur && cur.x === next.x && cur.y === next.y) return
+  emit('save', { ...props.content, tail: next })
+}
+function lockedNotice() {
+  if (!props.lockedBy) return false
+  emit('notice', `${props.lockedBy} sedang mengedit kartu ini. Coba lagi sesudah selesai.`)
+  return true
+}
+function onTailDown(e: PointerEvent) {
+  if (e.button !== 0 || lockedNotice()) return
+  const z = props.zoom || 1
+  const start = { ...tailAt.value }
+  const x0 = e.clientX
+  const y0 = e.clientY
+  const move = (m: PointerEvent) => {
+    tailDraft.value = clampTail({
+      x: start.x + (m.clientX - x0) / z / props.w,
+      y: start.y + (m.clientY - y0) / z / props.h,
+    })
+  }
+  const up = () => {
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', up)
+    window.removeEventListener('pointercancel', up)
+    if (tailDraft.value) saveTail(tailDraft.value)
+  }
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', up)
+  window.addEventListener('pointercancel', up)
+}
+function onTailKey(e: KeyboardEvent) {
+  const step = e.shiftKey ? 1 : 8
+  const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key]
+  if (!d) return
+  e.preventDefault()
+  e.stopPropagation()
+  if (lockedNotice()) return
+  saveTail({ x: tailAt.value.x + d[0]! / props.w, y: tailAt.value.y + d[1]! / props.h })
+}
+
+// Revisi 57d5: alamat di kolom alamat jendela browser (teks biasa, tidak bisa diklik). Dobel klik kolom alamat
+// membuka isian di tempat; Enter atau klik di luar menyimpan, Escape membatalkan. Jalur keyboard lewat Gaya bentuk.
+const addrEdit = ref(false)
+const addrDraft = ref('')
+const addrInput = ref<HTMLInputElement | null>(null)
+const addrStyle = computed(() => ({
+  left: '58px',
+  top: '7px',
+  width: `${Math.max(10, props.w - 62) - 16}px`,
+  height: '14px',
+}))
+function startAddress() {
+  if (!props.canWrite || lockedNotice()) return
+  addrDraft.value = props.content.address ?? ''
+  addrEdit.value = true
+  void nextTick(() => {
+    addrInput.value?.focus()
+    addrInput.value?.select()
+  })
+}
+function commitAddress() {
+  if (!addrEdit.value) return
+  addrEdit.value = false
+  const v = addrDraft.value.replace(/\s+/g, ' ').trim()
+  if (v !== (props.content.address ?? '')) emit('save', { ...props.content, address: v })
+}
+function onAddrKey(e: KeyboardEvent) {
+  e.stopPropagation()
+  if (e.key === 'Enter') {
+    e.preventDefault()
+    commitAddress()
+  } else if (e.key === 'Escape') {
+    e.preventDefault()
+    addrEdit.value = false
+  }
 }
 
 // Revisi 56: ganti nama lane, syarat operand, dan nama pool atau swimlane langsung di kanvas. Dobel klik (atau fokus
@@ -406,7 +506,9 @@ watch(
 watch(
   () => props.laneEdit,
   (r) => {
-    if (r) startName(r.index)
+    // Revisi 57d5: dobel klik kolom alamat jendela browser memakai jalur yang sama (ditangani kanvas).
+    if (r?.index === 'address') startAddress()
+    else if (r) startName(r.index)
   },
 )
 // Tombol tambah 44 px di layar pada zoom berapa pun, di tengah tepi bawah (pool, fragmen) atau kanan (swimlane).
@@ -449,7 +551,7 @@ function onDividerKey(i: number, e: KeyboardEvent) {
   const step = e.shiftKey ? 40 : 8
   commitLanes(resizeLane(props.content.lanes ?? [], i, e.key === fwd ? step : -step, span()))
 }
-const top = computed(() => shapeValign(props.content.shape) === 'top')
+const top = computed(() => shapeValign(props.content) === 'top')
 const marks = computed(() =>
   shapeMarks(props.content, Math.max(1, props.w - sw.value), Math.max(1, props.h - sw.value)),
 )
@@ -737,6 +839,55 @@ const field = 'block w-full'
         <span class="size-1/3 rounded-full border-2 border-mark bg-surface" />
       </button>
     </template>
+    <!-- Ujung ekor callout (revisi 57d5). -->
+    <button
+      v-if="tailOn"
+      type="button"
+      class="absolute flex cursor-move items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mark"
+      :style="tailStyle"
+      aria-label="Ujung ekor callout, seret atau tekan panah untuk mengarahkan"
+      data-callout-tail
+      @pointerdown.stop.prevent="onTailDown"
+      @dblclick.stop
+      @keydown="onTailKey"
+    >
+      <span class="size-1/3 rounded-full border-2 border-mark bg-surface" />
+    </button>
+    <!-- Alamat jendela browser (revisi 57d5). -->
+    <template v-if="content.shape === 'wf_browser'">
+      <input
+        v-if="addrEdit"
+        ref="addrInput"
+        v-model="addrDraft"
+        type="text"
+        maxlength="200"
+        aria-label="Alamat halaman"
+        class="absolute rounded-sm bg-surface px-1 text-[11px] leading-[14px] text-ink outline-2 outline-mark"
+        :style="addrStyle"
+        data-address-input
+        @keydown="onAddrKey"
+        @blur="commitAddress"
+        @pointerdown.stop
+        @dblclick.stop
+      />
+      <p v-else class="absolute truncate text-[11px] leading-[14px] text-ink" :style="addrStyle" data-address>
+        {{ content.address }}
+      </p>
+    </template>
+    <!-- Konektor halaman lain yang bertaut (revisi 57d5): ikon tautan di kanan atas. -->
+    <svg
+      v-if="content.shape === 'fc_offpage' && content.link"
+      aria-hidden="true"
+      viewBox="0 0 16 16"
+      class="absolute size-3.5 text-ink"
+      :style="{ right: '6px', top: '6px' }"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.75"
+      data-link-mark
+    >
+      <path d="M9 3h4v4M13 3L7 9M11 9v4H3V5h4" />
+    </svg>
     <button
       v-if="checkOn"
       type="button"

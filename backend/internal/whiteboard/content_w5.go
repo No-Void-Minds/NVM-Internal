@@ -51,6 +51,8 @@ var (
 		"fc_merge": true, "fc_sort": true,
 		"arch_server": true, "arch_database": true, "arch_cloud": true, "arch_user": true, "arch_laptop": true,
 		"arch_phone": true, "arch_firewall": true, "arch_component": true, "arch_node": true,
+		// Zona arsitektur (revisi 57d3): wadah bergaris putus-putus berjudul (VPC, region, jaringan kantor).
+		"arch_zone":  true,
 		"wf_browser": true, "wf_phone": true, "wf_button": true, "wf_input": true, "wf_checkbox": true,
 		"wf_dropdown": true, "wf_image": true,
 		"mm_central": true, "mm_topic": true,
@@ -72,7 +74,13 @@ var (
 		// Kelas UML (revisi 54e): kelas lama tanpa varian tetap kelas biasa.
 		"uml_class":   {"class", "abstract", "interface", "enum"},
 		"wf_checkbox": {"unchecked", "checked"},
+		// Sub-proses BPMN (revisi 57d4): sub-proses lama tanpa varian tetap tertutup; yang terbuka menjadi wadah.
+		"bpmn_subprocess": {"collapsed", "expanded"},
 	}
+	// taskMarkers: penanda di bawah task BPMN (revisi 57d4), loop dan multi-instance paralel atau berurutan.
+	taskMarkers = map[string]bool{"loop": true, "parallel": true, "sequential": true}
+	// attachSides: sisi task tempat event batas menempel.
+	attachSides = map[string]bool{"top": true, "right": true, "bottom": true, "left": true}
 	// laneShapes: bentuk yang punya lane (revisi 54b); bentuk lain tidak boleh membawa lanes.
 	laneShapes = map[string]bool{"bpmn_pool": true, "uml_swimlane": true, "uml_fragment": true}
 	// Isian memakai nama warna kartu; "" berarti tanpa isian, "putih" latar surface.
@@ -112,6 +120,14 @@ type ShapeContent struct {
 	Folded bool         `json:"folded,omitempty"`
 	Events []ShapeEvent `json:"events,omitempty"`
 	Stages []ShapeStage `json:"stages,omitempty"`
+	// Revisi 57d4: Marker penanda task BPMN; Attach event antara yang menempel di tepi task (event batas).
+	Marker string       `json:"marker,omitempty"`
+	Attach *ShapeAttach `json:"attach,omitempty"`
+	// Revisi 57d5: Tail ujung ekor callout; Link tujuan konektor halaman lain; Address teks di kolom alamat jendela
+	// browser (teks biasa, tidak bisa diklik).
+	Tail    *ShapeTail `json:"tail,omitempty"`
+	Link    *ShapeLink `json:"link,omitempty"`
+	Address string     `json:"address,omitempty"`
 	// Pasangan dokumen berformat (revisi 49); teks di atas tetap teks polosnya.
 	Doc           *Node `json:"doc,omitempty"`
 	NameDoc       *Node `json:"name_doc,omitempty"`
@@ -180,6 +196,80 @@ type ShapeEvent struct {
 	Label string  `json:"label"`
 	Date  string  `json:"date"`
 	At    float64 `json:"at"`
+}
+
+// ShapeAttach: event batas (revisi 57d4). Card id task tempat event menempel, Side sisinya, At posisi di sepanjang sisi
+// itu 0 sampai 100 persen. Task yang sudah dihapus tidak membuat isi ini salah: event digambar di tempatnya dan
+// tidak ikut apa pun. Card tidak dicek ada di papan yang sama, karena isinya hanya dipakai untuk menggambar.
+type ShapeAttach struct {
+	Card string  `json:"card"`
+	Side string  `json:"side"`
+	At   float64 `json:"at"`
+}
+
+// ShapeTail: ujung ekor callout (revisi 57d5) relatif terhadap kotak bentuk, 0 sampai 1 di dalam kotak; boleh di luar
+// kotak sampai dua kali ukurannya, supaya ekor bisa menunjuk ke bentuk di dekatnya.
+type ShapeTail struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
+// ShapeLink: tujuan konektor halaman lain (revisi 57d5), hanya kartu di papan ini atau papan di aplikasi ini, bukan
+// URL luar. Judul tujuan tidak disimpan: klien mengambilnya dari kartu atau daftar papan yang boleh dilihat pembaca,
+// jadi judul papan yang tidak boleh dibukanya tidak ikut terlihat.
+type ShapeLink struct {
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
+}
+
+const maxAddress = 200
+
+func cleanShapeRefs(in ShapeContent, out *ShapeContent) error {
+	out.Marker, out.Attach, out.Tail, out.Link, out.Address = "", nil, nil, nil, ""
+	if in.Marker != "" {
+		if in.Shape != "bpmn_task" || !taskMarkers[in.Marker] {
+			return apperr.Invalid("Penanda hanya untuk task BPMN: loop, multi-instance paralel, atau berurutan.")
+		}
+		out.Marker = in.Marker
+	}
+	if a := in.Attach; a != nil {
+		if in.Shape != "bpmn_intermediate" {
+			return apperr.Invalid("Hanya event antara yang bisa menempel di tepi task.")
+		}
+		if !uuidPattern.MatchString(a.Card) || !attachSides[a.Side] || !finite(a.At) || a.At < 0 || a.At > 100 {
+			return apperr.Invalid("Tempat menempel event batas tidak sah.")
+		}
+		out.Attach = &ShapeAttach{Card: a.Card, Side: a.Side, At: math.Round(a.At*10) / 10}
+	}
+	if t := in.Tail; t != nil {
+		if in.Shape != "callout" {
+			return apperr.Invalid("Ekor hanya untuk callout.")
+		}
+		if !finite(t.X) || !finite(t.Y) || t.X < -2 || t.X > 3 || t.Y < -2 || t.Y > 3 {
+			return apperr.Invalid("Ujung ekor callout terlalu jauh dari bentuknya.")
+		}
+		out.Tail = &ShapeTail{X: math.Round(t.X*1000) / 1000, Y: math.Round(t.Y*1000) / 1000}
+	}
+	if l := in.Link; l != nil {
+		if in.Shape != "fc_offpage" {
+			return apperr.Invalid("Tautan hanya untuk konektor halaman lain.")
+		}
+		if (l.Kind != "card" && l.Kind != "board") || !uuidPattern.MatchString(l.ID) {
+			return apperr.Invalid("Tujuan tautan harus kartu atau papan di aplikasi ini.")
+		}
+		out.Link = &ShapeLink{Kind: l.Kind, ID: l.ID}
+	}
+	if in.Address != "" {
+		if in.Shape != "wf_browser" {
+			return apperr.Invalid("Alamat hanya untuk jendela browser.")
+		}
+		v, err := CleanText(in.Address, maxAddress, "Alamat")
+		if err != nil {
+			return err
+		}
+		out.Address = v
+	}
+	return nil
 }
 
 // ShapeStage: satu tahap corong atau chevron (revisi 57c).
@@ -372,6 +462,11 @@ func CleanShape(raw json.RawMessage) (ShapeContent, string, error) {
 	}
 	out := in
 	var err error
+	// Isian revisi 57d3 sampai 57d5 dicek sebelum cabang kelas dan tabel, supaya bentuk mana pun tidak membawanya
+	// tanpa diperiksa.
+	if err = cleanShapeRefs(in, &out); err != nil {
+		return in, "", err
+	}
 	if in.Shape == "uml_class" {
 		out.Text, out.Doc = "", nil
 		if out.Name, out.NameDoc, err = cleanRich(in.Name, in.NameDoc, MaxHeadingText, "Nama kelas", CleanText); err != nil {
@@ -447,6 +542,7 @@ func CleanShape(raw json.RawMessage) (ShapeContent, string, error) {
 	for _, st := range out.Stages {
 		add(st.Label)
 	}
+	add(out.Address)
 	return out, plain, nil
 }
 

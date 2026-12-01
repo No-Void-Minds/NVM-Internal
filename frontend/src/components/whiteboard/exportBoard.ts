@@ -35,6 +35,7 @@ import {
   frameBox,
   frameImage,
   isFrame,
+  rotatePoint,
 } from '../../utils/wbShapes'
 import { BAND, laneBoxes } from '../../utils/wbContainers'
 import { stackOrder } from '../../utils/wbStack'
@@ -229,9 +230,20 @@ export async function renderBoard(cards: Card[], connectors: Connector[]): Promi
   const box = bounds(
     laid.flatMap((l) => {
       const rr = rotatedBounds(l.rect, rot.get(l.card.id) ?? 0)
-      if (l.card.kind !== 'shape' || !(l.card.content as ShapeContent).text) return [rr]
-      const t = textBox((l.card.content as ShapeContent).shape, l.rect.w, l.rect.h)
-      return [rr, { x: l.rect.x + t.x, y: l.rect.y + t.y, w: t.w, h: Math.max(t.h, 20) }]
+      const sc = l.card.content as ShapeContent
+      // Ujung ekor callout (revisi 57d5) bisa di luar kotak bentuk.
+      const tip =
+        l.card.kind === 'shape' && sc.tail
+          ? rotatePoint(
+              { x: l.rect.x + sc.tail.x * l.rect.w, y: l.rect.y + sc.tail.y * l.rect.h },
+              { x: l.rect.x + l.rect.w / 2, y: l.rect.y + l.rect.h / 2 },
+              rot.get(l.card.id) ?? 0,
+            )
+          : null
+      const tail = tip ? [{ x: tip.x - 4, y: tip.y - 4, w: 8, h: 8 }] : []
+      if (l.card.kind !== 'shape' || !sc.text) return [rr, ...tail]
+      const t = textBox(sc, l.rect.w, l.rect.h)
+      return [rr, ...tail, { x: l.rect.x + t.x, y: l.rect.y + t.y, w: t.w, h: Math.max(t.h, 20) }]
     }),
   )
   if (!box) return null
@@ -542,7 +554,7 @@ function drawShape(
   ctx.translate(-r.w / 2, -r.h / 2)
   const pw = Math.max(1, r.w - sw)
   const ph = Math.max(1, r.h - sw)
-  const path = new Path2D(shapePath(c.shape, pw, ph, c))
+  const path = new Path2D(shapePath(c, pw, ph, c))
   ctx.save()
   ctx.translate(sw / 2, sw / 2)
   // Balik mendatar dan tegak (revisi 50): hanya path bentuknya, teks digambar sesudahnya tanpa dibalik.
@@ -681,7 +693,7 @@ function drawShape(
   } else if (c.text && !(framed && c.text === defaultText(c.shape)) && !staged(c)) {
     // Area teks dari definisi bentuk (revisi 54), sama dengan layar: judul di atas untuk batas sistem, label di bawah
     // untuk event dan gateway.
-    const t = textBox(c.shape, r.w, r.h)
+    const t = textBox(c, r.w, r.h)
     // Nama pool ditulis tegak (revisi 54b): kotak teks diputar -90 derajat di pita kirinya.
     const tw = t.vertical ? t.h : t.w
     const th = t.vertical ? t.w : t.h

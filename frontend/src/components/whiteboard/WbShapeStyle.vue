@@ -3,7 +3,14 @@ import { computed, ref, useId, watch } from 'vue'
 import BaseDialog from '../BaseDialog.vue'
 import WbPicker from './WbPicker.vue'
 import { penColors } from './wbColors'
-import { FONT_SIZES, SHAPES, laneOrient, shapeInfo, type ShapeContent } from '../../utils/wbShapes'
+import {
+  FONT_SIZES,
+  SHAPES,
+  TASK_MARKERS,
+  laneOrient,
+  shapeInfo,
+  type ShapeContent,
+} from '../../utils/wbShapes'
 import type { Lane } from '../../utils/wbContainers'
 
 // Panel gaya bentuk (W5). Juga jalur keyboard untuk putar dan ukuran, yang di kanvas hanya lewat pegangan.
@@ -58,6 +65,12 @@ function setShape(shape: ShapeContent['shape']) {
   const first = shapeInfo(shape)?.variants?.[0]?.id
   if (first) next.variant = first
   else delete next.variant
+  // Isian khusus jenis (revisi 57d4 dan 57d5) tidak dibawa ke jenis lain; server menolaknya.
+  if (shape !== 'bpmn_task') delete next.marker
+  if (shape !== 'bpmn_intermediate') delete next.attach
+  if (shape !== 'callout') delete next.tail
+  if (shape !== 'fc_offpage') delete next.link
+  if (shape !== 'wf_browser') delete next.address
   emit('content', next)
 }
 // Lane pool dan swimlane (revisi 54b): label dan ukuran (bobot, px saat ukuran bentuk sekarang) per lane.
@@ -84,6 +97,17 @@ function removeLane(i: number) {
 function setRotation() {
   const v = Math.round(Number(rot.value))
   if (Number.isFinite(v)) set('rotation', ((v % 360) + 360) % 360)
+}
+function setMarker(v: string) {
+  if (!props.content) return
+  const next: ShapeContent = { ...props.content }
+  if (v) next.marker = v as ShapeContent['marker']
+  else delete next.marker
+  emit('content', next)
+}
+function setAddress(v: string) {
+  const a = v.replace(/\s+/g, ' ').trim()
+  if (props.content && a !== (props.content.address ?? '')) set('address', a)
 }
 function setSize() {
   const w = Math.round(Number(width.value))
@@ -118,6 +142,33 @@ const lbl = 'text-sm font-semibold'
         tabel.
       </p>
       <p v-if="isClass" class="col-span-2 text-sm text-ink-muted">Tinggi kelas mengikuti isinya.</p>
+      <!-- Revisi 57d4: penanda task BPMN. -->
+      <template v-if="content.shape === 'bpmn_task'">
+        <label :for="`${uid}-marker`" :class="lbl" class="col-span-2">Penanda</label>
+        <WbPicker
+          :id="`${uid}-marker`"
+          label="Penanda"
+          class="col-span-2 w-full"
+          :options="TASK_MARKERS.map((m) => ({ value: m.id, label: m.label }))"
+          :model-value="content.marker ?? ''"
+          :disabled="!canWrite"
+          @update:model-value="setMarker($event)"
+        />
+      </template>
+      <!-- Revisi 57d5: alamat jendela browser, juga bisa diisi dengan dobel klik kolom alamatnya. -->
+      <template v-if="content.shape === 'wf_browser'">
+        <label :for="`${uid}-address`" :class="lbl" class="col-span-2">Alamat</label>
+        <input
+          :id="`${uid}-address`"
+          :value="content.address ?? ''"
+          type="text"
+          maxlength="200"
+          :class="control"
+          class="col-span-2"
+          :disabled="!canWrite"
+          @change="setAddress(($event.target as HTMLInputElement).value)"
+        />
+      </template>
       <template v-if="variants.length">
         <label :for="`${uid}-variant`" :class="lbl" class="col-span-2">Varian</label>
         <WbPicker

@@ -44,7 +44,28 @@ export type ShapeContent = {
   folded?: boolean
   events?: TimelineEvent[]
   stages?: { label: string }[]
+  // Revisi 57d4: penanda task BPMN, dan event antara yang menempel di tepi task (event batas).
+  marker?: TaskMarker
+  attach?: Attach
+  // Revisi 57d5: ujung ekor callout (relatif terhadap kotak), tujuan konektor halaman lain, dan alamat jendela browser.
+  tail?: Pt
+  link?: ShapeLink
+  address?: string
 }
+
+export type TaskMarker = 'loop' | 'parallel' | 'sequential'
+export const TASK_MARKERS: { id: TaskMarker | ''; label: string }[] = [
+  { id: '', label: 'Tanpa penanda' },
+  { id: 'loop', label: 'Loop' },
+  { id: 'parallel', label: 'Multi-instance paralel' },
+  { id: 'sequential', label: 'Multi-instance berurutan' },
+]
+export type Side = 'top' | 'right' | 'bottom' | 'left'
+export type Attach = { card: string; side: Side; at: number }
+export type ShapeLink = { kind: 'card' | 'board'; id: string }
+// Isi yang menentukan geometri bentuk selain jenisnya: varian (sub-proses terbuka) dan ekor callout.
+export type GeoRef = string | (Pick<ShapeContent, 'shape'> & Partial<Pick<ShapeContent, 'variant' | 'tail'>>)
+type ShapeExtra = Partial<Pick<ShapeContent, 'lanes' | 'stages' | 'events' | 'marker' | 'tail'>>
 
 // ---------------------------------------------------------------------------------------------------------------
 // Garis waktu, corong, dan chevron bertahap (revisi 57c). Bentuk lama tanpa events atau stages tetap digambar
@@ -214,7 +235,7 @@ export function newShapeContent(shape: ShapeType, variant?: string): ShapeConten
     fill: g.fill ?? 'putih',
     stroke: 'tinta',
     stroke_width: 2,
-    stroke_style: 'solid',
+    stroke_style: g.dashed ? 'dashed' : 'solid',
     text: g.text ?? '',
     align: g.align ?? 'center',
     font_size: g.fontSize ?? 16,
@@ -232,6 +253,8 @@ export function newShapeContent(shape: ShapeType, variant?: string): ShapeConten
     ...(shape === 'funnel' || shape === 'chevron'
       ? { stages: [1, 2, 3].map((i) => ({ label: `Tahap ${i}` })) }
       : {}),
+    // Callout baru (revisi 57d5) berekor yang bisa diarahkan, menunjuk ke kiri bawah seperti callout lama.
+    ...(shape === 'callout' ? { tail: { x: 0.2, y: 1.45 } } : {}),
     ...(shape === 'erd_table'
       ? {
           name: 'tabel',
@@ -421,13 +444,8 @@ export type Mark = {
 // Port sisi yang tidak di tengah sisi kotak port, mis. tangan aktor (sepertiga atas, bukan tengah tinggi).
 export type PortBox = Box & { side?: Partial<Record<'top' | 'right' | 'bottom' | 'left', Pt>> }
 type Geo = {
-  path: (w: number, h: number, c?: Pick<ShapeContent, 'stages' | 'events'>) => string
-  marks?: (
-    w: number,
-    h: number,
-    variant: string,
-    c?: Pick<ShapeContent, 'lanes' | 'stages' | 'events'>,
-  ) => Mark[]
+  path: (w: number, h: number, c?: ShapeExtra) => string
+  marks?: (w: number, h: number, variant: string, c?: ShapeExtra) => Mark[]
   inset?: Inset
   valign?: 'top' | 'center'
   // Garis terbuka (tanpa isian), mis. aktor dan anotasi.
@@ -457,6 +475,8 @@ type Geo = {
   container?: boolean
   // Lane bertumpuk (rows, pool) atau berjajar (cols, swimlane); judul bentuk di pita kiri atau atas.
   lanes?: LaneOrient
+  // Garis tepi awal putus-putus (zona arsitektur).
+  dashed?: boolean
 }
 
 const DEFAULT_INSET: Inset = { top: '8px', bottom: '8px', left: '10px', right: '10px' }
@@ -548,6 +568,58 @@ function eventMarks(w: number, h: number, variant: string, filled: boolean): Mar
 }
 
 // Ikon jenis task di pojok kiri atas, kotak 18 px.
+// Penanda task BPMN (revisi 57d4) di tengah bawah: loop panah melingkar, multi-instance tiga garis tegak (paralel)
+// atau mendatar (berurutan).
+function taskMarker(w: number, h: number, m: TaskMarker | undefined): Mark[] {
+  const cx = w / 2
+  const cy = h - 14
+  if (m === 'loop')
+    return [
+      {
+        d: `M${f(cx - 5)} ${f(cy + 5)}A7 7 0 1 1 ${f(cx + 5)} ${f(cy + 5)}L${f(cx + 6)} ${f(cy)}M${f(cx + 5)} ${f(cy + 5)}L${f(cx + 10)} ${f(cy + 4)}`,
+      },
+    ]
+  if (m === 'parallel')
+    return [{ d: [-5, 0, 5].map((x) => `M${f(cx + x)} ${f(cy - 7)}V${f(cy + 7)}`).join('') }]
+  if (m === 'sequential')
+    return [{ d: [-5, 0, 5].map((y) => `M${f(cx - 7)} ${f(cy + y)}H${f(cx + 7)}`).join('') }]
+  return []
+}
+
+// Callout berekor (revisi 57d5): badan kotak sudut bulat seluas kartu, ekor keluar dari sisi yang dilalui garis dari
+// pusat ke ujung ekor. Ujung di dalam badan berarti tanpa ekor.
+export function calloutPath(w: number, h: number, t: Pt): string {
+  const r = Math.min(10, w / 4, h / 4)
+  const tx = t.x * w
+  const ty = t.y * h
+  const dx = tx - w / 2
+  const dy = ty - h / 2
+  let side: Side | null = null
+  if (tx < 0 || tx > w || ty < 0 || ty > h)
+    side = Math.abs(dx) / w > Math.abs(dy) / h ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'bottom' : 'top'
+  const len = side === 'top' || side === 'bottom' ? w : h
+  const bw = Math.max(2, Math.min(12, (len - 2 * r) / 4))
+  let p = 0
+  if (side === 'top' || side === 'bottom') p = w / 2 + (dx * ((side === 'top' ? 0 : h) - h / 2)) / dy
+  else if (side) p = h / 2 + (dy * ((side === 'left' ? 0 : w) - w / 2)) / dx
+  p = Math.min(Math.max(p, r + bw), len - r - bw)
+  const tip = `L${f(tx)} ${f(ty)}`
+  let d = `M${f(r)} 0`
+  if (side === 'top') d += `H${f(p - bw)}${tip}L${f(p + bw)} 0`
+  d += `H${f(w - r)}Q${f(w)} 0 ${f(w)} ${f(r)}`
+  if (side === 'right') d += `V${f(p - bw)}${tip}L${f(w)} ${f(p + bw)}`
+  d += `V${f(h - r)}Q${f(w)} ${f(h)} ${f(w - r)} ${f(h)}`
+  if (side === 'bottom') d += `H${f(p + bw)}${tip}L${f(p - bw)} ${f(h)}`
+  d += `H${f(r)}Q0 ${f(h)} 0 ${f(h - r)}`
+  if (side === 'left') d += `V${f(p + bw)}${tip}L0 ${f(p - bw)}`
+  return d + `V${f(r)}Q0 0 ${f(r)} 0Z`
+}
+// Batas ujung ekor, sama dengan server: sampai dua kali ukuran bentuk di luar kotaknya.
+export const clampTail = (t: Pt): Pt => ({
+  x: Math.round(Math.min(Math.max(t.x, -2), 3) * 1000) / 1000,
+  y: Math.round(Math.min(Math.max(t.y, -2), 3) * 1000) / 1000,
+})
+
 function taskIcon(variant: string): Mark[] {
   const x = 10
   const y = 10
@@ -710,7 +782,12 @@ const GEO = {
     inset: { top: '102%', bottom: '-30%', left: '-40%', right: '-40%' },
   }),
   uml_note: base('uml_note', { fill: 'kuning', align: 'left' }),
-  uml_package: base('uml_package', { inset: { top: '22%', bottom: '8px', left: '8px', right: '8px' } }),
+  // Paket (revisi 57d3) wadah: nama di atas, kelas di dalamnya ikut terseret.
+  uml_package: base('uml_package', {
+    container: true,
+    valign: 'top',
+    inset: { top: '28px', bottom: 'auto', left: '10px', right: '10px' },
+  }),
   uml_system: base('uml_system', {
     container: true,
     fill: '',
@@ -1029,6 +1106,17 @@ const GEO = {
     },
     inset: { top: '20px', bottom: '8px', left: '10px', right: '20px' },
   },
+  // Zona (revisi 57d3): wadah bergaris putus-putus berjudul untuk VPC, region, atau jaringan kantor.
+  arch_zone: {
+    path: (w, h) => roundRect(0, 0, w, h, 12),
+    container: true,
+    dashed: true,
+    fill: '',
+    text: 'Zona',
+    align: 'left',
+    valign: 'top',
+    inset: { top: '8px', bottom: 'auto', left: '12px', right: '12px' },
+  },
   // Wireframe (revisi 54f)
   wf_browser: {
     container: true,
@@ -1093,7 +1181,8 @@ const GEO = {
   mm_topic: { path: (w, h) => roundRect(0, 0, w, h, 12), text: 'Cabang' },
   // Lainnya (revisi 54f)
   callout: {
-    path: (w, h) => {
+    path: (w, h, c) => {
+      if (c?.tail) return calloutPath(w, h, c.tail)
       const b = h * 0.75
       const r = Math.min(10, w / 4, b / 4)
       return `M${f(r)} 0H${f(w - r)}Q${f(w)} 0 ${f(w)} ${f(r)}V${f(b - r)}Q${f(w)} ${f(b)} ${f(w - r)} ${f(b)}H${f(w * 0.35)}L${f(w * 0.16)} ${f(h)}L${f(w * 0.22)} ${f(b)}H${f(r)}Q0 ${f(b)} 0 ${f(b - r)}V${f(r)}Q0 0 ${f(r)} 0Z`
@@ -1217,7 +1306,7 @@ const GEO = {
   },
   bpmn_task: {
     path: (w, h) => roundRect(0, 0, w, h, 10),
-    marks: (_w, _h, v) => taskIcon(v),
+    marks: (w, h, v, c) => [...taskIcon(v), ...taskMarker(w, h, c?.marker)],
     inset: { top: '10px', bottom: '8px', left: '12px', right: '12px' },
   },
   bpmn_subprocess: {
@@ -1227,6 +1316,13 @@ const GEO = {
       { d: `M${f(w / 2)} ${f(h - 19)}V${f(h - 9)}M${f(w / 2 - 5)} ${f(h - 14)}H${f(w / 2 + 5)}` },
     ],
     inset: { top: '8px', bottom: '26px', left: '10px', right: '10px' },
+  },
+  // Sub-proses terbuka (revisi 57d4): wadah tanpa penanda [+], nama di atas.
+  'bpmn_subprocess:expanded': {
+    path: (w, h) => roundRect(0, 0, w, h, 10),
+    container: true,
+    valign: 'top',
+    inset: { top: '8px', bottom: 'auto', left: '12px', right: '12px' },
   },
   bpmn_gateway: { path: (w, h) => basePath('diamond', w, h), marks: gatewayMarks, inset: BELOW },
   bpmn_data_object: {
@@ -1264,15 +1360,19 @@ const GEO = {
   arrow_both: base('arrow_both', { inset: pct(26, 26, 14, 14) }),
 } satisfies Record<string, Geo>
 
-const geoOf = (s: string): Geo => (GEO as Record<string, Geo>)[s] ?? GEO.rect
-export const shapePath = (shape: string, w: number, h: number, c?: Pick<ShapeContent, 'stages' | 'events'>) =>
-  geoOf(shape).path(w, h, c)
+// Geometri per isi: sub-proses terbuka punya entri sendiri ("jenis:varian"), callout berekor memakai kotak penuh.
+const geoOf = (r: GeoRef): Geo => {
+  const table = GEO as Record<string, Geo>
+  if (typeof r === 'string') return table[r] ?? GEO.rect
+  return (r.variant && table[`${r.shape}:${r.variant}`]) || table[r.shape] || GEO.rect
+}
+export const shapePath = (r: GeoRef, w: number, h: number, c?: ShapeExtra) => geoOf(r).path(w, h, c)
 export const shapeMarks = (
-  c: Pick<ShapeContent, 'shape' | 'variant' | 'lanes' | 'stages' | 'events'>,
+  c: Pick<ShapeContent, 'shape' | 'variant'> & ShapeExtra,
   w: number,
   h: number,
-): Mark[] => geoOf(c.shape).marks?.(w, h, c.variant || shapeInfo(c.shape)?.variants?.[0]?.id || '', c) ?? []
-export const isContainer = (s: string) => !!geoOf(s).container
+): Mark[] => geoOf(c).marks?.(w, h, c.variant || shapeInfo(c.shape)?.variants?.[0]?.id || '', c) ?? []
+export const isContainer = (r: GeoRef) => !!geoOf(r).container
 export const laneOrient = (s: string) => geoOf(s).lanes ?? null
 // Bentuk yang garisnya tidak tertutup (aktor, anotasi) digambar tanpa isian.
 export const openShape = (s: string) => !!geoOf(s).open
@@ -1293,21 +1393,23 @@ export const classStereotype = (v: string | undefined) =>
 // Ujung pesan sequence: lifeline, lifeline aktor, dan activation bar.
 export const isLifeline = (s: string | undefined) =>
   s === 'uml_lifeline' || s === 'uml_lifeline_actor' || s === 'uml_activation'
-export const shapeInset = (s: string): Inset => geoOf(s).inset ?? DEFAULT_INSET
-export const shapeValign = (s: string) => geoOf(s).valign ?? 'center'
+export const shapeInset = (r: GeoRef): Inset =>
+  typeof r !== 'string' && r.shape === 'callout' && r.tail ? DEFAULT_INSET : (geoOf(r).inset ?? DEFAULT_INSET)
+export const shapeValign = (r: GeoRef) => geoOf(r).valign ?? 'center'
 export const hasGeometry = (s: string) => s in GEO
 
 // Kotak teks dalam angka (untuk ekspor), dari nilai CSS yang sama dengan layar.
 export function textBox(
-  s: string,
+  r: GeoRef,
   w: number,
   h: number,
 ): Box & { valign: 'top' | 'center'; vertical?: boolean } {
+  const s = typeof r === 'string' ? r : r.shape
   // Pool: nama di pita kiri, ditulis tegak; swimlane: judul di pita atas.
   const lo = guardLanes(s) ? null : laneOrient(s)
   if (lo === 'rows') return { x: 0, y: 0, w: BAND, h, valign: 'center', vertical: true }
   if (lo === 'cols') return { x: 0, y: 0, w, h: BAND, valign: 'center' }
-  const i = shapeInset(s)
+  const i = shapeInset(r)
   const v = (x: string, size: number) =>
     x === 'auto' ? null : x.endsWith('%') ? (parseFloat(x) / 100) * size : parseFloat(x)
   const top = v(i.top, h) ?? 0
@@ -1319,7 +1421,7 @@ export function textBox(
     y: top,
     w: w - left - right,
     h: bottom === null ? h - top : h - top - bottom,
-    valign: shapeValign(s),
+    valign: shapeValign(r),
   }
 }
 
