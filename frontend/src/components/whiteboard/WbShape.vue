@@ -289,6 +289,26 @@ function dividerStyle(i: number) {
 }
 const canDivide = computed(() => !!orient.value && props.selected && props.canWrite && !props.editing)
 
+// Revisi 57d2: kotak centang wireframe dicentang dengan klik di kotaknya (jalur keyboard: Spasi di kartu terfokus,
+// ditangani halaman). Area klik 44 px layar berpusat di kotak 20 px; tidak ditampilkan bila lebih dari separuh lebar
+// kartu (zoom kecil), supaya kartunya tetap bisa dipilih dan diseret.
+const checkSize = computed(() => 44 / (props.zoom || 1))
+const checkOn = computed(
+  () =>
+    props.content.shape === 'wf_checkbox' &&
+    props.canWrite &&
+    !props.editing &&
+    checkSize.value <= props.w / 2,
+)
+const checked = computed(() => props.content.variant === 'checked')
+function toggleCheck() {
+  if (props.lockedBy) {
+    emit('notice', `${props.lockedBy} sedang mengedit kartu ini. Coba lagi sesudah selesai.`)
+    return
+  }
+  emit('save', { ...props.content, variant: checked.value ? 'unchecked' : 'checked' })
+}
+
 // Revisi 56: ganti nama lane, syarat operand, dan nama pool atau swimlane langsung di kanvas. Dobel klik (atau fokus
 // lalu Enter) membuka isian di tempat; Enter atau klik di luar menyimpan (satu langkah undo lewat simpan isi bentuk),
 // Escape membatalkan. Ditolak bila orang lain sedang mengedit kartu ini.
@@ -531,10 +551,11 @@ const field = 'block w-full'
       />
     </div>
 
-    <!-- Kelas UML: tiga bagian bergaris pemisah. -->
+    <!-- Kelas UML: tiga bagian bergaris pemisah; halaman mengukur tinggi isinya lewat data-class-body. -->
     <div
       v-if="isClass"
       class="absolute inset-0 flex flex-col overflow-hidden text-ink"
+      data-class-body
       :style="{ fontSize: `${content.font_size}px` }"
     >
       <p v-if="stereo" class="px-2 pt-1 text-center text-sm leading-tight" data-stereotype>{{ stereo }}</p>
@@ -716,6 +737,25 @@ const field = 'block w-full'
         <span class="size-1/3 rounded-full border-2 border-mark bg-surface" />
       </button>
     </template>
+    <button
+      v-if="checkOn"
+      type="button"
+      role="checkbox"
+      :aria-checked="checked"
+      :aria-label="checked ? 'Lepas centang' : 'Centang'"
+      tabindex="-1"
+      class="absolute cursor-pointer"
+      :style="{
+        left: `${10 - checkSize / 2}px`,
+        top: `${h / 2 - checkSize / 2}px`,
+        width: `${checkSize}px`,
+        height: `${checkSize}px`,
+      }"
+      data-check-toggle
+      @pointerdown.stop
+      @click.stop="toggleCheck"
+      @dblclick.stop
+    />
     <WbItemsEditor
       v-if="editing && listEdit"
       :content="content"

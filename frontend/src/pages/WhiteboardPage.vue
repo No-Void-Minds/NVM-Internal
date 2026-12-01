@@ -1491,7 +1491,7 @@ async function onChecklist(id: string, op: ChecklistOp, recordStep = true) {
 
 // Kunci lunak: membuka editor mengambil kunci kartu itu. Kartu yang dikunci orang lain tidak dibuka; kartu yang
 // dikunci tab lain milik akun sendiri menawarkan "Edit di sini".
-const editBefore = new Map<string, { content: Card['content']; version: number }>()
+const editBefore = new Map<string, { content: Card['content']; version: number; h: number }>()
 let pendingForce: string | null = null
 
 // Petunjuk posisi kursor dari dobel klik, dipakai editor yang dibuka (kosong untuk Enter dan tombol Ubah isi).
@@ -1525,7 +1525,7 @@ function beginEdit(id: string) {
   focusedId.value = id
   editingId.value = id
   const card = byId.value.get(id)
-  if (card) editBefore.set(id, { content: card.content, version: card.content_version })
+  if (card) editBefore.set(id, { content: card.content, version: card.content_version, h: card.h })
 }
 
 function editHere() {
@@ -1544,13 +1544,23 @@ onMounted(() => {
   }, 10000)
 })
 
+// Kartu yang editornya baru ditutup: simpan terakhir editor (saat dilepas dari DOM, sesudah editingId kosong) masih
+// bagian sesi edit, bukan langkah undo sendiri, supaya finishEdit mencatat sesi itu utuh dalam satu langkah.
+const finishing = new Set<string>()
 async function finishEdit(id: string) {
-  flushNotes()
-  await (chains.get(id) ?? Promise.resolve()).catch(() => undefined)
+  finishing.add(id)
+  try {
+    flushNotes()
+    await nextTick()
+    await (chains.get(id) ?? Promise.resolve()).catch(() => undefined)
+  } finally {
+    finishing.delete(id)
+  }
   send({ t: 'unlock', card: id })
   const before = editBefore.get(id)
   editBefore.delete(id)
-  const after = byId.value.get(id)
+  let after = byId.value.get(id)
+  const steps: Step[] = []
   if (
     before &&
     after &&
@@ -1559,7 +1569,7 @@ async function finishEdit(id: string) {
     after.kind !== 'board' &&
     !actionEdited((after.content as ShapeContent).shape)
   ) {
-    record({
+    steps.push({
       kind: 'content',
       id,
       before: before.content,
@@ -1567,6 +1577,21 @@ async function finishEdit(id: string) {
       version: after.content_version,
     })
   }
+  // Kelas UML (revisi 57d2): ukur sekali lagi di tampilan baca (bisa beda sedikit dari editor), lalu tinggi sesi edit
+  // ini masuk langkah yang sama dengan isinya.
+  if (before && isClassCard(after)) {
+    const h = !after!.locked ? classHeight(id) : null
+    if (h && h !== after!.h) {
+      patchLocal(id, { h })
+      recentGeom.set(id, Date.now())
+      void sendGeometry([{ id, h }])
+    }
+    after = byId.value.get(id)
+    if (after && after.h !== before.h)
+      steps.push({ kind: 'layout', cards: [{ id, before: { h: before.h }, after: { h: after.h } }] })
+  }
+  if (steps.length === 1) record(steps[0]!)
+  else if (steps.length) record({ kind: 'batch', steps })
 }
 
 async function stopEdit() {
@@ -3737,7 +3762,7 @@ function recordContent(id: string, after: Card['content']) {
 }
 function onCardContent(id: string, after: Card['content']) {
   if (actionEdited((after as ShapeContent).shape)) saveTable(id, after as ShapeContent)
-  else if (editingId.value === id) onContent(id, after)
+  else if (editingId.value === id || finishing.has(id)) onContent(id, after)
   else recordContent(id, after)
 }
 // Tabel ERD (revisi 57a): setiap aksi di editor (ketikan satu isian, tambah, hapus, urutan, kunci) satu langkah
@@ -3759,7 +3784,59 @@ function saveTable(id: string, after: ShapeContent) {
   })
 }
 function onShapeStyle(c: ShapeContent) {
-  if (shapeStyleId.value) recordContent(shapeStyleId.value, c)
+  const id = shapeStyleId.value
+  if (!id) return
+  if (c.shape !== 'uml_class') return recordContent(id, c)
+  // Ukuran huruf, varian (enum tanpa metode), dan jenis bentuk mengubah tinggi isi kelas: satu langkah undo.
+  void asOneStepAsync(async () => {
+    recordContent(id, c)
+    await nextTick()
+    const card = byId.value.get(id)
+    const h = card && !card.locked ? classHeight(id) : null
+    if (card && h && h !== card.h) applyLayout([{ id, after: { h } }])
+  })
+}
+const isCheckbox = (c: Card) => (c.content as ShapeContent).shape === 'wf_checkbox'
+function toggleCheckbox(c: Card) {
+  const lock = remoteLocks.value[c.id]
+  if (lock && lock.id !== myId.value) {
+    showToast(`${lock.name} sedang mengedit kartu ini. Coba lagi sesudah selesai.`)
+    return
+  }
+  const sc = c.content as ShapeContent
+  const on = sc.variant !== 'checked'
+  recordContent(c.id, { ...sc, variant: on ? 'checked' : 'unchecked' })
+  announce.value = on ? 'Kotak centang dicentang.' : 'Centang dilepas.'
+}
+// Revisi 57d2: tinggi kelas UML mengikuti isinya. Teks berformat dan bungkus barisnya tidak bisa dihitung tanpa
+// merender, jadi tinggi diukur dari DOM kartu (pada lebar w bila diberikan, untuk ubah lebar yang belum dirender).
+// Hanya klien yang mengubah kelas itu yang mengukur dan menyimpan, supaya penonton tidak ikut menulis ukuran. Null
+// bila kartu tidak sedang dirender.
+function classHeight(id: string, w?: number): number | null {
+  const el = canvas.value?.querySelector<HTMLElement>(`[data-card="${id}"] [data-class-body]`)
+  if (!el) return null
+  const s = el.style
+  s.bottom = 'auto'
+  if (w !== undefined) {
+    s.right = 'auto'
+    s.width = `${w}px`
+  }
+  const h = el.offsetHeight
+  s.bottom = s.right = s.width = ''
+  return clamp(h, MIN_SIZE, MAX_SIZE)
+}
+const isClassCard = (c: Card | undefined) =>
+  c?.kind === 'shape' && (c.content as ShapeContent).shape === 'uml_class'
+// Selama mengetik, tinggi kelas ikut isi langsung (tanpa langkah undo); finishEdit mencatat perubahan tinggi
+// sepanjang sesi edit bersama isinya. Kartu terkunci tidak berubah ukuran (server menolaknya).
+function fitClassLive(id: string) {
+  const c = byId.value.get(id)
+  if (editingId.value !== id || !isClassCard(c) || c!.locked) return
+  const h = classHeight(id)
+  if (!h || h === c!.h) return
+  patchLocal(id, { h })
+  recentGeom.set(id, Date.now())
+  void sendGeometry([{ id, h }])
 }
 // Tambah lane (revisi 54b): lane baru seukuran rata-rata dan pool atau swimlane bertambah sepanjang itu, supaya lane
 // lain tidak menyempit. Isi dan ukuran satu langkah undo.
@@ -3876,7 +3953,9 @@ function moveLane(id: string, i: number, dir: -1 | 1) {
 
 function onShapeSize(sz: { w: number; h: number }) {
   const id = shapeStyleId.value
-  if (id) applyLayout([{ id, after: sz }])
+  if (!id) return
+  const h = isClassCard(byId.value.get(id)) ? classHeight(id, sz.w) : null
+  applyLayout([{ id, after: h ? { ...sz, h } : sz }])
 }
 
 // Jenis bentuk per kartu, untuk kotak port bentuk yang gambarnya lebih kecil dari kotaknya (batang fork, lingkaran).
@@ -5282,6 +5361,8 @@ function onUp(e: PointerEvent) {
     send({ t: 'release', ids: [g.id] })
     const c = byId.value.get(g.id)
     if (g.cancelled || !c || (dx === 0 && dy === 0 && dw === 0 && dh === 0)) return
+    // Kelas UML: lebar baru mengubah bungkus baris, jadi tingginya diukur ulang pada lebar itu (revisi 57d2).
+    const fh = isClassCard(c) ? classHeight(c.id, Math.round(c.w + dw)) : null
     applyLayout([
       {
         id: g.id,
@@ -5291,9 +5372,9 @@ function onUp(e: PointerEvent) {
                 x: Math.round(c.x + dx),
                 y: Math.round(c.y + dy),
                 w: Math.round(c.w + dw),
-                h: Math.round(c.h + dh),
+                h: fh ?? Math.round(c.h + dh),
               }
-            : { w: c.w + dw, h: c.h + dh },
+            : { w: c.w + dw, h: fh ?? c.h + dh },
       },
     ])
   }
@@ -5553,6 +5634,14 @@ function onKeydown(e: KeyboardEvent) {
     return
   }
   const mod = e.ctrlKey || e.metaKey
+  // Revisi 57d2: Spasi di kotak centang wireframe yang terfokus mencentang atau melepas centang (satu langkah
+  // undo), bukan menahan geser kanvas.
+  const check = focusedId.value ? byId.value.get(focusedId.value) : undefined
+  if (e.key === ' ' && !mod && canWrite.value && check?.kind === 'shape' && isCheckbox(check)) {
+    e.preventDefault()
+    if (!e.repeat) toggleCheckbox(check)
+    return
+  }
   if (e.key === ' ' && !mod) {
     spaceHeld.value = true
     e.preventDefault()
@@ -6215,7 +6304,7 @@ const toolBtn =
                 @grab="onCardGrab(c, $event)"
                 @resize="(e: PointerEvent, h?: Handle) => onResizeStart(c, e, h)"
                 @rotate="onRotateStart(c, $event)"
-                @live="sendDraft(c.id, $event)"
+                @live="(v: Card['content']) => (sendDraft(c.id, v), fitClassLive(c.id))"
                 @close="stopEdit"
                 @note="onNoteInput(c.id, $event)"
                 @heading="onHeading(c.id, $event)"

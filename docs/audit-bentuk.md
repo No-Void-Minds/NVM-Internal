@@ -62,8 +62,8 @@ Prioritas: **Tinggi** berarti bentuk itu tidak bisa dipakai untuk tujuannya tanp
 Butir prioritas sedang dari tabel di atas, urut dari yang paling sering dipakai tim:
 
 1. Tambah bentuk tersambung dari bentuk terpilih (lintas bentuk). Selesai di 57d1.
-2. Kotak centang wireframe bisa dicentang langsung.
-3. Tinggi kelas UML mengikuti isi.
+2. Kotak centang wireframe bisa dicentang langsung. Selesai di 57d2.
+3. Tinggi kelas UML mengikuti isi. Selesai di 57d2.
 4. Paket UML dan Zona arsitektur sebagai wadah.
 5. BPMN: event batas menempel di tepi task, penanda task (loop, multi-instance, kompensasi), sub-proses tertutup dan terbuka (terbuka sebagai wadah).
 6. Ekor callout bisa diarahkan.

@@ -701,7 +701,8 @@ const GEO = {
   data: base('data'),
   database: base('database', { inset: { top: '24%', bottom: '10%', left: '8px', right: '8px' } }),
   document: base('document'),
-  uml_class: base('uml_class'),
+  // Revisi 57d2: tinggi kelas mengikuti isinya (diukur halaman dari DOM), jadi hanya lebarnya yang bisa diubah.
+  uml_class: base('uml_class', { handles: ['e', 'w'] }),
   uml_actor: base('uml_actor', {
     open: true,
     fill: '',

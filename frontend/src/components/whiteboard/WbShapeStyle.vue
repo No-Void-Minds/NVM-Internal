@@ -62,6 +62,7 @@ function setShape(shape: ShapeContent['shape']) {
 }
 // Lane pool dan swimlane (revisi 54b): label dan ukuran (bobot, px saat ukuran bentuk sekarang) per lane.
 const isTable = computed(() => props.content?.shape === 'erd_table')
+const isClass = computed(() => props.content?.shape === 'uml_class')
 const hasLanes = computed(() => !!props.content && !!laneOrient(props.content.shape))
 function setLane(i: number, patch: Partial<Lane>) {
   if (!props.content?.lanes) return
@@ -116,6 +117,7 @@ const lbl = 'text-sm font-semibold'
         Jenis tabel tidak bisa diganti. Tinggi tabel mengikuti jumlah kolom; kolom diedit dengan dobel klik
         tabel.
       </p>
+      <p v-if="isClass" class="col-span-2 text-sm text-ink-muted">Tinggi kelas mengikuti isinya.</p>
       <template v-if="variants.length">
         <label :for="`${uid}-variant`" :class="lbl" class="col-span-2">Varian</label>
         <WbPicker
@@ -257,7 +259,7 @@ const lbl = 'text-sm font-semibold'
           max="4000"
           inputmode="numeric"
           :class="control"
-          :disabled="!canWrite || isTable"
+          :disabled="!canWrite || isTable || isClass"
           @change="setSize"
         />
       </div>

@@ -159,7 +159,7 @@
       "label": "Kelas",
       "group": "UML",
       "w": 220,
-      "h": 180,
+      "h": 80,
       "variants": [
         {
           "id": "class",
