@@ -1,5 +1,8 @@
 node_modules/
 dist/
+# Font DIN berlisensi (revisi 59): tidak boleh masuk image, walau ada di mesin yang membangunnya. Di produksi
+# dipasang read-only lewat volume compose.
+public/fonts/din/
 .env
 .env.*
 !.env.example

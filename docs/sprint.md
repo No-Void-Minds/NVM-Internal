@@ -2046,6 +2046,27 @@ Audit operasi garis (sebelum revisi 55):
 
 **Hasil:** revisi 58 selesai, dirilis ke produksi 2026-12-01 bersama 57a sampai 57d1, commit `ac1cb3a`; migrasi produksi di versi 30, grants tidak berubah.
 
+## Sprint 12r: Font DIN untuk seluruh aplikasi (revisi 59)
+
+**Tujuan:** FF DIN untuk seluruh aplikasi (login, semua halaman, dialog, Whiteboard dan ekspornya), tanpa berkas font berlisensi masuk repo publik. **Pemakaian di produksi menunggu konfirmasi lisensi web**; sampai itu aplikasi memakai cadangan D-DIN.
+
+- [x] S12r-01 Pengaman git: `frontend/public/fonts/din/` di `.gitignore`; `scripts/cek-font.sh` di `check.sh` gagal bila ada berkas font di indeks git (juga yang dipaksa `git add -f`, ekstensi huruf besar atau kecil) selain D-DIN, atau bila folder DIN tidak lagi diabaikan. Diuji di repo sementara: D-DIN saja lolos; DIN dipaksa `git add -f`, font lain berekstensi `.WOFF2`, dan baris `.gitignore` yang dihapus gagal.
+- [x] S12r-02 CSS: `@font-face` per berkas dengan ketebalan eksplisit, `font-display: swap`, preload Regular dan Medium, tumpukan `'NVM DIN', 'D-DIN', system-ui, sans-serif`, `font-synthesis: style`. Ekspor Whiteboard memuat 400 dan 700 sebelum kanvas menggambar (`ensureExportFonts`).
+- [x] S12r-03 Produksi: `frontend/.dockerignore` mengeluarkan folder DIN dari image; volume read-only di `deploy/docker-compose.yml` (`/srv/nvm-internal-private/fonts/din`, bisa diganti `NVM_FONT_DIR`); nginx `/fonts/din/` dengan `Content-Type: font/ttf`, cache setahun, tanpa header CORS; langkah pemasangan di `docs/runbook-deploy.md` bagian 11. CSP sudah `font-src 'self'`, tidak berubah.
+- [x] S12r-04 Dampak tata letak: tab kolom papan task di 360 px dibuat satu baris (DIN sedikit lebih lebar dari D-DIN, "On Progress" sempat membungkus dan keempat tab naik dari 46 ke 64 px). Uji `scripts/e2e/uji-font.mjs` (font yang termuat, gulir mendatar dan teks terpotong di 360, 768, 1024, 1280 px, tangkapan sebelum dan sesudah) dan `scripts/e2e/banding-font.mjs` (ukuran kontrol sebelum dan sesudah).
+
+**Keputusan:**
+- Font yang sudah ter-track sejak Sprint 11b (`frontend/public/fonts/D-DIN.woff2` dan `D-DIN-Bold.woff2`) adalah D-DIN dari Datto berlisensi SIL OFL (`OFL.txt` ikut di repo), bukan FF DIN, jadi boleh dibagikan. Riwayat git tidak memuat font lain (`git log --all`), jadi tidak ada yang perlu ditulis ulang. `cek-font.sh` mengizinkan tepat dua berkas itu; font lain apa pun gagal.
+- Nama keluarga `'NVM DIN'` sengaja unik, supaya tidak tertukar dengan DIN yang terpasang di komputer pengguna, dan ketebalan tidak diambil dari nama subfamili di dalam berkas (Bold dan BlackAlternate mengaku "Regular", BlackAlternate bertebal 400 di tabel OS/2).
+- Tidak ada italic DIN: miring tiruan (oblique) diizinkan karena miring membawa arti (nama kelas abstrak UML, teks miring di catatan dan editor teks), tebal tiruan dimatikan karena setiap tebal yang dipakai punya berkas. Kanvas ekspor mengikuti aturan yang sama.
+- RegularAlternate tidak dideklarasikan dan tidak dipakai: hurufnya sama dengan Regular, tetapi angkanya old-style proporsional (angka 1 hanya 37,3 dari lebar 52,2, angka 3, 4, 5, 7, 9 turun di bawah garis), jadi angka di tabel, deadline, dan timeline tidak rata. BlackAlternate (800 dan 900) dideklarasikan sesuai permintaan, tetapi angkanya juga old-style dan belum ada halaman yang memakai tebal itu, jadi berkasnya tidak pernah diunduh browser.
+- Angka tetap rata: Regular, Medium, Bold, dan Light berangka tabular sejajar bawaan (lebar semua angka sama, diukur), jadi tidak perlu `tabular-nums` tambahan.
+- Kontras tidak berubah: rasio WCAG dihitung dari warna, dan tidak ada token warna yang diubah.
+- Tanpa berkas DIN (klon publik, CI, E2E di mesin lain, atau produksi sebelum lisensi web dikonfirmasi): preload Regular dan Medium mendapat 404 (tercatat di konsol, bukan galat halaman) dan halaman memakai D-DIN lalu `system-ui`. Uji E2E memeriksa "DIN termuat" hanya dengan `FONT_EXPECT=din`.
+- Cache `/fonts/din/` setahun tanpa hash di nama berkas, jadi URL di CSS dan preload membawa `?v=1`; mengganti berkas berarti menaikkan angka itu di `src/style.css` dan `index.html`.
+- Uji yang disesuaikan: `wbdobel` di `uji13.mjs` (wb3) dobel klik kata "besar" di kartu judul tepat sesudah mengedit catatan di atasnya. Dengan DIN yang sedikit lebih lebar, kata itu jatuh di area pegangan port catatan yang masih terpilih (lingkaran 40 px), jadi editor judul tidak terbuka. Ujinya sekarang melepas pilihan dulu, seperti pengguna yang melihat pegangan itu; perilaku aplikasi tidak berubah. Teks isi kartu (judul task panjang, teks bentuk) bisa membungkus satu baris lebih awal; kontrol (tombol, isian, tab) tidak berubah ukuran (`banding-font.mjs`).
+- Berkas TTF dipakai apa adanya (44 sampai 52 KB per berkas). WOFF2 akan lebih kecil, tetapi butuh mengonversi berkas berlisensi; ditunda sampai lisensi web jelas, karena lisensi webfont sering mengatur format juga.
+
 ## Sprint 12: Persiapan deploy dan migrasi data
 
 **Tujuan:** semua yang dibutuhkan untuk go-live sudah tertulis, tetapi belum dijalankan di VM.
@@ -2258,14 +2279,16 @@ Masih terbuka: uji restart Windows di PC tim (S14-18), salinan backup ke luar VM
 | 56 | 2026-11-27 | Whiteboard: lane langsung di kanvas (ganti nama di tempat, tombol tambah lane, klik kanan untuk urutan dan hapus) untuk pool, swimlane, dan operand fragmen | Sprint 12o |
 | 57 | 2026-11-27 | Whiteboard: bentuk yang berfungsi. Audit semua bentuk, tabel ERD dengan kolom dan garis ke kolom (57a), gambar di bingkai (57b), mind map, garis waktu, corong, dan chevron (57c), sisa audit (57d) | Sprint 12p |
 | 58 | 2026-11-30 | Task: pembuat task (Staf) boleh mengubah dan menghapus task buatannya di semua status kecuali Completed, termasuk hentikan pengulangan; form ubah di halaman detail task untuk pembuat Staf | Sprint 12q |
+| 59 | 2026-12-02 | Font FF DIN untuk seluruh aplikasi termasuk Whiteboard dan ekspornya; berkas font tidak pernah masuk git atau image, dipasang read-only di produksi; pemakaian di produksi menunggu konfirmasi lisensi web | Sprint 12r |
 | 33b | 2026-11-20 | Poles tampilan kartu Aktivitas: tombol rantai pindah ke celah antar isian dan jadi ikon kecil tanpa bingkai, tombol mati tidak dirender, jam tersambung menyatu dengan jam kepalanya, status simpan punya baris tetap, Tambah berkas di sel tabel tanpa bingkai | Sprint 12c |
 | 5 | 2026-11-16 | NVM-Internal publik di `https://novoidminds.xyz`, bukan LAN-only. NVM Launcher (`https://dash.novoidminds.xyz`) dan Remotion Studio (`https://studio.novoidminds.xyz`) di PC tim dijaga Caddy forward_auth ke NVM-Internal, jadi hanya akun NVM-Internal yang sudah login yang bisa masuk | Sprint 12 (kode) dan 14 (pemasangan) |
 
-SRS v1.0 belum memuat kelima puluh delapan revisi (revisi 5 di S14-17). SRS diperbarui sebelum UAT supaya checklist AC sesuai aplikasi.
+SRS v1.0 belum memuat kelima puluh sembilan revisi (revisi 5 di S14-17). SRS diperbarui sebelum UAT supaya checklist AC sesuai aplikasi.
 
 ## Menunggu jawaban Manajer
 
 - Revisi 58, task Completed: pembuat task (Staf) sekarang boleh mengubah dan menghapus task buatannya di Requested, On Progress, dan Ready. Apakah pembuat juga boleh mengubah (atau menghapus) task yang sudah Completed? Sementara tidak: task Completed tetap hanya Manajer, pilihan paling aman karena task selesai sudah masuk laporan dan Arsip.
+- Revisi 59, lisensi web FF DIN: apakah lisensi FF DIN yang dimiliki mencakup pemakaian sebagai webfont di `novoidminds.xyz` (dan format TTF di server)? Sementara berkasnya tidak dipasang di produksi; aplikasi memakai cadangan D-DIN (OFL). Pemasangan di docs/runbook-deploy.md bagian 11 baru dijalankan sesudah konfirmasi.
 - Revisi 58, lampiran brief: apakah Staf boleh mengunggah brief? Sementara tidak (FR-TASK-23, hanya Manajer): bagian "Lampiran brief" disembunyikan untuk Staf di form Buat task, form ubah, dan detail task.
 
 ## Keputusan yang dikonfirmasi Manajer

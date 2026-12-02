@@ -31,3 +31,6 @@ Thumbs.db
 .claude/settings.local.json
 # Sesi login E2E yang dipakai ulang antar run (berisi cookie sesi akun dev).
 scripts/e2e/.auth/
+# Font DIN berlisensi (revisi 59). Repo publik, jadi berkasnya tidak boleh masuk git dalam bentuk apa pun; di
+# produksi dipasang dari luar repo (docs/runbook-deploy.md).
+frontend/public/fonts/din/

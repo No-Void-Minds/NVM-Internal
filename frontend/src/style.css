@@ -1,7 +1,55 @@
 @import 'tailwindcss';
 
-/* D-DIN dari /fonts (lisensi SIL OFL di /fonts/OFL.txt). Hanya 400 dan 700 yang ada: font-medium (500) memakai 400
-   dan font-semibold (600) memakai 700, tanpa tebal tiruan dari browser. */
+/* Revisi 59: FF DIN (berlisensi) untuk seluruh aplikasi, termasuk Whiteboard dan ekspornya. Berkasnya TIDAK boleh
+   masuk git (repo publik): lokal di public/fonts/din/ (diabaikan .gitignore, ditolak scripts/cek-font.sh), di
+   produksi dipasang read-only ke /fonts/din/ dari luar repo (docs/runbook-deploy.md bagian 11). Tanpa berkas itu
+   (klon publik, CI, E2E) halaman memakai D-DIN di bawah, lalu system-ui.
+   Nama keluarga sengaja unik dan ketebalan ditulis per berkas: nama subfamili di dalam berkas tidak bisa diandalkan
+   (Bold dan BlackAlternate mengaku "Regular", BlackAlternate bertebal 400), dan nama unik tidak tertukar dengan DIN
+   yang terpasang di komputer pengguna. ?v=1 dinaikkan bila berkasnya diganti, karena /fonts/din/ di-cache setahun.
+   RegularAlternate tidak dipakai: hurufnya sama dengan Regular, tetapi angkanya old-style dan proporsional (3, 4, 5,
+   7, 9 turun di bawah garis), jadi angka di tabel, deadline, dan timeline tidak rata. Regular, Medium, Bold, dan
+   Light memakai angka tabular sejajar. */
+@font-face {
+  font-family: 'NVM DIN';
+  src: url('/fonts/din/DIN-Light.ttf?v=1') format('truetype');
+  font-weight: 300;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'NVM DIN';
+  src: url('/fonts/din/DIN-Regular.ttf?v=1') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'NVM DIN';
+  src: url('/fonts/din/DIN-Medium.ttf?v=1') format('truetype');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+/* Satu berkas tebal untuk font-semibold (600) dan font-bold (700), tanpa tebal tiruan. */
+@font-face {
+  font-family: 'NVM DIN';
+  src: url('/fonts/din/DIN-Bold.ttf?v=1') format('truetype');
+  font-weight: 600 700;
+  font-style: normal;
+  font-display: swap;
+}
+/* Belum dipakai halaman mana pun. Angkanya old-style seperti RegularAlternate, jadi hanya untuk judul tanpa angka. */
+@font-face {
+  font-family: 'NVM DIN';
+  src: url('/fonts/din/DIN-BlackAlternate.ttf?v=1') format('truetype');
+  font-weight: 800 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Cadangan tanpa berkas DIN: D-DIN dari /fonts (lisensi SIL OFL di /fonts/OFL.txt, boleh ikut di repo). Hanya 400
+   dan 700. */
 @font-face {
   font-family: 'D-DIN';
   src: url('/fonts/D-DIN.woff2') format('woff2');
@@ -21,7 +69,7 @@
    (bawaan); mode gelap menimpanya di :root[data-theme='gelap'] di bawah. Kontras semua pasangan dihitung lolos AA
    di kedua mode (tabel di Keputusan Sprint 11b). */
 @theme {
-  --font-sans: 'D-DIN', system-ui, sans-serif;
+  --font-sans: 'NVM DIN', 'D-DIN', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
 
   /* Kanvas terang sama dengan latar ikon NVM (apple-touch-icon), supaya logo menyatu dengan halaman. */
@@ -185,6 +233,9 @@
     background-color: var(--color-canvas);
     color: var(--color-ink);
     font-family: var(--font-sans);
+    /* DIN tidak punya italic. Miring tiruan (oblique) tetap diizinkan karena miring membawa arti (nama kelas abstrak
+       UML, teks miring di catatan); tebal tiruan dimatikan karena setiap tebal yang dipakai punya berkas sendiri. */
+    font-synthesis: style;
     font-size: var(--text-base);
     line-height: var(--text-base--line-height);
     -webkit-font-smoothing: antialiased;

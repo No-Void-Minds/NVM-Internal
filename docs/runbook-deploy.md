@@ -644,3 +644,38 @@ git reset --hard <commit sebelumnya>  # supaya repo sama dengan yang jalan; teta
 ```
 
 Rollback bila migrasi baru ternyata bermasalah: jangan `migrate down` di produksi tanpa membaca isi berkas `.down.sql` (bisa menghapus data). Pilihan yang lebih aman adalah memulihkan dump dari backup sebelum update (bagian 8), lalu kembalikan image.
+
+## 11. Font DIN berlisensi (revisi 59)
+
+FF DIN berlisensi dan repo ini publik, jadi berkas fontnya tidak pernah masuk git maupun image Docker (`.gitignore`, `frontend/.dockerignore`, dan `scripts/cek-font.sh` di `check.sh` menjaganya). Di produksi berkas disimpan di VM di luar repo dan dipasang read-only ke kontainer frontend di `/usr/share/nginx/html/fonts/din/` (URL `/fonts/din/`) lewat volume di `deploy/docker-compose.yml`. **Pemakaian di produksi menunggu konfirmasi lisensi web**: jangan pasang berkasnya sebelum lisensi webfont-nya jelas. Tanpa berkas, aplikasi tetap jalan dengan D-DIN (OFL, ikut di image) lalu `system-ui`.
+
+| Hal | Nilai |
+|---|---|
+| Folder di VM | `/srv/nvm-internal-private/fonts/din` (bisa diganti lewat `NVM_FONT_DIR` di `deploy/.env`) |
+| Pemilik dan izin | folder `root:root` 755, berkas `root:root` 644 (Nginx di kontainer hanya membaca) |
+| Berkas | `DIN-Light.ttf`, `DIN-Regular.ttf`, `DIN-Medium.ttf`, `DIN-Bold.ttf`, `DIN-BlackAlternate.ttf` (RegularAlternate tidak dipakai) |
+| Cache | `/fonts/din/` setahun; URL di CSS membawa `?v=1` |
+
+Pemasangan (sekali, atau saat berkas diganti). Salin dari laptop lewat `scp` ke folder sementara milik user, bukan ke repo:
+
+```bash
+# Di laptop (Git Bash), dari root repo:
+scp frontend/public/fonts/din/DIN-{Light,Regular,Medium,Bold,BlackAlternate}.ttf <user>@192.168.68.69:/tmp/din/
+
+# Di VM:
+sudo install -d -o root -g root -m 755 /srv/nvm-internal-private /srv/nvm-internal-private/fonts /srv/nvm-internal-private/fonts/din
+sudo install -o root -g root -m 644 /tmp/din/DIN-*.ttf /srv/nvm-internal-private/fonts/din/
+rm -r /tmp/din
+ls -l /srv/nvm-internal-private/fonts/din            # lima berkas, root root, -rw-r--r--
+
+# Volume baru butuh kontainer frontend dibuat ulang (rilis berikutnya lewat rilis.sh juga melakukannya).
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d --no-build frontend
+curl -sI http://127.0.0.1:8094/fonts/din/DIN-Regular.ttf?v=1 | grep -iE '^(HTTP|content-type|cache-control|access-control)'
+# Harus: HTTP/1.1 200, content-type: font/ttf, cache-control: public, max-age=31536000, tanpa access-control-*.
+```
+
+Cek di browser: buka `https://novoidminds.xyz`, DevTools, tab Network, filter `din`: `DIN-Regular.ttf` dan `DIN-Medium.ttf` 200 (preload). Tanpa berkas (folder kosong) keduanya 404 dan halaman tetap rapi dengan font cadangan.
+
+Mengganti berkas: pasang berkas baru dengan langkah yang sama, lalu naikkan `?v=1` menjadi `?v=2` di `frontend/src/style.css` dan `frontend/index.html` dan rilis seperti biasa, karena browser menyimpan berkas lama setahun.
+
+Mencabut (mis. lisensi berakhir): `sudo rm /srv/nvm-internal-private/fonts/din/DIN-*.ttf`. Kontainer tidak perlu dibuat ulang; browser yang sudah menyimpan berkas di cache tetap memakainya sampai cache-nya habis, jadi naikkan `?v` di rilis berikutnya.

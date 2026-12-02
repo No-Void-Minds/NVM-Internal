@@ -25,6 +25,10 @@ if [ -n "$nonexec" ]; then
   exit 1
 fi
 
+# Font berlisensi (revisi 59): repo publik, jadi tidak boleh ada berkas font di git selain D-DIN (SIL OFL).
+echo "font: tidak ada font berlisensi di git"
+scripts/cek-font.sh
+
 if [ "$full" = 1 ]; then
   echo "backend: go vet dan go test"
   (cd backend && go vet ./... && go test ./...)

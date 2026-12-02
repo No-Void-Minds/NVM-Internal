@@ -5330,7 +5330,10 @@ async function checkWbDobel(width) {
     let saved = await wbCards(api, board);
     expect(JSON.stringify(saved.find((c) => c.id === note.id).content).includes("Halo Xdunia"), "catatan", JSON.stringify(saved.find((c) => c.id === note.id).content).slice(0, 160));
 
-    // Judul: dobel klik di depan "besar".
+    // Judul: dobel klik di depan "besar". Pilihan catatan dilepas dulu: pegangan port catatan terpilih (area 40 px)
+    // bisa menutupi kata itu, karena lebar teks bergantung pada font (revisi 59, DIN sedikit lebih lebar).
+    await ps.keyboard.press("Escape");
+    await ps.waitForFunction(() => !document.querySelector(".wb-card-selected"), null, { timeout: 5000 }).catch(() => {});
     pt = await wordAt(`[data-card="${head.id}"]`, "besar");
     await ps.mouse.dblclick(pt.x, pt.y);
     await ps.getByLabel("Teks judul").waitFor({ timeout: 10000 });

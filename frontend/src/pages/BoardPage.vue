@@ -687,7 +687,9 @@ const buttonSecondary =
                 class="flex min-h-11 min-w-0 flex-col items-center justify-center rounded-card border border-line bg-surface px-1 py-1 text-xs font-medium aria-pressed:border-mark aria-pressed:bg-accent aria-pressed:text-on-accent aria-pressed:outline aria-pressed:outline-1 aria-pressed:-outline-offset-1 aria-pressed:outline-mark"
                 @click="chooseColumn(col.status)"
               >
-                <span>{{ statusLabel[col.status] }}</span>
+                <!-- Revisi 59: satu baris; DIN sedikit lebih lebar dari D-DIN dan "On Progress" sempat membungkus di 360 px,
+                     membuat keempat tombol setinggi tiga baris. -->
+                <span class="whitespace-nowrap tracking-tight">{{ statusLabel[col.status] }}</span>
                 <span class="font-mono">{{ col.count }}<span class="sr-only"> task</span></span>
               </button>
             </div>

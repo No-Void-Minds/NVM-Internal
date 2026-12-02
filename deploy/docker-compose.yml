@@ -57,6 +57,10 @@ services:
     restart: unless-stopped
     depends_on:
       - backend
+    # Font DIN berlisensi (revisi 59) dari luar repo, read-only; image tidak memuat font (frontend/.dockerignore).
+    # Folder yang belum ada dibuat Docker kosong, dan aplikasi memakai font cadangan (docs/runbook-deploy.md bagian 11).
+    volumes:
+      - ${NVM_FONT_DIR:-/srv/nvm-internal-private/fonts/din}:/usr/share/nginx/html/fonts/din:ro
     environment:
       # Harus sama dengan gateway jaringan nvm di bawah; nginx hanya memercayai CF-Connecting-IP dari alamat ini.
       NVM_GATEWAY_IP: ${NVM_GATEWAY_IP:-172.30.94.1}

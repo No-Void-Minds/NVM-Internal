@@ -9,6 +9,11 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <!-- Sinkron, bukan module: tema harus terpasang sebelum halaman digambar. -->
     <script src="/tema.js"></script>
+    <!-- Revisi 59: hanya Regular dan Medium yang dipakai di hampir setiap layar. URL harus sama persis dengan
+         @font-face di src/style.css (termasuk ?v=1). Berkas tidak ada di repo; tanpa berkas, preload gagal 404 dan
+         halaman memakai font cadangan. -->
+    <link rel="preload" href="/fonts/din/DIN-Regular.ttf?v=1" as="font" type="font/ttf" crossorigin />
+    <link rel="preload" href="/fonts/din/DIN-Medium.ttf?v=1" as="font" type="font/ttf" crossorigin />
     <title>NVM Internal</title>
   </head>
   <body>

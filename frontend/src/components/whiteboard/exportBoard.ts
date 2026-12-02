@@ -202,7 +202,15 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
 
 export type ExportResult = { canvas: HTMLCanvasElement; scale: number; reduced: boolean }
 
+// Revisi 59: kanvas tidak memicu unduhan font. Tebal yang belum dipakai halaman (mis. 700 untuk nama kelas) dimuat
+// dulu, kalau tidak teks ekspor jatuh ke font cadangan. Berkas yang tidak ada (font cadangan) tidak menghentikan ekspor.
+export async function ensureExportFonts() {
+  const family = getComputedStyle(document.body).fontFamily
+  await Promise.all(['400', '700'].map((w) => document.fonts.load(`${w} 16px ${family}`).catch(() => [])))
+}
+
 export async function renderBoard(cards: Card[], connectors: Connector[]): Promise<ExportResult | null> {
+  await ensureExportFonts()
   const tok = lightTokens()
   const measure = document.createElement('canvas').getContext('2d')
   if (!measure) return null

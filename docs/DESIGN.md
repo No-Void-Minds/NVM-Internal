@@ -35,7 +35,10 @@ Status diredam supaya serasi dengan monokrom, dan selalu berupa teks: Requested,
 
 ## Tipografi
 
-- D-DIN 400 dan 700 untuk judul dan teks, dari `/fonts` dengan `font-display: swap` (lisensi SIL OFL, `/fonts/OFL.txt`). Tidak ada bobot 500 dan 600: `font-medium` memakai 400, `font-semibold` memakai 700.
+- FF DIN (revisi 59) untuk judul, teks, dialog, dan Whiteboard termasuk ekspornya, keluarga `'NVM DIN'` dari `/fonts/din/` dengan `font-display: swap`. Light 300, Regular 400, Medium 500, Bold untuk 600 dan 700, BlackAlternate untuk 800 dan 900 (belum dipakai). Regular dan Medium di-preload. Ketebalan ditulis per berkas, tidak dari nama subfamili di dalam berkas (Bold dan BlackAlternate mengaku "Regular"). **Berlisensi: berkasnya tidak pernah masuk git atau image, dan pemakaian di produksi menunggu konfirmasi lisensi web** (docs/runbook-deploy.md bagian 11).
+- RegularAlternate tidak dipakai: huruf sama dengan Regular, tetapi angkanya old-style dan proporsional (3, 4, 5, 7, 9 turun di bawah garis), jadi angka tidak rata. Regular, Medium, Bold, dan Light memakai angka tabular sejajar, jadi angka di tabel, deadline, dan timeline rata tanpa `tabular-nums`.
+- Tidak ada italic DIN. Miring tiruan (oblique) diizinkan karena miring membawa arti (nama kelas abstrak UML, teks miring di catatan); tebal tiruan dimatikan (`font-synthesis: style`).
+- Cadangan tanpa berkas DIN (klon publik, CI, E2E, atau sebelum lisensi web dikonfirmasi): D-DIN 400 dan 700 dari `/fonts` (lisensi SIL OFL, `/fonts/OFL.txt`, boleh ikut di repo), lalu `system-ui`. DIN sedikit lebih lebar dari D-DIN pada ukuran yang sama.
 - JetBrains Mono 400 dan 500 (`@fontsource`) khusus ID task, kode, dan angka hitungan.
 - Skala: body 15px, kecil 14px, terkecil 13px, judul bagian 18px, judul halaman 24px. Tanpa huruf kapital semua.
 
