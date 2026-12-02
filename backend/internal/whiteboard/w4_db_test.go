@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -209,7 +212,9 @@ func (l *queryLog) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d pgx.Trace
 func (l *queryLog) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
 
 // TestWbExplain5000 memuat papan dan mencari di 5.000 kartu (rancangan bagian 7) lewat EXPLAIN ANALYZE pada query
-// sqlc yang sebenarnya. Batas waktunya longgar (test DB lokal); rencananya dicetak dengan -v untuk laporan.
+// sqlc yang sebenarnya. Rencananya diperiksa ketat (indeks yang wajib dipakai, tanpa seq scan di tabel besar); waktunya
+// median dari explainRuns kali, karena satu pengukuran di runner CI bersama pernah melonjak (527,5 ms untuk query
+// yang di laptop 18 ms). Semua angka dicetak di log, juga yang lolos.
 func TestWbExplain5000(t *testing.T) {
 	f := setupWb(t)
 	ctx := context.Background()
@@ -238,26 +243,41 @@ func TestWbExplain5000(t *testing.T) {
 	q := sqlc.New(pool)
 	id, _ := ParseID(board.Ref.ID)
 
-	explain := func(name string, limit time.Duration) {
+	// explain menjalankan EXPLAIN ANALYZE query terakhir explainRuns kali, memeriksa rencananya (rencana pertama;
+	// rencananya sama tiap kali karena statistik tidak berubah), lalu membandingkan median waktu eksekusi dengan batas.
+	explain := func(name string, limit time.Duration, check func(plan map[string]any) error) {
 		t.Helper()
 		log.mu.Lock()
 		sql, args := log.sql, log.args
 		log.mu.Unlock()
-		var raw []byte
-		if err := pool.QueryRow(ctx, "EXPLAIN (ANALYZE, FORMAT JSON) "+sql, args...).Scan(&raw); err != nil {
-			t.Fatalf("%s: %v", name, err)
+		times := make([]float64, 0, explainRuns)
+		var first map[string]any
+		for range explainRuns {
+			var raw []byte
+			if err := pool.QueryRow(ctx, "EXPLAIN (ANALYZE, FORMAT JSON) "+sql, args...).Scan(&raw); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			var plan []struct {
+				Plan          map[string]any `json:"Plan"`
+				ExecutionTime float64        `json:"Execution Time"`
+			}
+			if err := json.Unmarshal(raw, &plan); err != nil || len(plan) == 0 {
+				t.Fatalf("%s: rencana tidak terbaca %v", name, err)
+			}
+			if first == nil {
+				first = plan[0].Plan
+			}
+			times = append(times, plan[0].ExecutionTime)
 		}
-		var plan []struct {
-			Plan          map[string]any `json:"Plan"`
-			ExecutionTime float64        `json:"Execution Time"`
+		med := median(times)
+		t.Logf("%s: median %.1f ms dari %v ms, batas %v, indeks %v", name, med, times, limit, indexes(first))
+		if check != nil {
+			if err := check(first); err != nil {
+				t.Fatalf("%s: rencana %v", name, err)
+			}
 		}
-		if err := json.Unmarshal(raw, &plan); err != nil || len(plan) == 0 {
-			t.Fatalf("%s: rencana tidak terbaca %v", name, err)
-		}
-		ms := time.Duration(plan[0].ExecutionTime * float64(time.Millisecond))
-		t.Logf("%s: %.1f ms, indeks %v", name, plan[0].ExecutionTime, indexes(plan[0].Plan))
-		if ms > limit {
-			t.Fatalf("%s %v, batas %v", name, ms, limit)
+		if time.Duration(med*float64(time.Millisecond)) > limit {
+			t.Fatalf("%s: median %.1f ms dari %v ms, batas %v", name, med, times, limit)
 		}
 	}
 
@@ -265,13 +285,73 @@ func TestWbExplain5000(t *testing.T) {
 	if err != nil || len(rows) != 5000 {
 		t.Fatalf("muat papan %d %v", len(rows), err)
 	}
-	explain("muat papan 5000 kartu", 500*time.Millisecond)
+	// Hitungan per kartu (anak papan, komentar) jalan sekali per baris di SubPlan, jadi wajib lewat indeks kartu per
+	// papan dan indeks komentar per kartu; seq scan di sana membuat waktu muat kuadratik terhadap jumlah kartu.
+	// Pemindaian utama wb_cards boleh seq scan: papan uji memuat hampir semua baris tabel, jadi itu pilihan planner
+	// yang benar.
+	explain("muat papan 5000 kartu", explainLimit(500*time.Millisecond), func(plan map[string]any) error {
+		got := indexes(plan)
+		for _, want := range []string{"wb_cards_board_idx", "wb_comments_card_idx"} {
+			if !slices.Contains(got, want) {
+				return fmt.Errorf("tidak memakai %s (indeks %v)", want, got)
+			}
+		}
+		if seq := seqScans(plan, false); slices.Contains(seq, "wb_cards") || slices.Contains(seq, "wb_comments") {
+			return fmt.Errorf("seq scan per baris (SubPlan) di %v", seq)
+		}
+		return nil
+	})
 
 	hits, err := q.SearchWbCards(ctx, "kampanye")
 	if err != nil || len(hits) != 50 {
 		t.Fatalf("cari %d %v", len(hits), err)
 	}
-	explain("cari isi di 5000 kartu", 200*time.Millisecond)
+	// Pencarian tidak diwajibkan memakai indeks trigram: di 5.000 kartu planner memilih seq scan karena lebih murah,
+	// dan pilihan itu bergantung pada statistik, bukan kebenaran query. Waktunya tetap dibatasi.
+	explain("cari isi di 5000 kartu", explainLimit(200*time.Millisecond), nil)
+}
+
+// explainRuns: jumlah pengukuran per query. Median dari lima tahan terhadap dua lonjakan sekaligus, dan lima kali
+// EXPLAIN ANALYZE di 5.000 kartu tetap di bawah satu detik di laptop.
+const explainRuns = 5
+
+// explainLimit: batas laptop, atau tiga kali lipatnya di CI (GitHub Actions mengisi CI=true). Runner CI berbagi CPU
+// dan disk dengan pekerjaan lain, jadi waktunya beberapa kali lebih lambat dan tidak stabil; tiga kali lipat masih
+// jauh di bawah yang terjadi bila indeks hilang atau query berubah menjadi N+1.
+func explainLimit(laptop time.Duration) time.Duration {
+	if os.Getenv("CI") == "true" {
+		return 3 * laptop
+	}
+	return laptop
+}
+
+func median(v []float64) float64 {
+	s := slices.Clone(v)
+	slices.Sort(s)
+	n := len(s)
+	if n%2 == 1 {
+		return s[n/2]
+	}
+	return (s[n/2-1] + s[n/2]) / 2
+}
+
+// seqScans: tabel yang dibaca dengan Seq Scan di dalam SubPlan (dijalankan sekali per baris induknya).
+func seqScans(n map[string]any, inSub bool) []string {
+	inSub = inSub || n["Parent Relationship"] == "SubPlan"
+	var out []string
+	if inSub && n["Node Type"] == "Seq Scan" {
+		if rel, ok := n["Relation Name"].(string); ok {
+			out = append(out, rel)
+		}
+	}
+	if kids, ok := n["Plans"].([]any); ok {
+		for _, k := range kids {
+			if m, ok := k.(map[string]any); ok {
+				out = append(out, seqScans(m, inSub)...)
+			}
+		}
+	}
+	return out
 }
 
 func indexes(n map[string]any) []string {
@@ -287,4 +367,24 @@ func indexes(n map[string]any) []string {
 		}
 	}
 	return out
+}
+
+// Pemeriksaan rencana TestWbExplain5000 sendiri: seq scan di SubPlan tertangkap, seq scan utama tidak, dan median
+// tahan terhadap lonjakan.
+func TestPeriksaRencana(t *testing.T) {
+	plan := map[string]any{"Node Type": "Sort", "Plans": []any{
+		map[string]any{"Node Type": "Seq Scan", "Relation Name": "wb_cards", "Parent Relationship": "Outer"},
+		map[string]any{"Node Type": "Aggregate", "Parent Relationship": "SubPlan", "Plans": []any{
+			map[string]any{"Node Type": "Seq Scan", "Relation Name": "wb_comments", "Parent Relationship": "Outer"},
+		}},
+	}}
+	if got := seqScans(plan, false); !slices.Equal(got, []string{"wb_comments"}) {
+		t.Fatalf("seq scan di SubPlan: %v", got)
+	}
+	if got := median([]float64{18, 17, 527.5, 19, 16}); got != 18 {
+		t.Fatalf("median: %v", got)
+	}
+	if got := median([]float64{4, 1, 3, 2}); got != 2.5 {
+		t.Fatalf("median genap: %v", got)
+	}
 }
