@@ -79,11 +79,11 @@ func run(ctx context.Context) error {
 			return err
 		}
 
-		// Admin ditaruh di Marketing sementara; bisa diubah dari halaman Pengguna (Sprint 2).
+		// Admin tanpa divisi (revisi 63, CHECK users_division_by_role).
 		var userID int64
 		if err := tx.QueryRow(ctx, `
-			INSERT INTO users (name, username, password_hash, role, division_id, must_change_password)
-			VALUES ('Admin', $1, $2, 'admin', (SELECT id FROM divisions WHERE lower(name) = 'marketing'), true)
+			INSERT INTO users (name, username, password_hash, role, must_change_password)
+			VALUES ('Admin', $1, $2, 'admin', true)
 			RETURNING id`, username, string(hash),
 		).Scan(&userID); err != nil {
 			return fmt.Errorf("akun admin: %w", err)

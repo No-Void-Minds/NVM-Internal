@@ -10,3 +10,9 @@ sql:
         out: "internal/db/sqlc"
         sql_package: "pgx/v5"
         emit_empty_slices: true
+        overrides:
+          # Revisi 63: peran menjadi varchar dengan CHECK; tipe Go-nya satu dengan aturan peran di paket access.
+          - column: "users.role"
+            go_type:
+              import: "nvm-internal/internal/access"
+              type: "Role"

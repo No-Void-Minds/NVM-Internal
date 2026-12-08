@@ -4,14 +4,21 @@ import BaseDialog from './BaseDialog.vue'
 import { ApiError } from '../api/client'
 import { createUser, updateUser, type UserAccess, type UserItem } from '../api/users'
 import type { DivisionItem } from '../api/divisions'
-import { roleLabel, type Role } from '../utils/roles'
+import { roleHasDivision, roleLabel, roles as allRoles, type Role } from '../utils/roles'
+import { useSessionStore } from '../stores/session'
 import { MIN_PASSWORD_LENGTH } from '../utils/password'
 
 const props = defineProps<{ open: boolean; user: UserItem | null; divisions: DivisionItem[] }>()
 const emit = defineEmits<{ close: []; saved: [message: string] }>()
 
-const roles: Role[] = ['admin', 'manager', 'staff']
+const session = useSessionStore()
 const isEdit = computed(() => props.user !== null)
+// Pilihan peran dari assignable_roles server (aturan level revisi 63). Peran akun yang sedang diubah tetap tampil
+// walau tidak boleh diberikan pelaku, supaya form tidak diam-diam mengganti perannya; server tetap memeriksa.
+const roles = computed(() =>
+  allRoles.filter((r) => session.user?.assignable_roles.includes(r) || r === props.user?.role),
+)
+const showDivision = computed(() => roleHasDivision(role.value))
 
 const name = ref('')
 const username = ref('')
@@ -36,11 +43,13 @@ const accessItems: { key: keyof UserAccess; label: string; hint: string }[] = [
   },
 ]
 const accessNote = computed(() =>
-  role.value === 'manager'
-    ? 'Manajer selalu punya akses ini.'
+  role.value === 'manager' || role.value === 'direksi'
+    ? `${roleLabel(role.value)} selalu punya akses ini.`
     : role.value === 'admin'
       ? 'Admin hanya membaca Timeline dan Important Notes, jadi akses ini tidak berlaku.'
-      : '',
+      : role.value === 'spv'
+        ? 'Akses tambahan baru berlaku untuk Staf. Untuk SPV diatur pada tahap berikutnya.'
+        : '',
 )
 const submitting = ref(false)
 const error = ref<string | null>(null)
@@ -59,7 +68,7 @@ watch(
     password.value = ''
     name.value = props.user?.name ?? ''
     username.value = props.user?.username ?? ''
-    role.value = props.user?.role ?? 'staff'
+    role.value = props.user?.role ?? roles.value[roles.value.length - 1] ?? 'staff'
     access.value = {
       can_manage_timeline: props.user?.can_manage_timeline ?? false,
       can_manage_notes: props.user?.can_manage_notes ?? false,
@@ -73,7 +82,7 @@ function validate(): string | null {
   if (!isEdit.value && !/^[A-Za-z0-9._-]{3,50}$/.test(username.value.trim())) {
     return 'Username 3 sampai 50 karakter: huruf, angka, titik, garis bawah, atau tanda hubung, tanpa spasi.'
   }
-  if (divisionId.value === null) return 'Pilih divisi.'
+  if (showDivision.value && divisionId.value === null) return 'Pilih divisi untuk Manajer, SPV, dan Staf.'
   if (!isEdit.value && [...password.value].length < MIN_PASSWORD_LENGTH) {
     return `Password awal minimal ${MIN_PASSWORD_LENGTH} karakter.`
   }
@@ -83,14 +92,14 @@ function validate(): string | null {
 async function submit() {
   if (submitting.value) return
   error.value = validate()
-  if (error.value || divisionId.value === null) return
+  if (error.value) return
 
   submitting.value = true
   const staff = role.value === 'staff'
   const profile = {
     name: name.value.trim(),
     role: role.value,
-    division_id: divisionId.value,
+    division_id: showDivision.value ? divisionId.value : null,
     can_manage_timeline: staff && access.value.can_manage_timeline,
     can_manage_notes: staff && access.value.can_manage_notes,
   }
@@ -152,7 +161,7 @@ const optionClass =
 
       <fieldset>
         <legend class="text-sm font-medium">Peran</legend>
-        <div class="mt-1 grid grid-cols-3 gap-2">
+        <div class="mt-1 grid grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))] gap-2">
           <label v-for="r in roles" :key="r" :class="optionClass">
             <input v-model="role" type="radio" name="user-role" :value="r" class="sr-only" />
             {{ roleLabel(r) }}
@@ -160,7 +169,8 @@ const optionClass =
         </div>
       </fieldset>
 
-      <fieldset>
+      <p v-if="!showDivision" class="text-sm text-ink-muted">{{ roleLabel(role) }} tidak terikat divisi.</p>
+      <fieldset v-else>
         <legend class="text-sm font-medium">Divisi</legend>
         <div class="mt-1 grid grid-cols-2 gap-2">
           <label v-for="d in divisionOptions" :key="d.id" :class="optionClass">
@@ -193,7 +203,7 @@ const optionClass =
               v-else
               type="checkbox"
               :name="`user-${a.key}`"
-              :checked="role === 'manager'"
+              :checked="role === 'manager' || role === 'direksi'"
               disabled
               class="mt-0.5 size-5 shrink-0 accent-mark"
             />

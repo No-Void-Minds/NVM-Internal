@@ -79,9 +79,9 @@ function onDetailsToggle(e: Event) {
 const progress = ref<{ index: number; total: number; fraction: number } | null>(null)
 const existingBriefs = computed(() => props.task?.attachments.filter((a) => a.kind === 'brief').length ?? 0)
 
-// Hanya akun aktif dengan peran Staf atau Manajer yang bisa jadi PIC; Admin tidak memindahkan task.
+// Hanya akun aktif dengan peran Staf, SPV, atau Manajer yang bisa jadi PIC; Direksi dan Admin tidak (revisi 63).
 const picCandidates = computed(() =>
-  props.users.filter((u) => u.status !== 'nonaktif' && (u.role === 'staff' || u.role === 'manager')),
+  props.users.filter((u) => u.status !== 'nonaktif' && ['staff', 'spv', 'manager'].includes(u.role)),
 )
 // Calon PIC sub task: aturan revisi 13 (Staf dan Manajer aktif), PIC task yang dipilih di urutan atas.
 const subtaskPicOptions = computed(() => {

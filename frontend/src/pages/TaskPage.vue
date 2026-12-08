@@ -13,7 +13,7 @@ import { useSessionStore } from '../stores/session'
 const route = useRoute()
 const router = useRouter()
 const session = useSessionStore()
-const isManager = computed(() => session.user?.role === 'manager')
+const isManager = computed(() => session.user?.module_role === 'manager')
 // Revisi 58: form ubah juga untuk pembuat Staf (tombol Ubah mengikuti can.edit dari server). Sebelumnya form hanya
 // dirender untuk Manajer, jadi tombol Ubah di halaman detail tidak membuka apa pun bagi pembuat Staf.
 const canCreateTask = computed(() => session.user?.can_create_task === true)

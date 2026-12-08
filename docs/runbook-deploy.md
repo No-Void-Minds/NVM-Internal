@@ -142,6 +142,15 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml run --rm \
 unset P
 ```
 
+### Direksi pertama (revisi 63)
+
+Peran Direksi hanya bisa diberikan Direksi lewat halaman Pengguna, jadi Direksi pertama dibuat sekali dengan `jadikan-direksi` setelah migrasi 000032. Perintah ini menampilkan ringkasan dan baru menulis bila dijawab `ya`. Ditolak bila akun tidak ada, nonaktif, akun layanan, sudah Direksi, atau sudah ada Direksi aktif. Tercatat di audit log dengan pelaku Sistem. Role aplikasi cukup, tidak perlu `MIGRATOR_URL`.
+
+```bash
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml run --rm \
+  --entrypoint /usr/local/bin/jadikan-direksi backend <username>
+```
+
 ## 6. Cloudflare
 
 Keadaan setelah deploy 2026-11-17 (Zero Trust, Networks, Tunnels):

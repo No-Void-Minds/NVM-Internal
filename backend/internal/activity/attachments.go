@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"nvm-internal/internal/access"
 	"nvm-internal/internal/apperr"
 	"nvm-internal/internal/attachment"
 	"nvm-internal/internal/audit"
@@ -61,7 +62,8 @@ func requireStaffOwner(ctx context.Context, q *sqlc.Queries, userID int64) (sqlc
 		return owner, err
 	}
 	// Tabel aktivitas hanya ada untuk Staf, jadi Manajer pun tidak bisa menitipkan isian ke Manajer lain.
-	if owner.Role != sqlc.UserRoleStaff {
+	// SPV memakai aturan Staf sampai tahap O2 (revisi 63, access.ModuleRole).
+	if access.ModuleRole(owner.Role) != access.RoleStaff {
 		return owner, apperr.Invalid("Isian aktivitas hanya ada untuk akun Staf.")
 	}
 	if !owner.IsActive {

@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"nvm-internal/internal/access"
 	"nvm-internal/internal/auth"
 	"nvm-internal/internal/db/sqlc"
 )
@@ -126,7 +127,7 @@ func (s *Server) touchSession(ctx context.Context, userID int64, sid string, ser
 // startSession membuat baris sesi baru dan memasang cookie. Dipakai saat login dan setelah ganti password, satu-
 // satunya saat cookie diterbitkan selain perpanjangan akun layanan. Umur cookie sama dengan umur token:
 // auth.SessionMaxAge, atau auth.ServiceSessionMaxAge untuk akun layanan (revisi 60).
-func (s *Server) startSession(c *gin.Context, userID int64, role sqlc.UserRole, tokenVersion int32, service bool, now time.Time) error {
+func (s *Server) startSession(c *gin.Context, userID int64, role access.Role, tokenVersion int32, service bool, now time.Time) error {
 	sid, err := sqlc.New(s.pool).CreateUserSession(c.Request.Context(), sqlc.CreateUserSessionParams{
 		UserID: userID, Now: pgtype.Timestamptz{Time: now, Valid: true},
 	})

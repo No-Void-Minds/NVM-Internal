@@ -1,10 +1,11 @@
-// Package account berisi pengelolaan akun oleh Admin dan Manajer (FR-AUTH-04).
+// Package account berisi pengelolaan akun (FR-AUTH-04). Siapa boleh mengelola siapa ditentukan paket access
+// (aturan level revisi 63); paket ini memegang validasi, transaksi, dan audit log.
 package account
 
 import (
 	"context"
 	"errors"
-
+	"net/netip"
 	"regexp"
 	"strconv"
 	"strings"
@@ -12,33 +13,29 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"nvm-internal/internal/access"
 	"nvm-internal/internal/audit"
 	"nvm-internal/internal/auth"
 	"nvm-internal/internal/db/sqlc"
 )
 
 var (
-	ErrNotFound       = errors.New("akun tidak ditemukan")
-	ErrUsernameTaken  = errors.New("username sudah dipakai")
-	ErrSelfDeactivate = errors.New("tidak bisa menonaktifkan akun sendiri")
-	ErrLastManager    = errors.New("harus ada minimal satu Admin atau Manajer aktif")
-	// Revisi 60: akun layanan tidak boleh menyentuh akun Admin manusia, karena Admin manusia pemegang tombol
-	// pencabutan akun layanan; juga tidak boleh membuat atau menjadikan akun Admin.
-	ErrServiceVsAdmin = errors.New("akun layanan tidak boleh mengubah akun Admin")
-	ErrServiceSelf    = errors.New("akun layanan tidak boleh mengubah peran atau penanda dirinya")
-	ErrServiceSelfSet = errors.New("tidak bisa mengubah penanda layanan akun sendiri")
+	ErrNotFound      = errors.New("akun tidak ditemukan")
+	ErrUsernameTaken = errors.New("username sudah dipakai")
+	// ErrSelf: akun sendiri tidak dikelola lewat halaman Pengguna, termasuk peran, penanda, nonaktif, dan reset
+	// password (keputusan 2026-12-08). Nama dan foto lewat halaman Profil, password lewat Ganti password.
+	ErrSelf = errors.New("akun sendiri tidak bisa dikelola lewat halaman Pengguna")
+	// ErrNotManageable: sasaran tidak di bawah level pelaku (access.CanManageAccount).
+	ErrNotManageable = errors.New("akun ini tidak bisa kamu kelola")
+	// ErrRoleNotAllowed: peran yang diberikan setara atau di atas level pelaku.
+	ErrRoleNotAllowed = errors.New("peran ini tidak bisa kamu berikan")
+	// ErrServiceNoSet: akun layanan tidak mengubah penanda siapa pun (revisi 61).
+	ErrServiceNoSet = errors.New("akun layanan tidak bisa mengubah penanda akun layanan")
+	ErrLastKeeper   = errors.New("harus ada minimal satu Direksi atau Admin manusia aktif")
 )
-
-// guardService menolak aksi akun layanan terhadap akun Admin manusia (revisi 60). Dipanggil sesudah baris sasaran
-// dikunci, jadi peran yang diperiksa adalah peran saat ini.
-func guardService(actor Actor, u sqlc.GetUserForUpdateRow) error {
-	if actor.Service && u.Role == sqlc.UserRoleAdmin && !u.IsService {
-		return ErrServiceVsAdmin
-	}
-	return nil
-}
 
 // ValidationError membawa pesan yang aman ditampilkan langsung ke pengguna. Field diisi bila galatnya milik
 // satu kolom form, supaya frontend bisa menaruh pesan di bawah kolom itu.
@@ -70,24 +67,35 @@ const (
 
 var usernamePattern = regexp.MustCompile(`^[A-Za-z0-9._-]{3,50}$`)
 
-// Actor adalah pengelola yang melakukan aksi, dicatat sebagai pelaku di audit log.
-// Actor adalah pengelola yang melakukan aksi, dicatat sebagai pelaku di audit log.
-type Actor = audit.Actor
+// Actor adalah akun yang melakukan aksi: dicatat sebagai pelaku di audit log, dan peran serta penandanya menentukan
+// level pengelolaan.
+type Actor struct {
+	ID       int64
+	IP       *netip.Addr
+	Role     access.Role
+	Division *int64
+	Service  bool
+}
+
+func (a Actor) subject() access.Subject {
+	return access.Subject{ID: a.ID, Role: a.Role, Division: a.Division, Service: a.Service}
+}
 
 type CreateInput struct {
-	Name       string
-	Username   string
-	Role       sqlc.UserRole
-	DivisionID int64
-	Password   string
-	Access     Access
+	Name     string
+	Username string
+	Role     access.Role
+	// Division wajib untuk Manajer, SPV, dan Staf, diabaikan untuk Direksi dan Admin.
+	Division *int64
+	Password string
+	Access   Access
 }
 
 type UpdateInput struct {
-	Name       string
-	Role       sqlc.UserRole
-	DivisionID int64
-	Access     AccessPatch
+	Name     string
+	Role     access.Role
+	Division *int64
+	Access   AccessPatch
 }
 
 // AccessPatch: nil berarti akses itu tidak diubah.
@@ -105,15 +113,15 @@ func (p AccessPatch) apply(a Access) Access {
 	return a
 }
 
-// Access adalah akses tambahan per pengguna (revisi 38). Hanya disimpan untuk Staf: Manajer selalu punya
-// keduanya dan Admin hanya membaca, jadi untuk dua peran itu nilainya dikosongkan (CHECK users_access_staff_only).
+// Access adalah akses tambahan per pengguna (revisi 38). Hanya disimpan untuk Staf: peran lain selalu punya
+// keduanya atau hanya membaca, jadi nilainya dikosongkan (CHECK users_access_staff_only).
 type Access struct {
 	ManageTimeline bool `json:"can_manage_timeline"`
 	ManageNotes    bool `json:"can_manage_notes"`
 }
 
-func (a Access) forRole(role sqlc.UserRole) Access {
-	if role != sqlc.UserRoleStaff {
+func (a Access) forRole(role access.Role) Access {
+	if role != access.RoleStaff {
 		return Access{}
 	}
 	return a
@@ -137,6 +145,16 @@ func (s *Service) List(ctx context.Context) ([]sqlc.ListUsersRow, error) {
 	return sqlc.New(s.pool).ListUsers(ctx)
 }
 
+// CanManage dipakai daftar Pengguna untuk menandai baris yang boleh dikelola pelaku; servis tetap memeriksa ulang.
+func CanManage(actor Actor, id int64, role access.Role, service bool) bool {
+	return access.CanManageAccount(actor.subject(), access.Account{ID: id, Role: role, Service: service})
+}
+
+// CanSetService: sama, untuk menu penanda akun layanan.
+func CanSetService(actor Actor, id int64, role access.Role, service bool) bool {
+	return access.CanSetService(actor.subject(), access.Account{ID: id, Role: role, Service: service})
+}
+
 func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (int64, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	in.Username = strings.TrimSpace(in.Username)
@@ -146,11 +164,11 @@ func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (int6
 	if !usernamePattern.MatchString(in.Username) {
 		return 0, invalid("Username 3 sampai 50 karakter: huruf, angka, titik, garis bawah, atau tanda hubung, tanpa spasi.")
 	}
-	if !validRole(in.Role) {
+	if !in.Role.Valid() {
 		return 0, invalid("Peran tidak dikenal.")
 	}
-	if actor.Service && in.Role == sqlc.UserRoleAdmin {
-		return 0, ErrServiceVsAdmin
+	if !access.CanAssignRole(actor.subject(), in.Role) {
+		return 0, ErrRoleNotAllowed
 	}
 	if err := validatePassword(in.Password); err != nil {
 		return 0, err
@@ -160,11 +178,12 @@ func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (int6
 		return 0, err
 	}
 
+	division := divisionFor(in.Role, false, in.Division)
 	access := in.Access.forRole(in.Role)
 	var id int64
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
-		if err := requireActiveDivision(ctx, q, in.DivisionID); err != nil {
+		if err := requireDivision(ctx, q, in.Role, false, division); err != nil {
 			return err
 		}
 		id, err = q.CreateUser(ctx, sqlc.CreateUserParams{
@@ -172,7 +191,7 @@ func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (int6
 			Username:          in.Username,
 			PasswordHash:      hash,
 			Role:              in.Role,
-			DivisionID:        in.DivisionID,
+			DivisionID:        int8Of(division),
 			CanManageTimeline: access.ManageTimeline,
 			CanManageNotes:    access.ManageNotes,
 		})
@@ -183,7 +202,7 @@ func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (int6
 			return err
 		}
 		after := map[string]any{
-			"name": in.Name, "username": in.Username, "role": in.Role, "division_id": in.DivisionID,
+			"name": in.Name, "username": in.Username, "role": in.Role, "division_id": division,
 		}
 		for k, v := range access.audit() {
 			after[k] = v
@@ -193,46 +212,66 @@ func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (int6
 	return id, err
 }
 
-// Update mengubah nama, peran, dan divisi. Username sengaja tidak bisa diubah karena dipakai
+// guard mengunci daftar pengelola tersisa (bila perlu) dan akun sasaran, lalu memeriksa level. Urutan kunci selalu
+// pengelola dulu, sasaran kemudian, supaya dua aksi bersamaan tidak saling menunggu.
+func guard(ctx context.Context, q *sqlc.Queries, actor Actor, id int64, lockKeepers bool) (sqlc.GetUserForUpdateRow, int, error) {
+	var u sqlc.GetUserForUpdateRow
+	if id == actor.ID {
+		return u, 0, ErrSelf
+	}
+	keepers := 0
+	if lockKeepers {
+		rows, err := q.LockActiveKeepers(ctx)
+		if err != nil {
+			return u, 0, err
+		}
+		keepers = len(rows)
+	}
+	u, err := q.GetUserForUpdate(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return u, 0, ErrNotFound
+	}
+	if err != nil {
+		return u, 0, err
+	}
+	if !access.CanManageAccount(actor.subject(), access.Account{ID: u.ID, Role: u.Role, Service: u.IsService}) {
+		return u, 0, ErrNotManageable
+	}
+	return u, keepers, nil
+}
+
+// Update mengubah nama, peran, divisi, dan akses tambahan. Username sengaja tidak bisa diubah karena dipakai
 // untuk login dan untuk mencocokkan data hasil migrasi.
 func (s *Service) Update(ctx context.Context, actor Actor, id int64, in UpdateInput) error {
 	in.Name = strings.TrimSpace(in.Name)
 	if err := validateName(in.Name); err != nil {
 		return err
 	}
-	if !validRole(in.Role) {
+	if !in.Role.Valid() {
 		return invalid("Peran tidak dikenal.")
 	}
 
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
-		managers, err := q.LockActiveManagers(ctx)
+		u, keepers, err := guard(ctx, q, actor, id, true)
 		if err != nil {
 			return err
 		}
-		u, err := getForUpdate(ctx, q, id)
-		if err != nil {
-			return err
-		}
-		if err := guardService(actor, u); err != nil {
-			return err
-		}
-		if actor.Service && in.Role == sqlc.UserRoleAdmin {
-			return ErrServiceVsAdmin
-		}
-		if actor.Service && id == actor.ID && in.Role != u.Role {
-			return ErrServiceSelf
+		if in.Role != u.Role && !access.CanAssignRole(actor.subject(), in.Role) {
+			return ErrRoleNotAllowed
 		}
 		// Akun layanan selalu Manajer (CHECK users_service_manager); peran lain lewat mematikan penandanya dulu.
-		if u.IsService && in.Role != sqlc.UserRoleManager {
+		if u.IsService && in.Role != access.RoleManager {
 			return withField(invalid("Akun layanan selalu Manajer. Matikan penanda akun layanan dulu untuk mengganti perannya."), "role")
 		}
-		if err := ensureManagerRemains(u, in.Role, u.IsActive, len(managers)); err != nil {
+		if err := ensureKeeperRemains(u, in.Role, u.IsService, u.IsActive, keepers); err != nil {
 			return err
 		}
+		division := divisionFor(in.Role, u.IsService, in.Division)
+		old := ptrOf(u.DivisionID)
 		// Divisi lama yang sudah nonaktif boleh tetap dipakai; hanya pindah ke divisi lain yang harus aktif.
-		if in.DivisionID != u.DivisionID {
-			if err := requireActiveDivision(ctx, q, in.DivisionID); err != nil {
+		if !sameID(division, old) {
+			if err := requireDivision(ctx, q, in.Role, u.IsService, division); err != nil {
 				return err
 			}
 		}
@@ -244,14 +283,14 @@ func (s *Service) Update(ctx context.Context, actor Actor, id int64, in UpdateIn
 		if u.Role != in.Role {
 			before["role"], after["role"] = u.Role, in.Role
 		}
-		if u.DivisionID != in.DivisionID {
-			before["division_id"], after["division_id"] = u.DivisionID, in.DivisionID
+		if !sameID(division, old) {
+			before["division_id"], after["division_id"] = old, division
 		}
 		// Setiap akses yang berubah dicatat sendiri, supaya Audit Log menyebut akses apa dan nilai sebelum
 		// serta sesudahnya (revisi 38). Peran yang berganti dari Staf ikut mengosongkan aksesnya.
-		old := Access{ManageTimeline: u.CanManageTimeline, ManageNotes: u.CanManageNotes}
-		access := in.Access.apply(old).forRole(in.Role)
-		oldMap, newMap := old.audit(), access.audit()
+		oldAccess := Access{ManageTimeline: u.CanManageTimeline, ManageNotes: u.CanManageNotes}
+		newAccess := in.Access.apply(oldAccess).forRole(in.Role)
+		oldMap, newMap := oldAccess.audit(), newAccess.audit()
 		for k, v := range newMap {
 			if oldMap[k] != v {
 				before[k], after[k] = oldMap[k], v
@@ -262,8 +301,8 @@ func (s *Service) Update(ctx context.Context, actor Actor, id int64, in UpdateIn
 		}
 
 		if err := q.UpdateUserProfile(ctx, sqlc.UpdateUserProfileParams{
-			ID: id, Name: in.Name, Role: in.Role, DivisionID: in.DivisionID,
-			CanManageTimeline: access.ManageTimeline, CanManageNotes: access.ManageNotes,
+			ID: id, Name: in.Name, Role: in.Role, DivisionID: int8Of(division),
+			CanManageTimeline: newAccess.ManageTimeline, CanManageNotes: newAccess.ManageNotes,
 		}); err != nil {
 			return err
 		}
@@ -272,26 +311,16 @@ func (s *Service) Update(ctx context.Context, actor Actor, id int64, in UpdateIn
 }
 
 func (s *Service) SetActive(ctx context.Context, actor Actor, id int64, active bool) error {
-	if !active && id == actor.ID {
-		return ErrSelfDeactivate
-	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
-		managers, err := q.LockActiveManagers(ctx)
+		u, keepers, err := guard(ctx, q, actor, id, true)
 		if err != nil {
-			return err
-		}
-		u, err := getForUpdate(ctx, q, id)
-		if err != nil {
-			return err
-		}
-		if err := guardService(actor, u); err != nil {
 			return err
 		}
 		if u.IsActive == active {
 			return nil
 		}
-		if err := ensureManagerRemains(u, u.Role, active, len(managers)); err != nil {
+		if err := ensureKeeperRemains(u, u.Role, u.IsService, active, keepers); err != nil {
 			return err
 		}
 		if err := q.SetUserActive(ctx, sqlc.SetUserActiveParams{ID: id, IsActive: active}); err != nil {
@@ -317,11 +346,7 @@ func (s *Service) ResetPassword(ctx context.Context, actor Actor, id int64, pass
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
-		u, err := getForUpdate(ctx, q, id)
-		if err != nil {
-			return err
-		}
-		if err := guardService(actor, u); err != nil {
+		if _, _, err := guard(ctx, q, actor, id, false); err != nil {
 			return err
 		}
 		if err := q.ResetUserPassword(ctx, sqlc.ResetUserPasswordParams{ID: id, PasswordHash: hash}); err != nil {
@@ -334,11 +359,7 @@ func (s *Service) ResetPassword(ctx context.Context, actor Actor, id int64, pass
 func (s *Service) Unlock(ctx context.Context, actor Actor, id int64) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
-		u, err := getForUpdate(ctx, q, id)
-		if err != nil {
-			return err
-		}
-		if err := guardService(actor, u); err != nil {
+		if _, _, err := guard(ctx, q, actor, id, false); err != nil {
 			return err
 		}
 		if err := q.UnlockUser(ctx, id); err != nil {
@@ -353,11 +374,7 @@ func (s *Service) Unlock(ctx context.Context, actor Actor, id int64) error {
 func (s *Service) RevokeSessions(ctx context.Context, actor Actor, id int64) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
-		u, err := getForUpdate(ctx, q, id)
-		if err != nil {
-			return err
-		}
-		if err := guardService(actor, u); err != nil {
+		if _, _, err := guard(ctx, q, actor, id, false); err != nil {
 			return err
 		}
 		if _, err := q.BumpTokenVersion(ctx, id); err != nil {
@@ -367,36 +384,61 @@ func (s *Service) RevokeSessions(ctx context.Context, actor Actor, id int64) err
 	})
 }
 
-// SetService menyalakan atau mematikan penanda akun layanan (revisi 60). Hanya Admin dan Manajer manusia (revisi 61);
-// handler memeriksa perannya sebelum memanggil. Menyalakan menjadikan akun Manajer tanpa akses tambahan tersimpan.
-// Akun sendiri ditolak, supaya pengelola tidak tanpa sengaja menjadikan dirinya akun layanan (dan Admin turun menjadi
-// Manajer).
-func (s *Service) SetService(ctx context.Context, actor Actor, id int64, on bool) error {
-	if id == actor.ID {
-		return ErrServiceSelfSet
+// ServiceOff: peran dan divisi akun sesudah penanda layanan dimatikan. Akun layanan berperan Manajer tanpa
+// divisi, jadi mematikannya harus menyebut peran yang boleh diberikan pelaku dan divisinya (revisi 63), bukan
+// menjadikannya Manajer manusia secara diam-diam.
+type ServiceOff struct {
+	Role     access.Role
+	Division *int64
+}
+
+// SetService menyalakan atau mematikan penanda akun layanan (revisi 60, 61, dan 63). Menyalakan menjadikan akun
+// Manajer tanpa divisi dan tanpa akses tambahan tersimpan.
+func (s *Service) SetService(ctx context.Context, actor Actor, id int64, on bool, off ServiceOff) error {
+	if actor.Service {
+		return ErrServiceNoSet
+	}
+	if !on {
+		if !off.Role.Valid() {
+			return withField(invalid("Pilih peran akun ini sesudah penanda akun layanan dimatikan."), "role")
+		}
+		if !access.CanAssignRole(actor.subject(), off.Role) {
+			return ErrRoleNotAllowed
+		}
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
-		managers, err := q.LockActiveManagers(ctx)
+		u, keepers, err := guard(ctx, q, actor, id, true)
 		if err != nil {
 			return err
 		}
-		u, err := getForUpdate(ctx, q, id)
-		if err != nil {
-			return err
+		if !access.CanSetService(actor.subject(), access.Account{ID: u.ID, Role: u.Role, Service: u.IsService}) {
+			return ErrNotManageable
 		}
 		if u.IsService == on {
 			return nil
 		}
-		before := map[string]any{"is_service": u.IsService}
-		after := map[string]any{"is_service": on}
-		if on && u.Role != sqlc.UserRoleManager {
-			if err := ensureManagerRemains(u, sqlc.UserRoleManager, u.IsActive, len(managers)); err != nil {
+		role, division := access.RoleManager, (*int64)(nil)
+		if !on {
+			role, division = off.Role, divisionFor(off.Role, false, off.Division)
+			if err := requireDivision(ctx, q, role, false, division); err != nil {
 				return err
 			}
-			before["role"], after["role"] = u.Role, sqlc.UserRoleManager
 		}
-		if err := q.SetUserService(ctx, sqlc.SetUserServiceParams{ID: id, IsService: on}); err != nil {
+		if err := ensureKeeperRemains(u, role, on, u.IsActive, keepers); err != nil {
+			return err
+		}
+		before := map[string]any{"is_service": u.IsService}
+		after := map[string]any{"is_service": on}
+		if role != u.Role {
+			before["role"], after["role"] = u.Role, role
+		}
+		if old := ptrOf(u.DivisionID); !sameID(old, division) {
+			before["division_id"], after["division_id"] = old, division
+		}
+		if err := q.SetUserService(ctx, sqlc.SetUserServiceParams{
+			ID: id, IsService: on, Role: role, DivisionID: int8Of(division),
+		}); err != nil {
 			return err
 		}
 		action := "user_service_on"
@@ -407,31 +449,56 @@ func (s *Service) SetService(ctx context.Context, actor Actor, id int64, on bool
 	})
 }
 
-func getForUpdate(ctx context.Context, q *sqlc.Queries, id int64) (sqlc.GetUserForUpdateRow, error) {
-	u, err := q.GetUserForUpdate(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return u, ErrNotFound
-	}
-	return u, err
-}
-
-// ensureManagerRemains menolak perubahan yang membuat Admin dan Manajer aktif habis (S2-03).
-// activeManagers adalah jumlah dari LockActiveManagers, yang sudah mengunci baris-baris itu.
-func ensureManagerRemains(u sqlc.GetUserForUpdateRow, nextRole sqlc.UserRole, nextActive bool, activeManagers int) error {
-	wasManager := u.IsActive && isManager(u.Role)
-	stillManager := nextActive && isManager(nextRole)
-	if wasManager && !stillManager && activeManagers <= 1 {
-		return ErrLastManager
+// ensureKeeperRemains menolak perubahan yang membuat Direksi dan Admin manusia aktif habis (revisi 63, menggantikan
+// "Admin atau Manajer" dari S2-03). keepers adalah jumlah dari LockActiveKeepers, yang sudah mengunci baris itu.
+func ensureKeeperRemains(u sqlc.GetUserForUpdateRow, nextRole access.Role, nextService, nextActive bool, keepers int) error {
+	was := u.IsActive && access.Keeper(u.Role, u.IsService)
+	still := nextActive && access.Keeper(nextRole, nextService)
+	if was && !still && keepers <= 1 {
+		return ErrLastKeeper
 	}
 	return nil
 }
 
-func isManager(r sqlc.UserRole) bool {
-	return r == sqlc.UserRoleAdmin || r == sqlc.UserRoleManager
+// divisionFor: divisi yang disimpan untuk peran itu. Direksi, Admin, dan akun layanan tidak berdivisi, jadi isian
+// divisi dari form diabaikan untuk mereka.
+func divisionFor(role access.Role, service bool, in *int64) *int64 {
+	if service || !role.HasDivision() {
+		return nil
+	}
+	return in
 }
 
-func validRole(r sqlc.UserRole) bool {
-	return r == sqlc.UserRoleAdmin || r == sqlc.UserRoleManager || r == sqlc.UserRoleStaff
+func requireDivision(ctx context.Context, q *sqlc.Queries, role access.Role, service bool, division *int64) error {
+	if service || !role.HasDivision() {
+		return nil
+	}
+	if division == nil {
+		return withField(invalid("Pilih divisi untuk Manajer, SPV, dan Staf."), "division_id")
+	}
+	_, err := q.GetActiveDivision(ctx, *division)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return withField(invalid("Divisi tidak ditemukan atau sudah nonaktif."), "division_id")
+	}
+	return err
+}
+
+func int8Of(v *int64) pgtype.Int8 {
+	if v == nil {
+		return pgtype.Int8{}
+	}
+	return pgtype.Int8{Int64: *v, Valid: true}
+}
+
+func ptrOf(v pgtype.Int8) *int64 {
+	if !v.Valid {
+		return nil
+	}
+	return &v.Int64
+}
+
+func sameID(a, b *int64) bool {
+	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)
 }
 
 func validateName(name string) error {
@@ -452,14 +519,6 @@ func validatePassword(p string) error {
 		return invalid("Password terlalu panjang, maksimal 72 karakter.")
 	}
 	return nil
-}
-
-func requireActiveDivision(ctx context.Context, q *sqlc.Queries, id int64) error {
-	_, err := q.GetActiveDivision(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return invalid("Divisi tidak ditemukan atau sudah nonaktif.")
-	}
-	return err
 }
 
 func isUniqueViolation(err error) bool {

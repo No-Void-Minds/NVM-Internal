@@ -73,8 +73,11 @@ func TestAksesTambahanPerPengguna(t *testing.T) {
 		t.Fatalf("audit pencabutan: sebelum %v sesudah %v err %v", before, after, err)
 	}
 
-	// Admin: akses yang dikirim diabaikan dan tetap ditolak menulis. Manajer selalu boleh.
-	setAccess(adminID, "admin.a", "admin", `,"can_manage_timeline":true,"can_manage_notes":true`)
+	// Admin tetap ditolak menulis; Manajer tidak lagi mengubah akun Admin (revisi 63) dan CHECK
+	// users_access_staff_only menolak akses tersimpan pada Admin. Manajer selalu boleh.
+	if _, err := tm.pool.Exec(ctx, `UPDATE users SET can_manage_timeline = true WHERE id = $1`, adminID); err == nil {
+		t.Fatal("CHECK harus menolak akses tambahan pada Admin")
+	}
 	if ev, nt := write(tm.admin); ev != http.StatusForbidden || nt != http.StatusForbidden {
 		t.Fatalf("Admin: event %d catatan %d, mau 403", ev, nt)
 	}
@@ -82,10 +85,11 @@ func TestAksesTambahanPerPengguna(t *testing.T) {
 		t.Fatalf("Manajer: event %d catatan %d, mau 201", ev, nt)
 	}
 
-	// Staf yang dijadikan Manajer kehilangan akses tersimpannya (CHECK users_access_staff_only).
-	setAccess(tm.picID, "staf.a", "manager", "")
+	// Staf yang dijadikan SPV kehilangan akses tersimpannya: di tahap O1 akses tambahan hanya untuk Staf (CHECK
+	// users_access_staff_only). Manajer tidak lagi boleh memberi peran Manajer (revisi 63).
+	setAccess(tm.picID, "staf.a", "spv", "")
 	var stored bool
 	if err := tm.pool.QueryRow(ctx, `SELECT can_manage_notes FROM users WHERE id = $1`, tm.picID).Scan(&stored); err != nil || stored {
-		t.Fatalf("akses tersimpan untuk Manajer: %v err %v", stored, err)
+		t.Fatalf("akses tersimpan untuk SPV: %v err %v", stored, err)
 	}
 }

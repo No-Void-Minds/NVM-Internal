@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"nvm-internal/internal/access"
 	"nvm-internal/internal/apperr"
-	"nvm-internal/internal/db/sqlc"
 )
 
 func TestSlots(t *testing.T) {
@@ -58,9 +58,9 @@ func TestClean(t *testing.T) {
 }
 
 func TestCanEdit(t *testing.T) {
-	staf := Actor{ID: 4, Role: sqlc.UserRoleStaff}
-	manajer := Actor{ID: 7, Role: sqlc.UserRoleManager}
-	admin := Actor{ID: 1, Role: sqlc.UserRoleAdmin}
+	staf := Actor{ID: 4, Role: access.RoleStaff}
+	manajer := Actor{ID: 7, Role: access.RoleManager}
+	admin := Actor{ID: 1, Role: access.RoleAdmin}
 	const today = "2026-11-18"
 	cases := []struct {
 		name   string

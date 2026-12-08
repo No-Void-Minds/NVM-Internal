@@ -92,7 +92,7 @@ func textOrNil(t pgtype.Text) *string {
 }
 
 func personOf(r sqlc.GetWbPersonRow) PersonInfo {
-	return PersonInfo{ID: r.ID, Name: r.Name, JobTitle: textOrNil(r.JobTitle), DivisionID: r.DivisionID,
+	return PersonInfo{ID: r.ID, Name: r.Name, JobTitle: textOrNil(r.JobTitle), DivisionID: r.DivisionID.Int64,
 		Division: r.DivisionName, Active: r.IsActive, AvatarURL: avatarURL(r.ID, r.AvatarID)}
 }
 

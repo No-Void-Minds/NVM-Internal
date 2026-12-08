@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"nvm-internal/internal/access"
 	"nvm-internal/internal/apperr"
 	"nvm-internal/internal/db/sqlc"
 	"nvm-internal/internal/task"
@@ -299,7 +300,7 @@ func (s *Server) listTasks(c *gin.Context) {
 
 func taskActor(c *gin.Context) task.Actor {
 	u := currentUser(c)
-	return task.Actor{ID: u.ID, Role: task.Role(u.Role), DivisionID: u.DivisionID, IP: clientAddr(c)}
+	return task.Actor{ID: u.ID, Role: task.Role(access.ModuleRole(u.Role)), DivisionID: u.DivisionID.Int64, IP: clientAddr(c)}
 }
 
 // taskID membaca :id berbentuk T-nnnn. Bentuk lain diperlakukan sama dengan task yang tidak ada.

@@ -39,11 +39,12 @@ VALUES (@subtask_id, @user_id, @assigned_by, clock_timestamp());
 DELETE FROM subtask_assignees WHERE subtask_id = @subtask_id AND user_id = ANY(@user_ids::bigint[]);
 
 -- name: FirstPICDivision :one
--- Divisi task mengikuti PIC task yang dipasang lebih dulu. Tidak ada baris berarti task belum punya PIC.
-SELECT u.division_id
+-- Divisi task mengikuti PIC task yang dipasang lebih dulu. Tidak ada baris berarti task belum punya PIC berdivisi:
+-- akun layanan tidak berdivisi sejak revisi 63 dan dilewati (sampai tahap O2 menetapkan divisi task saat dibuat).
+SELECT u.division_id::bigint
 FROM task_assignees tas
 JOIN users u ON u.id = tas.user_id
-WHERE tas.task_id = @task_id
+WHERE tas.task_id = @task_id AND u.division_id IS NOT NULL
 ORDER BY tas.assigned_at, u.id
 LIMIT 1;
 

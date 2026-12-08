@@ -112,7 +112,10 @@ func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (stri
 			return err
 		}
 
-		division := divisionOf[picIDs[0]]
+		division, ok := firstDivision(divisionOf, picIDs, actor.DivisionID)
+		if !ok {
+			return apperr.Invalid("Pilih minimal satu PIC yang punya divisi, karena divisi task mengikuti PIC pertama.")
+		}
 
 		id, err = q.CreateTask(ctx, sqlc.CreateTaskParams{
 			Title:          f.title,
@@ -368,22 +371,34 @@ func addTaskPICs(ctx context.Context, q *sqlc.Queries, actorID int64, taskID str
 	return nil
 }
 
-// eligiblePICs memastikan semua PIC adalah Staf atau Manajer aktif, lalu mengembalikan divisi masing-masing.
-func eligiblePICs(ctx context.Context, q *sqlc.Queries, ids []int64) (map[int64]int64, error) {
+// eligiblePICs memastikan semua PIC adalah Staf, SPV, atau Manajer aktif, lalu mengembalikan divisi masing-masing.
+// Akun layanan tidak berdivisi sejak revisi 63 (divisi tidak Valid).
+func eligiblePICs(ctx context.Context, q *sqlc.Queries, ids []int64) (map[int64]pgtype.Int8, error) {
 	rows, err := q.GetEligiblePICs(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
-	divisionOf := make(map[int64]int64, len(rows))
+	divisionOf := make(map[int64]pgtype.Int8, len(rows))
 	for _, r := range rows {
 		divisionOf[r.ID] = r.DivisionID
 	}
 	for _, id := range ids {
 		if _, ok := divisionOf[id]; !ok {
-			return nil, apperr.Invalid("PIC harus akun Staf atau Manajer yang aktif.")
+			return nil, apperr.Invalid("PIC harus akun Staf, SPV, atau Manajer yang aktif.")
 		}
 	}
 	return divisionOf, nil
+}
+
+// firstDivision: divisi task dari PIC pertama yang berdivisi, lalu divisi pembuat bila semua PIC akun layanan.
+// shortcut: aturan sementara tahap O1; tahap O2 menetapkan divisi task saat dibuat (docs/organisasi.md bagian 3).
+func firstDivision(divisionOf map[int64]pgtype.Int8, pics []int64, fallback int64) (int64, bool) {
+	for _, id := range pics {
+		if d := divisionOf[id]; d.Valid {
+			return d.Int64, true
+		}
+	}
+	return fallback, fallback != 0
 }
 
 func requireActiveLabels(ctx context.Context, q *sqlc.Queries, ids []int64) error {

@@ -23,7 +23,7 @@ async function load() {
     // Daftar akun hanya bisa dibaca pengelola; Staf memakai /api/people, yang isinya kandidat PIC saja.
     const [l, u] = await Promise.all([
       listLabels(),
-      session.user?.role === 'manager' ? listUsers() : listPeople(),
+      session.user?.module_role === 'manager' ? listUsers() : listPeople(),
     ])
     labels.value = l.labels
     users.value = u

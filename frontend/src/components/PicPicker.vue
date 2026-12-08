@@ -142,7 +142,7 @@ const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-
             />
             <UserAvatar :user-id="u.id" :name="u.name" :avatar-id="u.avatar_id" size="sm" decorative />
             <span class="min-w-0 flex-1">{{ u.name }} <AiBadge :user-id="u.id" class="align-middle" /></span>
-            <span class="text-sm text-ink-muted">{{ u.division_name }}</span>
+            <span class="text-sm text-ink-muted">{{ u.division_name || 'Tanpa divisi' }}</span>
           </label>
         </li>
       </ul>

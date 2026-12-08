@@ -18,13 +18,14 @@ import {
   unlockUser,
   revokeSessions,
   setUserService,
+  type ServiceOffInput,
   type UserItem,
   type UserStatus,
 } from '../api/users'
 import { useSessionStore } from '../stores/session'
 import { formatDateTime } from '../utils/format'
 import { MIN_PASSWORD_LENGTH } from '../utils/password'
-import { roleLabel, type Role } from '../utils/roles'
+import { roleHasDivision, roleLabel, roles, type Role } from '../utils/roles'
 
 const session = useSessionStore()
 
@@ -36,7 +37,7 @@ const notice = ref<{ kind: 'success' | 'error'; text: string } | null>(null)
 
 const search = ref('')
 const roleFilter = ref<Role | ''>('')
-const divisionFilter = ref<number | ''>('')
+const divisionFilter = ref<number | 'none' | ''>('')
 const statusFilter = ref<UserStatus | ''>('')
 
 const statusLabel: Record<UserStatus, string> = { aktif: 'Aktif', terkunci: 'Terkunci', nonaktif: 'Nonaktif' }
@@ -52,7 +53,9 @@ const filtered = computed(() => {
     (u) =>
       (!q || u.name.toLowerCase().includes(q) || u.username.toLowerCase().includes(q)) &&
       (!roleFilter.value || u.role === roleFilter.value) &&
-      (divisionFilter.value === '' || u.division_id === divisionFilter.value) &&
+      (divisionFilter.value === '' ||
+        u.division_id === divisionFilter.value ||
+        (divisionFilter.value === 'none' && u.division_id === null)) &&
       (!statusFilter.value || u.status === statusFilter.value),
   )
 })
@@ -187,46 +190,15 @@ async function quickAction(run: () => Promise<void>, text: string, id: number) {
   }
 }
 
+// Menu mengikuti can_manage dan can_set_service dari server (aturan level revisi 63). Akun sendiri tidak punya
+// menu: nama dan foto lewat Profil, password lewat Ganti password.
 function actionsFor(u: UserItem): MenuItem[] {
-  const items: MenuItem[] = [{ label: 'Ubah', action: () => openEdit(u) }]
-  if (u.status !== 'nonaktif') items.push({ label: 'Atur ulang password', action: () => openReset(u) })
-  if (u.status === 'terkunci') {
-    items.push({
-      label: 'Buka kunci',
-      action: () => quickAction(() => unlockUser(u.id), `Kunci akun ${u.name} dibuka.`, u.id),
-    })
-  }
-  if (u.status === 'nonaktif') {
-    items.push({
-      label: 'Aktifkan',
-      action: () => quickAction(() => setUserActive(u.id, true), `${u.name} aktif kembali.`, u.id),
-    })
-  } else if (u.id !== session.user?.id) {
-    items.push({ label: 'Nonaktifkan', danger: true, action: () => openDeactivate(u) })
-  }
-  // Revisi 60: cabut semua sesi (juga akun layanan, yang sesinya tidak berakhir sendiri), dan penanda akun layanan
-  // yang bisa diubah Admin dan Manajer manusia (revisi 61), bukan untuk akun sendiri. Hak akhirnya dicek server.
-  if (u.status !== 'nonaktif') {
-    items.push({
-      label: 'Cabut semua sesi',
-      danger: true,
-      action: () =>
-        quickAction(() => revokeSessions(u.id), `Semua sesi ${u.name} dicabut. Ia harus masuk lagi.`, u.id),
-    })
-  }
-  const me = session.user
-  if (me && (me.role === 'admin' || me.role === 'manager') && !me.is_service && u.id !== me.id) {
+  const items: MenuItem[] = []
+  if (u.can_manage) items.push(...manageItems(u))
+  if (u.can_set_service) {
     items.push(
       u.is_service
-        ? {
-            label: 'Matikan akun layanan',
-            action: () =>
-              quickAction(
-                () => setServiceAndRefresh(u.id, false),
-                `${u.name} bukan akun layanan lagi. Sesinya kembali dibatasi 9 jam.`,
-                u.id,
-              ),
-          }
+        ? { label: 'Matikan akun layanan', action: () => openServiceOff(u) }
         : {
             label: 'Jadikan akun layanan (AI)',
             action: () =>
@@ -241,10 +213,87 @@ function actionsFor(u: UserItem): MenuItem[] {
   return items
 }
 
+function manageItems(u: UserItem): MenuItem[] {
+  const items: MenuItem[] = [{ label: 'Ubah', action: () => openEdit(u) }]
+  if (u.status !== 'nonaktif') items.push({ label: 'Atur ulang password', action: () => openReset(u) })
+  if (u.status === 'terkunci') {
+    items.push({
+      label: 'Buka kunci',
+      action: () => quickAction(() => unlockUser(u.id), `Kunci akun ${u.name} dibuka.`, u.id),
+    })
+  }
+  if (u.status === 'nonaktif') {
+    items.push({
+      label: 'Aktifkan',
+      action: () => quickAction(() => setUserActive(u.id, true), `${u.name} aktif kembali.`, u.id),
+    })
+  } else {
+    items.push({ label: 'Nonaktifkan', danger: true, action: () => openDeactivate(u) })
+  }
+  // Revisi 60: cabut semua sesi, juga untuk akun layanan yang sesinya tidak berakhir sendiri.
+  if (u.status !== 'nonaktif') {
+    items.push({
+      label: 'Cabut semua sesi',
+      danger: true,
+      action: () =>
+        quickAction(() => revokeSessions(u.id), `Semua sesi ${u.name} dicabut. Ia harus masuk lagi.`, u.id),
+    })
+  }
+  return items
+}
+
 // Label "AI" di seluruh aplikasi memakai daftar akun layanan dari /auth/me, jadi dimuat ulang sesudah penanda berubah.
-async function setServiceAndRefresh(id: number, on: boolean) {
-  await setUserService(id, on)
+async function setServiceAndRefresh(id: number, on: boolean, off?: ServiceOffInput) {
+  await setUserService(id, on, off)
   await session.fetchMe()
+}
+
+// Mematikan penanda (revisi 63): akun layanan berperan Manajer tanpa divisi, jadi peran dan divisi barunya dipilih
+// di sini. Pilihan peran dari assignable_roles server.
+const serviceOffTarget = ref<UserItem | null>(null)
+const serviceOffRole = ref<Role | ''>('')
+const serviceOffDivision = ref<number | null>(null)
+const serviceOffError = ref<string | null>(null)
+const serviceOffSaving = ref(false)
+const offRoles = computed(() => roles.filter((r) => session.user?.assignable_roles.includes(r)))
+const activeDivisions = computed(() => divisions.value.filter((d) => d.is_active))
+
+function openServiceOff(u: UserItem) {
+  serviceOffTarget.value = u
+  serviceOffRole.value = ''
+  serviceOffDivision.value = null
+  serviceOffError.value = null
+  notice.value = null
+}
+async function submitServiceOff() {
+  const target = serviceOffTarget.value
+  const role = serviceOffRole.value
+  if (!target || serviceOffSaving.value) return
+  if (!role) {
+    serviceOffError.value = 'Pilih peran barunya.'
+    return
+  }
+  const needsDivision = roleHasDivision(role)
+  if (needsDivision && serviceOffDivision.value === null) {
+    serviceOffError.value = 'Pilih divisi untuk Manajer, SPV, dan Staf.'
+    return
+  }
+  serviceOffSaving.value = true
+  try {
+    await setServiceAndRefresh(target.id, false, {
+      role,
+      division_id: needsDivision ? serviceOffDivision.value : null,
+    })
+    serviceOffTarget.value = null
+    await afterChange(
+      `${target.name} bukan akun layanan lagi, sekarang ${roleLabel(role)}. Sesinya kembali dibatasi 9 jam.`,
+      target.id,
+    )
+  } catch (err) {
+    serviceOffError.value = messageOf(err)
+  } finally {
+    serviceOffSaving.value = false
+  }
 }
 
 const selectClass = 'min-h-11 w-full rounded-card border border-line bg-surface px-3'
@@ -257,6 +306,7 @@ const buttonSecondary =
     <PageHeader title="Pengguna">
       <template #actions>
         <button
+          v-if="session.user?.assignable_roles.length"
           type="button"
           class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover active:translate-y-px"
           @click="openCreate"
@@ -304,9 +354,7 @@ const buttonSecondary =
         <label for="filter-role" class="sr-only">Filter peran</label>
         <select id="filter-role" v-model="roleFilter" :class="filterControl">
           <option value="">Semua peran</option>
-          <option value="admin">Admin</option>
-          <option value="manager">Manajer</option>
-          <option value="staff">Staf</option>
+          <option v-for="r in roles" :key="r" :value="r">{{ roleLabel(r) }}</option>
         </select>
       </div>
       <div>
@@ -314,6 +362,7 @@ const buttonSecondary =
         <select id="filter-division" v-model="divisionFilter" :class="filterControl">
           <option value="">Semua divisi</option>
           <option v-for="d in divisions" :key="d.id" :value="d.id">{{ d.name }}</option>
+          <option value="none">Tanpa divisi</option>
         </select>
       </div>
       <div>
@@ -384,7 +433,9 @@ const buttonSecondary =
               </td>
               <td class="px-4 py-2 text-ink-muted">{{ u.username }}</td>
               <td class="px-4 py-2">{{ roleLabel(u.role) }}</td>
-              <td class="px-4 py-2">{{ u.division_name }}</td>
+              <td class="px-4 py-2" :class="{ 'text-ink-muted': !u.division_name }">
+                {{ u.division_name || 'Tanpa divisi' }}
+              </td>
               <td class="px-4 py-2">
                 <span class="rounded-chip px-2 py-0.5 text-sm font-medium" :class="statusClass[u.status]">
                   {{ statusLabel[u.status] }}
@@ -394,7 +445,7 @@ const buttonSecondary =
                 {{ u.last_login_at ? formatDateTime(u.last_login_at) : 'Belum pernah' }}
               </td>
               <td class="px-2 py-1 text-right">
-                <RowMenu :items="actionsFor(u)" :label="`Aksi untuk ${u.name}`" />
+                <RowMenu v-if="actionsFor(u).length" :items="actionsFor(u)" :label="`Aksi untuk ${u.name}`" />
               </td>
             </tr>
           </tbody>
@@ -408,14 +459,14 @@ const buttonSecondary =
                 <p class="font-medium">{{ u.name }} <AiBadge :user-id="u.id" class="align-middle" /></p>
                 <p class="break-words text-sm text-ink-muted">{{ u.username }}</p>
               </div>
-              <RowMenu :items="actionsFor(u)" :label="`Aksi untuk ${u.name}`" />
+              <RowMenu v-if="actionsFor(u).length" :items="actionsFor(u)" :label="`Aksi untuk ${u.name}`" />
             </div>
             <p class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
               <span class="rounded-chip px-2 py-0.5 font-medium" :class="statusClass[u.status]">
                 {{ statusLabel[u.status] }}
               </span>
               <span>{{ roleLabel(u.role) }}</span>
-              <span>{{ u.division_name }}</span>
+              <span>{{ u.division_name || 'Tanpa divisi' }}</span>
             </p>
             <p class="mt-2 text-sm text-ink-muted">
               Login terakhir: {{ u.last_login_at ? formatDateTime(u.last_login_at) : 'belum pernah' }}
@@ -491,6 +542,46 @@ const buttonSecondary =
           @click="submitDeactivate"
         >
           {{ deactivating ? 'Memproses...' : 'Nonaktifkan' }}
+        </button>
+      </template>
+    </BaseDialog>
+
+    <BaseDialog
+      :open="serviceOffTarget !== null"
+      :title="`Matikan akun layanan ${serviceOffTarget?.name ?? ''}`"
+      @close="serviceOffTarget = null"
+    >
+      <form id="service-off-form" class="space-y-4" novalidate @submit.prevent="submitServiceOff">
+        <p class="text-sm text-ink-muted">
+          Akun ini kembali menjadi akun biasa dengan sesi 9 jam. Pilih peran dan divisi barunya.
+        </p>
+        <p v-if="serviceOffError" role="alert" class="rounded-card bg-danger-bg p-3 text-sm text-danger">
+          {{ serviceOffError }}
+        </p>
+        <div>
+          <label for="service-off-role" class="block text-sm font-medium">Peran baru</label>
+          <select id="service-off-role" v-model="serviceOffRole" :class="[selectClass, 'mt-1']">
+            <option value="" disabled>Pilih peran</option>
+            <option v-for="r in offRoles" :key="r" :value="r">{{ roleLabel(r) }}</option>
+          </select>
+        </div>
+        <div v-if="serviceOffRole && roleHasDivision(serviceOffRole)">
+          <label for="service-off-division" class="block text-sm font-medium">Divisi</label>
+          <select id="service-off-division" v-model="serviceOffDivision" :class="[selectClass, 'mt-1']">
+            <option :value="null" disabled>Pilih divisi</option>
+            <option v-for="d in activeDivisions" :key="d.id" :value="d.id">{{ d.name }}</option>
+          </select>
+        </div>
+      </form>
+      <template #footer>
+        <button type="button" :class="buttonSecondary" @click="serviceOffTarget = null">Batal</button>
+        <button
+          type="submit"
+          form="service-off-form"
+          :disabled="serviceOffSaving"
+          class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover active:translate-y-px disabled:opacity-60"
+        >
+          {{ serviceOffSaving ? 'Menyimpan...' : 'Matikan akun layanan' }}
         </button>
       </template>
     </BaseDialog>

@@ -8,7 +8,8 @@ export type SessionUser = {
   name: string
   username: string
   role: Role
-  division_id: number
+  // Null untuk Direksi, Admin, dan akun layanan (revisi 63).
+  division_id: number | null
   division_name?: string
   job_title: string | null
   avatar_id: string | null
@@ -22,6 +23,13 @@ export type SessionUser = {
   // semua akun layanan, untuk label "AI" di nama dan avatar pelaku.
   is_service: boolean
   service_ids?: number[]
+  // Revisi 63, dihitung server dari paket access. module_role: peran yang dipakai modul task, Aktivitas,
+  // Timeline, dan Whiteboard sampai tahap O2 (Direksi seperti Manajer, SPV seperti Staf). assignable_roles: peran
+  // yang boleh diberikan akun ini di halaman Pengguna.
+  modify_all: boolean
+  modify_divisions: number[]
+  assignable_roles: Role[]
+  module_role: 'admin' | 'manager' | 'staff'
 }
 
 export const useSessionStore = defineStore('session', () => {

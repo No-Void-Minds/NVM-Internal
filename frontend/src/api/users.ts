@@ -8,7 +8,8 @@ export type UserItem = {
   name: string
   username: string
   role: Role
-  division_id: number
+  // Null untuk Direksi, Admin, dan akun layanan (revisi 63).
+  division_id: number | null
   division_name: string
   status: UserStatus
   locked_until: string | null
@@ -17,6 +18,9 @@ export type UserItem = {
   avatar_id: string | null
   // Revisi 60: akun layanan (agen AI cocom), berperan Manajer dengan sesi tanpa umur mutlak.
   is_service: boolean
+  // Dihitung server dari aturan level (revisi 63); menu baris mengikuti nilai ini.
+  can_manage: boolean
+  can_set_service: boolean
 } & UserAccess
 
 // Akses tambahan per pengguna (revisi 38). Tersimpan hanya untuk Staf; Manajer selalu punya keduanya.
@@ -25,7 +29,7 @@ export type UserAccess = {
   can_manage_notes: boolean
 }
 
-export type UserProfileInput = { name: string; role: Role; division_id: number } & UserAccess
+export type UserProfileInput = { name: string; role: Role; division_id: number | null } & UserAccess
 export type NewUserInput = UserProfileInput & { username: string; password: string }
 
 export async function listUsers(): Promise<UserItem[]> {
@@ -54,9 +58,11 @@ export function revokeSessions(id: number) {
   return apiPost<void>(`/users/${id}/revoke-sessions`)
 }
 
-// Revisi 60: penanda akun layanan, hanya Admin manusia (dicek server).
-export function setUserService(id: number, on: boolean) {
-  return apiPost<void>(`/users/${id}/service`, { on })
+// Penanda akun layanan (revisi 60, 61, 63). Mematikan wajib membawa peran baru dan divisinya; hak dicek server.
+export type ServiceOffInput = { role: Role; division_id: number | null }
+
+export function setUserService(id: number, on: boolean, off?: ServiceOffInput) {
+  return apiPost<void>(`/users/${id}/service`, { on, ...off })
 }
 
 export function unlockUser(id: number) {

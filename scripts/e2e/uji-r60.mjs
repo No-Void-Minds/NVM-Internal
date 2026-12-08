@@ -6,7 +6,7 @@
 // Whiteboard-nya kembali ke halaman masuk). Di akhir akun uji dinonaktifkan lagi.
 //
 // Cara menjalankan (dari scripts/e2e; sesi dari .auth atau variabel DEV_* seperti uji13.mjs, ditambah
-// DEV_ADMIN_USERNAME dan DEV_ADMIN_PASSWORD):
+// DEV_ADMIN_USERNAME dan DEV_ADMIN_PASSWORD bila sesi Admin tersimpan tidak sah):
 //   E2E_BASE=http://localhost:5174 node uji-r60.mjs
 import crypto from "node:crypto";
 import { chromium } from "playwright-core";
@@ -48,16 +48,15 @@ const call = async (ctx, method, url, data) => {
 const saved = (p) =>
   p.waitForFunction(() => document.querySelector("[data-testid=wb-save]")?.textContent?.trim() === "Tersimpan", null, { timeout: 15000 }).catch(() => {});
 
-const adminUser = process.env.DEV_ADMIN_USERNAME || "admin";
-const adminPass = process.env.DEV_ADMIN_PASSWORD;
-if (!adminPass) {
-  console.error("DEV_ADMIN_PASSWORD kosong.");
-  process.exit(2);
-}
-const admin = await loginContext(adminUser, adminPass);
+// Sesi Admin dari .auth seperti peran lain (revisi 63), jadi run beruntun tidak menambah login sungguhan.
+const adminS = await session(browser, BASE, "admin");
+const admin = await browser.newContext({ storageState: adminS.state, viewport: { width: 1280, height: 800 } });
 const staf = await session(browser, BASE, "staf");
 const sApi = await api(browser, BASE, staf.state);
 const USERNAME = "uji.cocom";
+// Revisi 63: Admin tidak berdivisi, jadi divisi akun uji dan peran sesudah penanda dimatikan diambil dari Staf.
+const DIV = (await sApi.call("GET", "/auth/me")).body.user.division_id;
+const OFF = { on: false, role: "staff", division_id: DIV };
 let cocomID = 0;
 let cocom = null;
 const holders = [];
@@ -69,13 +68,13 @@ try {
   const temp = crypto.randomBytes(12).toString("base64url");
   let row = users.find((u) => u.username === USERNAME);
   if (!row) {
-    const r = await call(admin, "POST", "/users", { name: "Cocom Uji", username: USERNAME, role: "staff", division_id: me.division_id, password: temp, can_manage_timeline: false, can_manage_notes: false });
+    const r = await call(admin, "POST", "/users", { name: "Cocom Uji", username: USERNAME, role: "staff", division_id: DIV, password: temp, can_manage_timeline: false, can_manage_notes: false });
     expect(r.status === 201, "buat akun uji", `${r.status}`);
     cocomID = r.body.id;
   } else {
     cocomID = row.id;
     if (row.status === "nonaktif") await call(admin, "POST", `/users/${cocomID}/activate`);
-    if (row.is_service) await call(admin, "POST", `/users/${cocomID}/service`, { on: false });
+    if (row.is_service) await call(admin, "POST", `/users/${cocomID}/service`, OFF);
     const r = await call(admin, "POST", `/users/${cocomID}/reset-password`, { password: temp });
     expect(r.status === 204, "reset akun uji", `${r.status}`);
   }
@@ -118,16 +117,15 @@ try {
     await mRow.getByRole("button", { name: /Aksi/ }).click();
     expect(await pm.getByRole("menuitem", { name: "Matikan akun layanan" }).isVisible(), "menu penanda untuk Manajer", "menu tidak tampil");
     await pm.keyboard.press("Escape");
+    // Revisi 63: baris akun sendiri tidak punya menu sama sekali.
     const ownRow = pm.locator("tr", { hasText: mMe.username });
-    await ownRow.getByRole("button", { name: /Aksi/ }).click();
-    expect((await pm.getByRole("menuitem", { name: /akun layanan/ }).count()) === 0, "tanpa menu penanda untuk diri sendiri", "menu tampil di akun sendiri");
-    await pm.keyboard.press("Escape");
+    expect((await ownRow.getByRole("button", { name: /Aksi/ }).count()) === 0, "tanpa menu untuk diri sendiri", "menu tampil di akun sendiri");
     await pm.close();
-    const off = await mApi.call("POST", `/users/${cocomID}/service`, { on: false });
+    const off = await mApi.call("POST", `/users/${cocomID}/service`, OFF);
     const on = await mApi.call("POST", `/users/${cocomID}/service`, { on: true });
     expect(off.status === 204 && on.status === 204, "Manajer mengubah penanda", `${off.status} ${on.status}`);
     const self = await mApi.call("POST", `/users/${mMe.id}/service`, { on: true });
-    expect(self.status === 403 && /akunmu sendiri/.test(JSON.stringify(self.body)), "Manajer menandai dirinya ditolak", `${self.status} ${JSON.stringify(self.body)}`);
+    expect(self.status === 403 && /kunmu sendiri/i.test(JSON.stringify(self.body)), "Manajer menandai dirinya ditolak", `${self.status} ${JSON.stringify(self.body)}`);
   } finally {
     await mApi.ctx.close();
   }
@@ -143,7 +141,8 @@ try {
   expect((await pc.getByRole("heading", { level: 1 }).first().textContent()).includes("Status"), "halaman Status", await pc.getByRole("heading", { level: 1 }).first().textContent());
   expect(await pc.getByRole("link", { name: "Status" }).first().isVisible(), "menu Status", "menu tidak tampil");
 
-  // 4. Pagar: akun layanan terhadap akun Admin ditolak 403 dengan pesan jelas; terhadap Staf tidak.
+  // 4. Pagar: akun layanan terhadap akun Admin ditolak 403 dengan pesan jelas (revisi 63: aturan level); terhadap
+  // Staf tidak.
   const adminRow = (await call(admin, "GET", "/users")).body.users.find((u) => u.id === me.id);
   for (const [name, method, url, data] of [
     ["reset password Admin", "POST", `/users/${adminRow.id}/reset-password`, { password: "bukan-dipakai-1" }],
@@ -154,7 +153,7 @@ try {
     ["penanda layanan Staf", "POST", `/users/${(await call(sApi.ctx, "GET", "/auth/me")).body.user.id}/service`, { on: true }],
   ]) {
     const r = await call(cocom, method, url, data);
-    expect(r.status === 403 && /Admin|layanan/.test(r.body?.message ?? r.body?.error?.message ?? JSON.stringify(r.body)), `pagar ${name}`, `${r.status} ${JSON.stringify(r.body)}`);
+    expect(r.status === 403 && /level|layanan/.test(r.body?.message ?? r.body?.error?.message ?? JSON.stringify(r.body)), `pagar ${name}`, `${r.status} ${JSON.stringify(r.body)}`);
   }
   expect((await call(admin, "GET", "/auth/me")).status === 200, "sesi Admin utuh", "Admin kehilangan sesi");
 
@@ -279,7 +278,7 @@ try {
 } finally {
   for (const f of fails) console.log("GAGAL", f);
   if (cocomID) {
-    await call(admin, "POST", `/users/${cocomID}/service`, { on: false });
+    await call(admin, "POST", `/users/${cocomID}/service`, OFF);
     await call(admin, "POST", `/users/${cocomID}/deactivate`);
   }
   if (holders.length) await sApi.call("POST", "/whiteboard/boards/root/cards/delete", { ids: holders.map((h) => h.id) });

@@ -51,7 +51,8 @@ const buttonSecondary =
       <span class="min-w-0 flex-1">
         <span class="block truncate font-medium">{{ session.user.name }}</span>
         <span class="block truncate text-sm text-ink-muted">
-          {{ session.user.job_title || 'Jabatan belum diisi' }} · {{ session.user.division_name }}
+          {{ session.user.job_title || 'Jabatan belum diisi' }} ·
+          {{ session.user.division_name || 'Tanpa divisi' }}
         </span>
       </span>
       <span class="shrink-0 text-sm text-ink-muted">{{ open ? 'Tutup' : 'Profil saya' }}</span>
@@ -85,7 +86,7 @@ const buttonSecondary =
         />
         <p class="mt-3 font-semibold break-words">{{ session.user.name }}</p>
         <p v-if="session.user.job_title" class="text-sm break-words">{{ session.user.job_title }}</p>
-        <p class="text-sm text-ink-muted">{{ session.user.division_name }}</p>
+        <p class="text-sm text-ink-muted">{{ session.user.division_name || 'Tanpa divisi' }}</p>
       </div>
 
       <!-- Jabatan kosong tampil sebagai ajakan mengisi, bukan teks contoh yang terlihat seperti data. -->

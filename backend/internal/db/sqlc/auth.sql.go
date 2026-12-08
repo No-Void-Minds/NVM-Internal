@@ -10,6 +10,7 @@ import (
 	"net/netip"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"nvm-internal/internal/access"
 )
 
 const bumpTokenVersion = `-- name: BumpTokenVersion :one
@@ -77,11 +78,11 @@ func (q *Queries) GetPasswordHash(ctx context.Context, id int64) (string, error)
 }
 
 const getSessionUser = `-- name: GetSessionUser :one
-SELECT u.id, u.name, u.username, u.role, u.division_id, d.name AS division_name,
+SELECT u.id, u.name, u.username, u.role, u.division_id, COALESCE(d.name, '')::text AS division_name,
        u.is_active, u.must_change_password, u.token_version, u.job_title, u.avatar_id,
        u.can_manage_timeline, u.can_manage_notes, u.is_service
 FROM users u
-JOIN divisions d ON d.id = u.division_id
+LEFT JOIN divisions d ON d.id = u.division_id
 WHERE u.id = $1
 `
 
@@ -89,8 +90,8 @@ type GetSessionUserRow struct {
 	ID                 int64
 	Name               string
 	Username           string
-	Role               UserRole
-	DivisionID         int64
+	Role               access.Role
+	DivisionID         pgtype.Int8
 	DivisionName       string
 	IsActive           bool
 	MustChangePassword bool
@@ -137,8 +138,8 @@ type GetUserForLoginRow struct {
 	Name               string
 	Username           string
 	PasswordHash       string
-	Role               UserRole
-	DivisionID         int64
+	Role               access.Role
+	DivisionID         pgtype.Int8
 	IsActive           bool
 	MustChangePassword bool
 	FailedLoginCount   int16

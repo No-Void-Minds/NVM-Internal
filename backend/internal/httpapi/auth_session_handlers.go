@@ -6,6 +6,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
 
+	"nvm-internal/internal/access"
 	"nvm-internal/internal/audit"
 	"nvm-internal/internal/db/sqlc"
 	"nvm-internal/internal/task"
@@ -18,20 +19,31 @@ func (s *Server) me(c *gin.Context) {
 		s.internalError(c, err)
 		return
 	}
+	sub := subjectOf(u)
+	all, divisions := access.ModifyScope(sub)
+	roles := []string{}
+	for _, r := range access.AssignableRoles(sub) {
+		roles = append(roles, string(r))
+	}
+	mod := access.ModuleRole(u.Role)
 	c.JSON(http.StatusOK, gin.H{"user": sessionUser{
 		ID:                 u.ID,
 		Name:               u.Name,
 		Username:           u.Username,
 		Role:               string(u.Role),
-		DivisionID:         u.DivisionID,
+		DivisionID:         sub.Division,
 		DivisionName:       u.DivisionName,
 		JobTitle:           textPtr(u.JobTitle),
 		AvatarID:           avatarID(u.AvatarID),
 		MustChangePassword: u.MustChangePassword,
-		CanCreateTask:      task.CanCreateTask(task.Role(u.Role)),
-		CanEditBrief:       task.CanEditBrief(task.Role(u.Role)),
+		CanCreateTask:      task.CanCreateTask(task.Role(mod)),
+		CanEditBrief:       task.CanEditBrief(task.Role(mod)),
 		IsService:          u.IsService,
 		ServiceIDs:         ids,
+		ModifyAll:          all,
+		ModifyDivisions:    divisions,
+		AssignableRoles:    roles,
+		ModuleRole:         string(mod),
 	}})
 }
 

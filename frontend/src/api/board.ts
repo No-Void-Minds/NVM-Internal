@@ -1,6 +1,7 @@
 import { apiGet } from './client'
 import type { RevisionSubtask, TaskSummary } from './tasks'
 import type { TaskStatus, Urgency } from '../utils/task'
+import type { Role } from '../utils/roles'
 
 export type DueFilter = 'overdue' | 'today' | 'week' | 'none'
 
@@ -28,7 +29,7 @@ export type Person = {
   id: number
   name: string
   username: string
-  role: 'staff' | 'manager'
+  role: Role
   division_name: string
   avatar_id: string | null
 }

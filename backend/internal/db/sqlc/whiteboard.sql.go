@@ -484,9 +484,9 @@ func (q *Queries) GetWbFile(ctx context.Context, id pgtype.UUID) (GetWbFileRow, 
 }
 
 const getWbPerson = `-- name: GetWbPerson :one
-SELECT u.id, u.name, u.job_title, u.division_id, d.name AS division_name, u.is_active, u.avatar_id
+SELECT u.id, u.name, u.job_title, u.division_id, COALESCE(d.name, '')::text AS division_name, u.is_active, u.avatar_id
 FROM users u
-JOIN divisions d ON d.id = u.division_id
+LEFT JOIN divisions d ON d.id = u.division_id
 WHERE u.id = $1
 `
 
@@ -494,7 +494,7 @@ type GetWbPersonRow struct {
 	ID           int64
 	Name         string
 	JobTitle     pgtype.Text
-	DivisionID   int64
+	DivisionID   pgtype.Int8
 	DivisionName string
 	IsActive     bool
 	AvatarID     pgtype.UUID
@@ -1746,9 +1746,9 @@ func (q *Queries) ListWbLockedCards(ctx context.Context, arg ListWbLockedCardsPa
 }
 
 const listWbPeople = `-- name: ListWbPeople :many
-SELECT u.id, u.name, u.job_title, u.division_id, d.name AS division_name, u.is_active, u.avatar_id
+SELECT u.id, u.name, u.job_title, u.division_id, COALESCE(d.name, '')::text AS division_name, u.is_active, u.avatar_id
 FROM users u
-JOIN divisions d ON d.id = u.division_id
+LEFT JOIN divisions d ON d.id = u.division_id
 ORDER BY u.is_active DESC, lower(u.name), u.id
 `
 
@@ -1756,7 +1756,7 @@ type ListWbPeopleRow struct {
 	ID           int64
 	Name         string
 	JobTitle     pgtype.Text
-	DivisionID   int64
+	DivisionID   pgtype.Int8
 	DivisionName string
 	IsActive     bool
 	AvatarID     pgtype.UUID

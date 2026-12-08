@@ -55,13 +55,13 @@ export const router = createRouter({
       path: '/status',
       name: 'status',
       component: StatusPage,
-      meta: { title: 'Status sistem', roles: ['admin'], hideFromOthers: true },
+      meta: { title: 'Status sistem', roles: ['direksi', 'admin'], hideFromOthers: true },
     },
     {
       path: '/pengguna',
       name: 'users',
       component: UsersPage,
-      meta: { title: 'Pengguna', roles: ['admin', 'manager'] },
+      meta: { title: 'Pengguna', roles: ['direksi', 'admin', 'manager'] },
     },
     { path: '/profil', name: 'profile', component: ProfilePage, meta: { title: 'Profil' } },
     {
@@ -74,13 +74,13 @@ export const router = createRouter({
       path: '/pengaturan',
       name: 'settings',
       component: SettingsPage,
-      meta: { title: 'Pengaturan', roles: ['admin', 'manager'] },
+      meta: { title: 'Pengaturan', roles: ['direksi', 'admin', 'manager'] },
     },
     {
       path: '/audit-log',
       name: 'audit-log',
       component: AuditLogPage,
-      meta: { title: 'Audit Log', roles: ['admin', 'manager'] },
+      meta: { title: 'Audit Log', roles: ['direksi', 'admin', 'manager'] },
     },
     { path: '/task', name: 'tasks', component: BoardPage, meta: { title: 'Papan Task' } },
     // Rute statis selalu menang atas /task/:id di vue-router, jadi "baru" tidak pernah terbaca sebagai ID task.

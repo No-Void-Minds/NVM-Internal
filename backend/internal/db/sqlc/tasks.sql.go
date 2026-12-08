@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"nvm-internal/internal/access"
 )
 
 const addTaskLabel = `-- name: AddTaskLabel :exec
@@ -61,12 +62,12 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (string,
 
 const getEligiblePICs = `-- name: GetEligiblePICs :many
 SELECT id, division_id FROM users
-WHERE id = ANY($1::bigint[]) AND is_active AND role IN ('staff', 'manager')
+WHERE id = ANY($1::bigint[]) AND is_active AND role IN ('staff', 'spv', 'manager')
 `
 
 type GetEligiblePICsRow struct {
 	ID         int64
-	DivisionID int64
+	DivisionID pgtype.Int8
 }
 
 // PIC hanya akun aktif dengan peran Staf atau Manajer (keputusan Sprint 3).
@@ -451,10 +452,10 @@ func (q *Queries) ListBoardTasks(ctx context.Context, arg ListBoardTasksParams) 
 }
 
 const listPeople = `-- name: ListPeople :many
-SELECT u.id, u.name, u.username, u.role, d.name AS division_name, u.avatar_id
+SELECT u.id, u.name, u.username, u.role, COALESCE(d.name, '')::text AS division_name, u.avatar_id
 FROM users u
-JOIN divisions d ON d.id = u.division_id
-WHERE u.is_active AND u.role IN ('staff', 'manager')
+LEFT JOIN divisions d ON d.id = u.division_id
+WHERE u.is_active AND u.role IN ('staff', 'spv', 'manager')
 ORDER BY lower(u.name)
 `
 
@@ -462,7 +463,7 @@ type ListPeopleRow struct {
 	ID           int64
 	Name         string
 	Username     string
-	Role         UserRole
+	Role         access.Role
 	DivisionName string
 	AvatarID     pgtype.UUID
 }

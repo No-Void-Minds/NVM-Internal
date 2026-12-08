@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"nvm-internal/internal/access"
 	"nvm-internal/internal/apperr"
 	"nvm-internal/internal/audit"
 	"nvm-internal/internal/db/sqlc"
@@ -47,7 +48,7 @@ var officeTZ = func() *time.Location {
 // sesi, jadi akses yang dicabut langsung berlaku tanpa login ulang.
 type Actor struct {
 	ID             int64
-	Role           sqlc.UserRole
+	Role           access.Role
 	IP             *netip.Addr
 	ManageTimeline bool
 	ManageNotes    bool
@@ -56,7 +57,7 @@ type Actor struct {
 // Manajer selalu punya kedua akses. Akses tambahan hanya berlaku untuk Staf; Admin tetap hanya membaca walau
 // datanya entah bagaimana berisi true.
 func (a Actor) has(flag bool) bool {
-	return a.Role == sqlc.UserRoleManager || (a.Role == sqlc.UserRoleStaff && flag)
+	return a.Role == access.RoleManager || (a.Role == access.RoleStaff && flag)
 }
 
 func (a Actor) canWrite() bool      { return a.has(a.ManageTimeline) }

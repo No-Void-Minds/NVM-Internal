@@ -456,7 +456,7 @@ func createOccurrence(ctx context.Context, q *sqlc.Queries, series sqlc.TaskSeri
 	if err != nil {
 		return "", err
 	}
-	divisionOf := map[int64]int64{}
+	divisionOf := map[int64]pgtype.Int8{}
 	for _, e := range eligible {
 		divisionOf[e.ID] = e.DivisionID
 	}
@@ -466,7 +466,8 @@ func createOccurrence(ctx context.Context, q *sqlc.Queries, series sqlc.TaskSeri
 			pics = append(pics, id)
 		}
 	}
-	if len(pics) == 0 {
+	division, ok := firstDivision(divisionOf, pics, 0)
+	if len(pics) == 0 || !ok {
 		return "", errNoEligiblePIC
 	}
 	due := pgtype.Date{}
@@ -475,7 +476,7 @@ func createOccurrence(ctx context.Context, q *sqlc.Queries, series sqlc.TaskSeri
 	}
 	id, err := q.CreateTask(ctx, sqlc.CreateTaskParams{
 		Title: t.Title, Description: pgtype.Text{String: t.Description, Valid: t.Description != ""},
-		DivisionID: divisionOf[pics[0]], RequestedBy: t.RequestedBy, Urgency: sqlc.TaskUrgency(t.Urgency),
+		DivisionID: division, RequestedBy: t.RequestedBy, Urgency: sqlc.TaskUrgency(t.Urgency),
 		StartDate: pgDate(day), DueDate: due,
 	})
 	if err != nil {

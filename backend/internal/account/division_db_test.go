@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"testing"
+
+	"nvm-internal/internal/testdb"
 )
 
 func TestDivisionNameUniqueCaseInsensitive(t *testing.T) {
@@ -34,11 +36,12 @@ func TestRenameDivisionAudited(t *testing.T) {
 func TestDeactivatedDivisionKeepsUsers(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
+	staf := testdb.User(t, f.pool, "staf.m", "staff", f.marketing, true)
 	if err := f.svc.SetDivisionActive(ctx, f.actor(), f.marketing, false); err != nil {
 		t.Fatal(err)
 	}
-	// Admin dari setup tetap di divisi Marketing walaupun divisinya nonaktif.
-	got := scalar[int64](t, f.pool, `SELECT division_id FROM users WHERE id = $1`, f.admin)
+	// Staf tetap di divisi Marketing walaupun divisinya nonaktif (Admin tidak berdivisi sejak revisi 63).
+	got := scalar[int64](t, f.pool, `SELECT division_id FROM users WHERE id = $1`, staf)
 	if got != f.marketing {
 		t.Fatal("akun lama harus tetap di divisinya saat divisi dinonaktifkan")
 	}

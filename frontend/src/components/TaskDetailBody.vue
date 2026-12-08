@@ -477,7 +477,9 @@ async function submitRevision() {
 // yang sudah menempel tetap tampil tercentang tetapi tidak bisa dilepas olehnya.
 function inScope(l: LabelItem) {
   return (
-    session.user?.role === 'manager' || l.division_id === null || l.division_id === session.user?.division_id
+    session.user?.module_role === 'manager' ||
+    l.division_id === null ||
+    l.division_id === session.user?.division_id
   )
 }
 const labelChoices = computed(() => {

@@ -2051,14 +2051,33 @@ Audit operasi garis (sebelum revisi 55):
 **Tujuan:** aplikasi dipakai seluruh perusahaan: divisi sebagai tim, peran Direksi dan SPV, lihat semua divisi tetapi ubah hanya divisi sendiri, data lama ke Commerce. Rancangan lengkap, matriks hak, model data, rencana migrasi, dan pertanyaan terbuka ada di `docs/organisasi.md` (O0).
 
 - [x] S12u-O0 Dokumen rancangan `docs/organisasi.md`, tanpa kode dan migrasi.
-- [ ] S12u-O1 Fondasi peran dan divisi (migrasi 000032, paket `access`).
+- [x] S12u-O1 Fondasi peran dan divisi (migrasi 000032, paket `access`).
+  - [x] O1-01 Migrasi 000032: `users.role` varchar dengan CHECK `users_role_known`, `division_id` boleh NULL dengan CHECK `users_division_by_role`, divisi Admin dan akun layanan dikosongkan (nilai lama ke `org_migration_backup`, tanpa hak app). Turun ditolak bila ada Direksi atau SPV. sqlc memetakan `users.role` ke `access.Role`.
+  - [x] O1-02 Paket `backend/internal/access` dan test tabelnya (`access_test.go`): kelola akun semua pasangan peran, halaman per peran, ubah per divisi, peran modul sementara.
+  - [x] O1-03 Aturan level nomor 7 di `account` untuk buat, ubah, peran, nonaktif, aktif, reset password, buka kunci, cabut sesi, dan penanda layanan; pesan 403 baru; minimal satu Direksi atau Admin manusia aktif (409).
+  - [x] O1-04 Perintah `jadikan-direksi` (Direksi pertama, audit pelaku Sistem), ikut image Docker, runbook bagian 5.
+  - [x] O1-05 `/auth/me` baru (`division_id` null, `modify_all`, `modify_divisions`, `assignable_roles`, `module_role`); rute Pengguna, Pengaturan, Audit log untuk Direksi, Admin, Manajer; Status untuk Direksi dan Admin; login Direksi dan Admin tanpa divisi (LEFT JOIN).
+  - [x] O1-06 Frontend: label Direksi dan SPV, "Tanpa divisi", menu baris dari `can_manage` dan `can_set_service` (akun sendiri tanpa menu), pilihan peran dari `assignable_roles`, divisi disembunyikan untuk Direksi dan Admin, dialog "Matikan akun layanan" memilih peran dan divisi, cek modul memakai `module_role`.
+  - [x] O1-07 Uji: `pra-deploy.sh` lolos (289 PASS), `check.sh` tanpa warning, test DB baru (`TestAturanLevelAkun`, `TestLastKeeperProtected`, `TestJadikanDireksiPertama`, `TestTurun000032`), regresi `uji-r60.mjs` (termasuk revisi 61, 51 pemeriksaan) dan `uji-kunci.mjs` (48) hijau. Up, down, up 000032 di DB test berhasil. `TestTurun000032` menjalankan SQL down di DB bersih dalam transaksi lalu rollback, dan menemukan bug: down gagal bila ada Admin atau akun layanan tanpa cadangan divisi, karena CHECK `users_division_by_role` belum dibuang; sudah diperbaiki (constraint dibuang di awal). E2E `uji-r63-o1.mjs` (1280 dan 360 px) 52 pemeriksaan hijau.
 - [ ] S12u-O2 Task dan Aktivitas per divisi (migrasi 000033).
 - [ ] S12u-O3 Timeline, Important Notes, Kehadiran per divisi (migrasi 000034).
 - [ ] S12u-O4 Whiteboard: Hub NVM dan papan divisi (migrasi 000035).
 - [ ] S12u-O5 Halaman Pengguna dan Divisi, filter divisi Audit log.
 - [ ] S12u-O6 Gerbang akhir (migrasi 000036 membuang tabel cadangan).
 
-**Keputusan:** daftar keputusan Rifky 2026-12-08 ada di `docs/organisasi.md` bagian "Ringkasan keputusan". Usulan yang belum disetujui ada di bagian 9 dokumen itu dan menunggu jawaban sebelum O1 dimulai.
+**Keputusan:** daftar keputusan Rifky 2026-12-08 ada di `docs/organisasi.md` bagian "Ringkasan keputusan", jawaban 13 pertanyaan di bagian 9, dan penyesuaian O1 di "Riwayat keputusan". Yang diuji Sprint 13 dari O1:
+- Urutan level Direksi > Admin > Manajer > SPV > Staf. Direksi mengelola semua akun kecuali dirinya; Admin: Manajer, SPV, Staf, AI; Manajer: SPV, Staf, AI di semua divisi; AI: SPV dan Staf; SPV dan Staf tidak ada. Berlaku untuk semua aksi kelola akun dan penanda layanan.
+- Tidak ada yang mengubah akun, peran, atau penandanya sendiri dari halaman Pengguna (403). Tidak ada yang memberi peran setara atau di atas perannya, kecuali Direksi memberi Direksi (403).
+- Akun layanan tidak mengubah penanda siapa pun (403). Menyalakan penanda menjadikan akun Manajer tanpa divisi. Mematikan wajib membawa peran yang boleh diberikan pelaku dan divisinya (400 bila kosong).
+- Minimal satu Direksi atau Admin manusia aktif (409).
+- Direksi, Admin, dan akun layanan tidak berdivisi; Manajer, SPV, Staf wajib berdivisi (400, field `division_id`). Divisi yang dikirim untuk Direksi dan Admin diabaikan.
+- Peran modul sementara sampai O2: Direksi seperti Manajer, SPV seperti Staf di task, Aktivitas, Timeline, Whiteboard. Akses tambahan Timeline dan Notes tetap hanya untuk Staf (CHECK `users_access_staff_only`).
+- PIC task boleh Staf, SPV, atau Manajer aktif. Divisi task baru dari PIC pertama yang berdivisi, atau divisi pembuat; ditolak bila keduanya tidak berdivisi.
+- `jadikan-direksi` menolak akun yang tidak ada, nonaktif, akun layanan, sudah Direksi, atau bila sudah ada Direksi aktif; menulis hanya bila dijawab "ya"; audit `user_updated` tanpa pelaku.
+
+**Menunggu jawaban Manajer (dipakai pilihan paling aman):**
+- Akses tambahan Timeline dan Notes untuk SPV: sementara tidak ada (seperti Staf tanpa akses), diputuskan di O2 atau O3.
+- Pengelolaan label oleh SPV dan Manajer per divisi (jawaban 8) baru diterapkan di O2; di O1 aturan label lama tetap, dengan Direksi seperti Manajer.
 
 ## Sprint 12t: Pembuat task menyetujui task buatannya (revisi 62)
 
@@ -2346,7 +2365,7 @@ Masih terbuka: uji restart Windows di PC tim (S14-18), salinan backup ke luar VM
 | 60 | 2026-12-08 | Akun layanan untuk agen AI cocom: akses gabungan Admin dan Manajer, sesi tanpa umur mutlak (sliding 400 hari) hanya untuk akun ini, cabut semua sesi dengan penutupan WebSocket seketika, pagar terhadap akun Admin manusia, label "AI" | Sprint 12s |
 | 61 | 2026-12-08 | Penanda akun layanan boleh diubah Manajer manusia juga, tidak hanya Admin; akun layanan dan akun sendiri tetap ditolak | Sprint 12s (S12s-10) |
 | 62 | 2026-12-08 | Task: pembuat task (requested_by) menyetujui task buatannya seperti Manajer, Ready ke Completed dan Ready kembali ke On Progress, juga bila sekaligus PIC; buka kembali Completed tetap hanya Manajer | Sprint 12t |
-| 63 | 2026-12-08 | Aplikasi untuk seluruh perusahaan: divisi sebagai tim, peran Direksi dan SPV, semua melihat semua divisi tetapi mengubah hanya divisinya, task tidak lintas divisi, Whiteboard Hub NVM dengan papan divisi, data lama ke Commerce. Tahap O0 (rancangan) dulu | Sprint 12u, `docs/organisasi.md` |
+| 63 | 2026-12-08 | Aplikasi untuk seluruh perusahaan: divisi sebagai tim, peran Direksi dan SPV, semua melihat semua divisi tetapi mengubah hanya divisinya, task tidak lintas divisi, Whiteboard Hub NVM dengan papan divisi, data lama ke Commerce. Tahap O0 (rancangan) dulu. Jawaban 13 pertanyaan dan O1 (peran Direksi dan SPV, aturan level, migrasi 000032) 2026-12-08 | Sprint 12u, `docs/organisasi.md` |
 | 33b | 2026-11-20 | Poles tampilan kartu Aktivitas: tombol rantai pindah ke celah antar isian dan jadi ikon kecil tanpa bingkai, tombol mati tidak dirender, jam tersambung menyatu dengan jam kepalanya, status simpan punya baris tetap, Tambah berkas di sel tabel tanpa bingkai | Sprint 12c |
 | 5 | 2026-11-16 | NVM-Internal publik di `https://novoidminds.xyz`, bukan LAN-only. NVM Launcher (`https://dash.novoidminds.xyz`) dan Remotion Studio (`https://studio.novoidminds.xyz`) di PC tim dijaga Caddy forward_auth ke NVM-Internal, jadi hanya akun NVM-Internal yang sudah login yang bisa masuk | Sprint 12 (kode) dan 14 (pemasangan) |
 

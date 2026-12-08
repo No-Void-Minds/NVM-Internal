@@ -12,7 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"nvm-internal/internal/db/sqlc"
+	"nvm-internal/internal/access"
 	"nvm-internal/internal/storage"
 	"nvm-internal/internal/testdb"
 )
@@ -83,10 +83,10 @@ func setup(t *testing.T) fixture {
 		pool:    pool,
 		store:   store,
 		svc:     svc,
-		manajer: Actor{ID: testdb.User(t, pool, "manajer.a", "manager", marketing, true), Role: sqlc.UserRoleManager},
-		admin:   Actor{ID: testdb.User(t, pool, "admin.a", "admin", marketing, true), Role: sqlc.UserRoleAdmin},
-		dina:    Actor{ID: testdb.User(t, pool, "dina", "staff", marketing, true), Role: sqlc.UserRoleStaff},
-		rio:     Actor{ID: testdb.User(t, pool, "rio", "staff", creative, true), Role: sqlc.UserRoleStaff},
+		manajer: Actor{ID: testdb.User(t, pool, "manajer.a", "manager", marketing, true), Role: access.RoleManager},
+		admin:   Actor{ID: testdb.User(t, pool, "admin.a", "admin", marketing, true), Role: access.RoleAdmin},
+		dina:    Actor{ID: testdb.User(t, pool, "dina", "staff", marketing, true), Role: access.RoleStaff},
+		rio:     Actor{ID: testdb.User(t, pool, "rio", "staff", creative, true), Role: access.RoleStaff},
 	}
 }
 

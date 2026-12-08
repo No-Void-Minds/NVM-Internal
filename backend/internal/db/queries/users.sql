@@ -1,16 +1,17 @@
 -- name: ListUsers :many
-SELECT u.id, u.name, u.username, u.role, u.division_id, d.name AS division_name,
+SELECT u.id, u.name, u.username, u.role, u.division_id, COALESCE(d.name, '')::text AS division_name,
        u.is_active, u.locked_until, u.last_login_at, u.created_at, u.job_title, u.avatar_id,
        u.can_manage_timeline, u.can_manage_notes, u.is_service
 FROM users u
-JOIN divisions d ON d.id = u.division_id
+LEFT JOIN divisions d ON d.id = u.division_id
 ORDER BY u.is_active DESC, lower(u.name);
 
--- name: LockActiveManagers :many
--- Mengunci semua baris Admin dan Manajer aktif, selalu sebelum mengunci akun sasaran dan dalam urutan id
--- yang sama, supaya dua aksi bersamaan tidak sama-sama lolos cek pengelola terakhir dan tidak saling menunggu.
+-- name: LockActiveKeepers :many
+-- Mengunci semua baris Direksi dan Admin manusia aktif (revisi 63; sebelumnya Admin dan Manajer), selalu sebelum
+-- mengunci akun sasaran dan dalam urutan id yang sama, supaya dua aksi bersamaan tidak sama-sama lolos cek pengelola
+-- terakhir dan tidak saling menunggu.
 SELECT id FROM users
-WHERE is_active AND role IN ('admin', 'manager')
+WHERE is_active AND role IN ('direksi', 'admin') AND NOT is_service
 ORDER BY id
 FOR UPDATE;
 
@@ -22,13 +23,15 @@ WHERE id = @id
 FOR UPDATE;
 
 -- name: SetUserService :exec
--- Revisi 60: akun layanan selalu Manajer tanpa akses tambahan tersimpan (CHECK users_access_staff_only dan
--- users_service_manager). Mematikan penanda tidak mengubah peran.
+-- Revisi 60 dan 63: akun layanan selalu Manajer tanpa divisi dan tanpa akses tambahan tersimpan (CHECK
+-- users_service_manager, users_division_by_role, users_access_staff_only). Mematikan penanda memasang peran dan
+-- divisi yang dipilih pengelola; akses tambahan tetap kosong dan bisa diberikan lewat form akun.
 UPDATE users
 SET is_service = @is_service,
-    role = CASE WHEN @is_service::bool THEN 'manager'::user_role ELSE role END,
-    can_manage_timeline = CASE WHEN @is_service::bool THEN false ELSE can_manage_timeline END,
-    can_manage_notes = CASE WHEN @is_service::bool THEN false ELSE can_manage_notes END
+    role = @role,
+    division_id = sqlc.narg(division_id),
+    can_manage_timeline = false,
+    can_manage_notes = false
 WHERE id = @id;
 
 -- name: GetActiveDivision :one
@@ -37,13 +40,13 @@ SELECT id, name FROM divisions WHERE id = @id AND is_active;
 -- name: CreateUser :one
 INSERT INTO users (name, username, password_hash, role, division_id, must_change_password,
                    can_manage_timeline, can_manage_notes)
-VALUES (@name, @username, @password_hash, @role, @division_id, true,
+VALUES (@name, @username, @password_hash, @role, sqlc.narg(division_id), true,
         @can_manage_timeline, @can_manage_notes)
 RETURNING id;
 
 -- name: UpdateUserProfile :exec
 UPDATE users
-SET name = @name, role = @role, division_id = @division_id,
+SET name = @name, role = @role, division_id = sqlc.narg(division_id),
     can_manage_timeline = @can_manage_timeline, can_manage_notes = @can_manage_notes
 WHERE id = @id;
 
@@ -90,7 +93,7 @@ SELECT avatar_id FROM users WHERE id = @id;
 -- name: GetPersonCard :one
 -- Kartu profil (revisi 14) untuk semua pengguna yang login. Kolom dipilih satu per satu supaya username,
 -- password, dan jejak login tidak pernah ikut terbaca.
-SELECT u.id, u.name, d.name AS division_name, u.job_title, u.role, u.is_active, u.avatar_id
+SELECT u.id, u.name, COALESCE(d.name, '')::text AS division_name, u.job_title, u.role, u.is_active, u.avatar_id
 FROM users u
-JOIN divisions d ON d.id = u.division_id
+LEFT JOIN divisions d ON d.id = u.division_id
 WHERE u.id = @id;

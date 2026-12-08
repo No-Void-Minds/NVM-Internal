@@ -226,7 +226,7 @@ const buttonSecondary =
         <dt class="text-ink-muted">Username</dt>
         <dd class="min-w-0 break-words">{{ user.username }}</dd>
         <dt class="text-ink-muted">Divisi</dt>
-        <dd>{{ user.division_name }}</dd>
+        <dd>{{ user.division_name || 'Tanpa divisi' }}</dd>
         <dt class="text-ink-muted">Peran</dt>
         <dd>{{ roleLabel(user.role) }}</dd>
       </dl>

@@ -10,23 +10,22 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"nvm-internal/internal/access"
 	"nvm-internal/internal/activity"
 	"nvm-internal/internal/apperr"
 	"nvm-internal/internal/attachment"
-	"nvm-internal/internal/db/sqlc"
 )
 
 func activityActor(c *gin.Context) activity.Actor {
 	u := currentUser(c)
-	return activity.Actor{ID: u.ID, Role: u.Role, IP: clientAddr(c)}
+	return activity.Actor{ID: u.ID, Role: access.ModuleRole(u.Role), IP: clientAddr(c)}
 }
 
 // myActivities adalah tabel di papan task: isian sendiri untuk hari ini, atau ?date= untuk tanggal lain yang
 // dibuka lewat tombol Sebelumnya (revisi 37; hak mengubahnya tetap diperiksa CanEdit). Hanya Staf yang punya
 // tabel aktivitas, jadi peran lain ditolak di sini, bukan hanya disembunyikan di frontend (keputusan revisi 21).
 func (s *Server) myActivities(c *gin.Context) {
-	u := currentUser(c)
-	if u.Role != sqlc.UserRoleStaff {
+	if moduleRole(c) != access.RoleStaff {
 		writeError(c, http.StatusForbidden, CodeForbidden, "Tabel aktivitas harian hanya untuk akun Staf.")
 		return
 	}
@@ -35,7 +34,7 @@ func (s *Server) myActivities(c *gin.Context) {
 		s.writeActivityError(c, err)
 		return
 	}
-	out, err := s.activities.Mine(c.Request.Context(), u.ID, date)
+	out, err := s.activities.Mine(c.Request.Context(), currentUser(c).ID, date)
 	if err != nil {
 		s.writeActivityError(c, err)
 		return
@@ -65,7 +64,7 @@ func (s *Server) listActivities(c *gin.Context) {
 		"slots":  out.Slots,
 		"people": out.People,
 		// Manajer boleh mengubah isian siapa pun di tanggal mana pun; peran lain hanya membaca di halaman ini.
-		"can_edit": currentUser(c).Role == sqlc.UserRoleManager,
+		"can_edit": moduleRole(c) == access.RoleManager,
 	})
 }
 

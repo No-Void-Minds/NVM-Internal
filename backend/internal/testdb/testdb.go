@@ -72,6 +72,7 @@ func Division(t *testing.T, pool *pgxpool.Pool, name string, active bool) int64 
 }
 
 // User membuat akun dengan Password. bcrypt.MinCost dipakai supaya test cepat; kekuatan hash tidak diuji di sini.
+// Direksi dan Admin disimpan tanpa divisi (revisi 63, CHECK users_division_by_role); divisionID diabaikan.
 func User(t *testing.T, pool *pgxpool.Pool, username, role string, divisionID int64, active bool) int64 {
 	t.Helper()
 	hash, err := bcrypt.GenerateFromPassword([]byte(Password), bcrypt.MinCost)
@@ -81,7 +82,8 @@ func User(t *testing.T, pool *pgxpool.Pool, username, role string, divisionID in
 	var id int64
 	if err := pool.QueryRow(context.Background(), `
 		INSERT INTO users (name, username, password_hash, role, division_id, is_active, must_change_password)
-		VALUES ($1, $1, $2, $3, $4, $5, false) RETURNING id`, username, string(hash), role, divisionID, active,
+		VALUES ($1, $1, $2, $3::varchar, CASE WHEN $3::varchar IN ('direksi', 'admin') THEN NULL ELSE $4::bigint END, $5, false)
+		RETURNING id`, username, string(hash), role, divisionID, active,
 	).Scan(&id); err != nil {
 		t.Fatal(err)
 	}

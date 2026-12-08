@@ -50,10 +50,10 @@ import LiveIndicator from '../components/LiveIndicator.vue'
 const route = useRoute()
 const router = useRouter()
 const session = useSessionStore()
-const isManager = computed(() => session.user?.role === 'manager')
+const isManager = computed(() => session.user?.module_role === 'manager')
 // Revisi 27: Staf juga boleh membuat task. Nilainya dari server, bukan dihitung dari peran di sini.
 const canCreateTask = computed(() => session.user?.can_create_task === true)
-const isStaff = computed(() => session.user?.role === 'staff')
+const isStaff = computed(() => session.user?.module_role === 'staff')
 const staffUsername = computed(() => (isStaff.value ? (session.user?.username ?? null) : null))
 
 // URL adalah sumber filter: bisa di-refresh, dibagikan, dan tombol Back browser tetap bekerja.
@@ -166,7 +166,7 @@ async function load(quiet = false) {
 watch(queryKey, () => load())
 
 // Admin tidak pernah menjadi PIC (hanya Staf dan Manajer), jadi tidak punya "task saya".
-const showCounts = computed(() => session.user?.role !== 'admin')
+const showCounts = computed(() => session.user?.module_role !== 'admin')
 const counts = ref<TaskCounts | null>(null)
 const countsState = ref<'loading' | 'ready' | 'error'>('loading')
 
@@ -568,7 +568,7 @@ const buttonSecondary =
             >
               <option value="">Semua orang</option>
               <option v-for="p in people" :key="p.id" :value="p.username">
-                {{ p.name }} ({{ p.username === staffUsername ? 'kamu' : p.division_name }})
+                {{ p.name }} ({{ p.username === staffUsername ? 'kamu' : p.division_name || 'tanpa divisi' }})
               </option>
             </select>
             <!-- Revisi 15: selalu dibaca pembaca layar; terlihat saat filter PIC dipakai. -->

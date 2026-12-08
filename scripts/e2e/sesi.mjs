@@ -9,6 +9,9 @@ const AUTH_DIR = path.join(import.meta.dirname, ".auth");
 const ACCOUNTS = {
   staf: ["DEV_STAFF_USERNAME", "DEV_STAFF_PASSWORD"],
   manajer: ["DEV_MANAGER_USERNAME", "DEV_MANAGER_PASSWORD"],
+  // Revisi 63: akun Direksi dev yang dibuat dengan jadikan-direksi.
+  direksi: ["DEV_DIREKSI_USERNAME", "DEV_DIREKSI_PASSWORD"],
+  admin: ["DEV_ADMIN_USERNAME", "DEV_ADMIN_PASSWORD"],
 };
 export let realLogins = 0;
 

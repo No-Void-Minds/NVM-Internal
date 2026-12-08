@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"nvm-internal/internal/access"
 )
 
 const countActivityAttachments = `-- name: CountActivityAttachments :one
@@ -215,10 +216,10 @@ func (q *Queries) ListActivityAttachments(ctx context.Context, arg ListActivityA
 }
 
 const listActivityPeople = `-- name: ListActivityPeople :many
-SELECT u.id, u.name, u.role, u.avatar_id, u.is_active, d.name AS division_name
+SELECT u.id, u.name, u.role, u.avatar_id, u.is_active, COALESCE(d.name, '')::text AS division_name
 FROM users u
-JOIN divisions d ON d.id = u.division_id
-WHERE (u.is_active AND u.role = 'staff')
+LEFT JOIN divisions d ON d.id = u.division_id
+WHERE (u.is_active AND u.role IN ('staff', 'spv'))
    OR EXISTS (
      SELECT 1 FROM daily_activities a
      WHERE a.user_id = u.id
@@ -236,13 +237,13 @@ type ListActivityPeopleParams struct {
 type ListActivityPeopleRow struct {
 	ID           int64
 	Name         string
-	Role         UserRole
+	Role         access.Role
 	AvatarID     pgtype.UUID
 	IsActive     bool
 	DivisionName string
 }
 
-// Kolom tabel Aktivitas: semua Staf aktif, ditambah akun apa pun yang punya isian di rentang itu (mis. Staf
+// Kolom tabel Aktivitas: semua Staf dan SPV aktif (SPV memakai aturan Staf sampai tahap O2, revisi 63), ditambah akun apa pun yang punya isian di rentang itu (mis. Staf
 // yang sudah dinonaktifkan). Manajer dan Admin tidak punya tabel aktivitas, jadi tanpa isian mereka tidak muncul.
 func (q *Queries) ListActivityPeople(ctx context.Context, arg ListActivityPeopleParams) ([]ListActivityPeopleRow, error) {
 	rows, err := q.db.Query(ctx, listActivityPeople, arg.FromDate, arg.ToDate)

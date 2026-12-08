@@ -38,7 +38,7 @@ import { chainLength, filledHours } from '../utils/activity'
 const route = useRoute()
 const router = useRouter()
 const session = useSessionStore()
-const isManager = computed(() => session.user?.role === 'manager')
+const isManager = computed(() => session.user?.module_role === 'manager')
 
 function queryValue(key: string): string {
   const v = route.query[key]
@@ -192,7 +192,7 @@ const dirty = computed(
 )
 // Petunjuk ke papan task hanya berguna bagi Staf yang melihat isiannya sendiri.
 const ownCell = computed(
-  () => session.user?.role === 'staff' && cellDialog.value?.personId === session.user.id,
+  () => session.user?.module_role === 'staff' && cellDialog.value?.personId === session.user.id,
 )
 
 function openCell(p: ActivityPerson, date: string, slot: number, e: Event) {
@@ -501,7 +501,10 @@ const timeCell = 'sticky left-0 z-20 w-28 px-3 py-2 text-left font-medium whites
     </div>
 
     <p class="mt-3 font-medium">{{ label }}</p>
-    <p v-if="loadState === 'ready' && session.user?.role === 'staff'" class="mt-1 text-sm text-ink-muted">
+    <p
+      v-if="loadState === 'ready' && session.user?.module_role === 'staff'"
+      class="mt-1 text-sm text-ink-muted"
+    >
       Ubah isianmu lewat tabel di papan task.
     </p>
 

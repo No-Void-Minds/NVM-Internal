@@ -1,7 +1,7 @@
 -- name: GetEligiblePICs :many
 -- PIC hanya akun aktif dengan peran Staf atau Manajer (keputusan Sprint 3).
 SELECT id, division_id FROM users
-WHERE id = ANY(@ids::bigint[]) AND is_active AND role IN ('staff', 'manager');
+WHERE id = ANY(@ids::bigint[]) AND is_active AND role IN ('staff', 'spv', 'manager');
 
 -- name: GetLabelsByIDs :many
 SELECT id, division_id, is_active FROM labels WHERE id = ANY(@ids::bigint[]);
@@ -123,10 +123,10 @@ ORDER BY CASE t.urgency WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' TH
 
 -- name: ListPeople :many
 -- Calon PIC untuk filter papan dan form task: aturannya sama dengan GetEligiblePICs.
-SELECT u.id, u.name, u.username, u.role, d.name AS division_name, u.avatar_id
+SELECT u.id, u.name, u.username, u.role, COALESCE(d.name, '')::text AS division_name, u.avatar_id
 FROM users u
-JOIN divisions d ON d.id = u.division_id
-WHERE u.is_active AND u.role IN ('staff', 'manager')
+LEFT JOIN divisions d ON d.id = u.division_id
+WHERE u.is_active AND u.role IN ('staff', 'spv', 'manager')
 ORDER BY lower(u.name);
 
 -- name: ListArchiveTasks :many

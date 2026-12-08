@@ -1,5 +1,5 @@
 import type { AuditEntry } from '../api/audit'
-import { roleLabel, type Role } from './roles'
+import { roleLabel, roles, type Role } from './roles'
 import { statusLabel, type TaskStatus } from './task'
 import { subtaskRevisionText } from './taskHistory'
 
@@ -17,7 +17,7 @@ function str(v: unknown): string {
 }
 
 function role(v: unknown): string {
-  return typeof v === 'string' && ['admin', 'manager', 'staff'].includes(v) ? roleLabel(v as Role) : str(v)
+  return typeof v === 'string' && roles.includes(v as Role) ? roleLabel(v as Role) : str(v)
 }
 
 // describeAudit mengubah satu baris audit log menjadi kalimat, mis. "Menonaktifkan akun Staf C".
@@ -59,9 +59,9 @@ export function describeAudit(e: AuditEntry, divisionName: (id: number) => strin
       if ('name' in after) changes.push(`nama "${str(before.name)}" menjadi "${str(after.name)}"`)
       if ('role' in after) changes.push(`peran ${role(before.role)} menjadi ${role(after.role)}`)
       if ('division_id' in after) {
-        changes.push(
-          `divisi ${divisionName(Number(before.division_id))} menjadi ${divisionName(Number(after.division_id))}`,
-        )
+        // Revisi 63: Direksi, Admin, dan akun layanan tidak berdivisi (null).
+        const div = (v: unknown) => (v == null ? 'tanpa divisi' : divisionName(Number(v)))
+        changes.push(`divisi ${div(before.division_id)} menjadi ${div(after.division_id)}`)
       }
       // Revisi 38: setiap akses tambahan yang berubah disebut dengan nilai sebelum dan sesudahnya.
       for (const [key, label] of Object.entries(accessLabel)) {

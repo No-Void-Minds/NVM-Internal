@@ -7,7 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"nvm-internal/internal/db/sqlc"
+	"nvm-internal/internal/access"
 	"nvm-internal/internal/testdb"
 )
 
@@ -26,7 +26,7 @@ func setup(t *testing.T) fixture {
 	return fixture{pool: pool, svc: NewService(pool), marketing: marketing, admin: admin}
 }
 
-func (f fixture) actor() Actor { return Actor{ID: f.admin} }
+func (f fixture) actor() Actor { return Actor{ID: f.admin, Role: access.RoleAdmin} }
 
 func scalar[T any](t *testing.T, pool *pgxpool.Pool, sql string, args ...any) T {
 	t.Helper()
@@ -42,7 +42,7 @@ func TestCreateUserAndUsernameCaseInsensitive(t *testing.T) {
 	ctx := context.Background()
 
 	id, err := f.svc.Create(ctx, f.actor(), CreateInput{
-		Name: "Staf A", Username: "staf.a", Role: sqlc.UserRoleStaff, DivisionID: f.marketing, Password: "sementara123",
+		Name: "Staf A", Username: "staf.a", Role: access.RoleStaff, Division: &f.marketing, Password: "sementara123",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func TestCreateUserAndUsernameCaseInsensitive(t *testing.T) {
 	}
 
 	_, err = f.svc.Create(ctx, f.actor(), CreateInput{
-		Name: "Staf A Lagi", Username: "STAF.A", Role: sqlc.UserRoleStaff, DivisionID: f.marketing, Password: "sementara123",
+		Name: "Staf A Lagi", Username: "STAF.A", Role: access.RoleStaff, Division: &f.marketing, Password: "sementara123",
 	})
 	if !errors.Is(err, ErrUsernameTaken) {
 		t.Fatalf("username kembar beda huruf: err %v, mau ErrUsernameTaken", err)
@@ -68,10 +68,10 @@ func TestCreateRejectsInvalidInput(t *testing.T) {
 	f := setup(t)
 	inactive := testdb.Division(t, f.pool, "Lama", false)
 	cases := map[string]CreateInput{
-		"username berspasi": {Name: "X", Username: "staf a", Role: sqlc.UserRoleStaff, DivisionID: f.marketing, Password: "sementara123"},
-		"password pendek":   {Name: "X", Username: "staf.x", Role: sqlc.UserRoleStaff, DivisionID: f.marketing, Password: "abcde"},
-		"peran asing":       {Name: "X", Username: "staf.x", Role: "owner", DivisionID: f.marketing, Password: "sementara123"},
-		"divisi nonaktif":   {Name: "X", Username: "staf.x", Role: sqlc.UserRoleStaff, DivisionID: inactive, Password: "sementara123"},
+		"username berspasi": {Name: "X", Username: "staf a", Role: access.RoleStaff, Division: &f.marketing, Password: "sementara123"},
+		"password pendek":   {Name: "X", Username: "staf.x", Role: access.RoleStaff, Division: &f.marketing, Password: "abcde"},
+		"peran asing":       {Name: "X", Username: "staf.x", Role: "owner", Division: &f.marketing, Password: "sementara123"},
+		"divisi nonaktif":   {Name: "X", Username: "staf.x", Role: access.RoleStaff, Division: &inactive, Password: "sementara123"},
 	}
 	for name, in := range cases {
 		_, err := f.svc.Create(context.Background(), f.actor(), in)
@@ -85,24 +85,39 @@ func TestCreateRejectsInvalidInput(t *testing.T) {
 func TestCannotDeactivateSelf(t *testing.T) {
 	f := setup(t)
 	err := f.svc.SetActive(context.Background(), f.actor(), f.admin, false)
-	if !errors.Is(err, ErrSelfDeactivate) {
-		t.Fatalf("err %v, mau ErrSelfDeactivate", err)
+	if !errors.Is(err, ErrSelf) {
+		t.Fatalf("err %v, mau ErrSelf", err)
 	}
 }
 
-func TestLastManagerProtected(t *testing.T) {
+// Revisi 63: minimal satu Direksi atau Admin manusia aktif (menggantikan "Admin atau Manajer").
+func TestLastKeeperProtected(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
-	manager := testdb.User(t, f.pool, "manajer.a", "manager", f.marketing, true)
+	d1 := testdb.User(t, f.pool, "direksi.a", "direksi", 0, true)
+	d2 := testdb.User(t, f.pool, "direksi.b", "direksi", 0, true)
+	// Pelaku Direksi yang nonaktif hanya dipakai untuk memanggil servis; sesinya tidak diuji di sini.
+	d3 := testdb.User(t, f.pool, "direksi.c", "direksi", 0, false)
+	act := func(id int64) Actor { return Actor{ID: id, Role: access.RoleDireksi} }
 
-	// Dua pengelola aktif: Manajer boleh menurunkan Admin menjadi Staf.
-	if err := f.svc.Update(ctx, Actor{ID: manager}, f.admin, UpdateInput{Name: "Admin A", Role: sqlc.UserRoleStaff, DivisionID: f.marketing}); err != nil {
-		t.Fatalf("menurunkan salah satu dari dua pengelola harus boleh: %v", err)
+	// Tiga penjaga aktif (Admin, dua Direksi): menonaktifkan dua di antaranya boleh.
+	for _, target := range []int64{f.admin, d2} {
+		if err := f.svc.SetActive(ctx, act(d1), target, false); err != nil {
+			t.Fatalf("menonaktifkan penjaga %d dari beberapa: %v", target, err)
+		}
 	}
-	// Sekarang Manajer satu-satunya pengelola: menurunkan dirinya sendiri harus ditolak.
-	err := f.svc.Update(ctx, Actor{ID: manager}, manager, UpdateInput{Name: "Manajer A", Role: sqlc.UserRoleStaff, DivisionID: f.marketing})
-	if !errors.Is(err, ErrLastManager) {
-		t.Fatalf("menurunkan pengelola terakhir: err %v, mau ErrLastManager", err)
+	// Tinggal d1: menonaktifkan atau menurunkannya ditolak.
+	if err := f.svc.SetActive(ctx, act(d3), d1, false); !errors.Is(err, ErrLastKeeper) {
+		t.Fatalf("menonaktifkan penjaga terakhir: err %v, mau ErrLastKeeper", err)
+	}
+	err := f.svc.Update(ctx, act(d3), d1, UpdateInput{Name: "Direksi A", Role: access.RoleManager, Division: &f.marketing})
+	if !errors.Is(err, ErrLastKeeper) {
+		t.Fatalf("menurunkan penjaga terakhir: err %v, mau ErrLastKeeper", err)
+	}
+	// Manajer aktif tidak lagi dihitung penjaga.
+	testdb.User(t, f.pool, "manajer.a", "manager", f.marketing, true)
+	if err := f.svc.SetActive(ctx, act(d3), d1, false); !errors.Is(err, ErrLastKeeper) {
+		t.Fatalf("Manajer dihitung penjaga: err %v", err)
 	}
 }
 

@@ -562,13 +562,13 @@ LIMIT 50;
 -- name: ListWbPeople :many
 -- Daftar alat Tim (revisi 51): pengguna aktif dan nonaktif. Kolom dipilih satu per satu supaya username, peran,
 -- email, dan data akun lain tidak pernah ikut terbaca.
-SELECT u.id, u.name, u.job_title, u.division_id, d.name AS division_name, u.is_active, u.avatar_id
+SELECT u.id, u.name, u.job_title, u.division_id, COALESCE(d.name, '')::text AS division_name, u.is_active, u.avatar_id
 FROM users u
-JOIN divisions d ON d.id = u.division_id
+LEFT JOIN divisions d ON d.id = u.division_id
 ORDER BY u.is_active DESC, lower(u.name), u.id;
 
 -- name: GetWbPerson :one
-SELECT u.id, u.name, u.job_title, u.division_id, d.name AS division_name, u.is_active, u.avatar_id
+SELECT u.id, u.name, u.job_title, u.division_id, COALESCE(d.name, '')::text AS division_name, u.is_active, u.avatar_id
 FROM users u
-JOIN divisions d ON d.id = u.division_id
+LEFT JOIN divisions d ON d.id = u.division_id
 WHERE u.id = @id;

@@ -7,19 +7,20 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"nvm-internal/internal/access"
 	"nvm-internal/internal/db/sqlc"
 )
 
 // routerAs membuat router kecil yang menganggap request datang dari akun dengan peran tertentu,
 // supaya requireRole bisa diuji tanpa database.
-func routerAs(role sqlc.UserRole) *gin.Engine {
+func routerAs(role access.Role) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
 		c.Set(sessionUserKey, sqlc.GetSessionUserRow{ID: 1, Role: role, IsActive: true})
 		c.Next()
 	})
-	r.GET("/kelola", requireRole(sqlc.UserRoleAdmin, sqlc.UserRoleManager), func(c *gin.Context) {
+	r.GET("/kelola", requireRole(access.RoleAdmin, access.RoleManager), func(c *gin.Context) {
 		c.Status(http.StatusOK)
 	})
 	return r
@@ -27,12 +28,12 @@ func routerAs(role sqlc.UserRole) *gin.Engine {
 
 func TestRequireRole(t *testing.T) {
 	cases := []struct {
-		role sqlc.UserRole
+		role access.Role
 		want int
 	}{
-		{sqlc.UserRoleAdmin, http.StatusOK},
-		{sqlc.UserRoleManager, http.StatusOK},
-		{sqlc.UserRoleStaff, http.StatusForbidden},
+		{access.RoleAdmin, http.StatusOK},
+		{access.RoleManager, http.StatusOK},
+		{access.RoleStaff, http.StatusForbidden},
 	}
 	for _, tc := range cases {
 		w := httptest.NewRecorder()

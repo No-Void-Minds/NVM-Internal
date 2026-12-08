@@ -1,6 +1,6 @@
 # Rancangan aplikasi untuk seluruh perusahaan (O0)
 
-Status: rancangan, belum ada kode atau migrasi. Ditulis 2026-12-08 untuk revisi 63: aplikasi yang selama ini dipakai tim Commerce dipakai seluruh perusahaan. Dokumen ini menjadi acuan tahap O1 sampai O6, seperti `docs/whiteboard.md` (W0) untuk Whiteboard. Keputusan di sini boleh diubah, tetapi perubahan dicatat di bagian "Riwayat keputusan" di akhir.
+Status: O0 disetujui dengan jawaban di bagian 9 (2026-12-08). O1 dikerjakan (migrasi 000032), O2 sampai O6 belum. Ditulis 2026-12-08 untuk revisi 63: aplikasi yang selama ini dipakai tim Commerce dipakai seluruh perusahaan. Dokumen ini menjadi acuan tahap O1 sampai O6, seperti `docs/whiteboard.md` (W0) untuk Whiteboard. Keputusan di sini boleh diubah, tetapi perubahan dicatat di bagian "Riwayat keputusan" di akhir.
 
 ## Ringkasan keputusan
 
@@ -115,16 +115,16 @@ Istilah: "divisinya" berarti divisi akun itu. "Semua" berarti semua divisi. "Bac
 | Setujui: Ready ke Completed, Ready kembali ke On Progress | Semua | Tidak | Divisinya | Divisinya | Pembuat (revisi 62); PIC hanya mengembalikan | Semua |
 | Buka kembali Completed | Semua | Tidak | Divisinya | Divisinya | Tidak | Semua |
 | Centang sub task (revisi 34) | Semua | Tidak | Divisinya | Divisinya | PIC sub task itu, PIC task, pembuat | Semua |
-| Jadi PIC atau penerima sub task | Tidak (tanpa divisi) | Tidak | Divisinya | Divisinya | Divisinya | Ya, di divisi mana pun (pertanyaan 3) |
+| Jadi PIC atau penerima sub task | Tidak (tanpa divisi) | Tidak | Divisinya | Divisinya | Divisinya | Ya, di divisi mana pun (jawaban 3) |
 
-Pembuat yang pindah divisi tetap pembuat task lamanya. Usulan: hak pembuat (revisi 58 dan 62) hanya berlaku selama pembuat masih di divisi task itu, supaya orang di divisi lain tidak mengubah task divisi ini (pertanyaan 4).
+Pembuat yang pindah divisi tetap pembuat task lamanya. Hak pembuat (revisi 58 dan 62) hanya berlaku selama pembuat masih di divisi task itu, supaya orang di divisi lain tidak mengubah task divisi ini (jawaban 4).
 
 ### Aktivitas Harian
 
 | Aksi | Direksi | Admin | Manajer | SPV | Staf | AI |
 |---|---|---|---|---|---|---|
 | Lihat | Semua | Semua | Semua | Semua | Semua | Semua |
-| Isi milik sendiri | Tidak punya baris (pertanyaan 5) | Tidak | Ya, tanggal berapa pun | Ya, tanggal berapa pun | Hari ini dan dua hari kerja sebelumnya (revisi 37) | Tidak punya baris |
+| Isi milik sendiri | Tidak punya baris (jawaban 5) | Tidak punya baris (jawaban 5) | Tidak punya baris (seperti sekarang) | Ya, aturan Staf (revisi 37) sampai O2 | Hari ini dan dua hari kerja sebelumnya (revisi 37) | Tidak punya baris |
 | Ubah isian orang lain, lampiran, rantai jam | Semua | Tidak | Anggota divisinya | Anggota divisinya | Tidak | Semua |
 | Ekspor | Semua | Tidak | Divisinya | Divisinya | Tidak | Semua |
 
@@ -143,7 +143,7 @@ Pembuat yang pindah divisi tetap pembuat task lamanya. Usulan: hak pembuat (revi
 | Aksi | Direksi | Admin | Manajer | SPV | Staf | AI |
 |---|---|---|---|---|---|---|
 | Lihat Hub dan semua papan | Ya | Ya | Ya | Ya | Ya | Ya |
-| Ubah Hub NVM dan papan bersama di dalamnya | Ya | Tidak (pertanyaan 6) | Ya | Ya | Ya | Ya |
+| Ubah Hub NVM dan papan bersama di dalamnya | Ya | Tidak (jawaban 6) | Ya | Ya | Ya | Ya |
 | Ganti nama Hub NVM | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Ubah papan divisi dan isinya | Semua | Tidak | Divisinya | Divisinya | Divisinya | Semua |
 | Hapus komentar orang lain | Semua | Tidak | Divisinya | Divisinya | Tidak | Semua |
@@ -154,13 +154,13 @@ Pembuat yang pindah divisi tetap pembuat task lamanya. Usulan: hak pembuat (revi
 | Aksi | Direksi | Admin | Manajer | SPV | Staf | AI |
 |---|---|---|---|---|---|---|
 | Halaman Pengguna (lihat semua) | Ya | Ya | Ya | Tidak | Tidak | Ya |
-| Buat, ubah, nonaktifkan, reset password, buka kunci, cabut sesi | Semua, termasuk Direksi | Semua kecuali akun Direksi (pertanyaan 7) | Akun Staf, SPV, Manajer di divisinya (pertanyaan 7) | Tidak | Tidak | Seperti Admin, kecuali Admin dan Direksi manusia |
+| Buat, ubah, nonaktifkan, reset password, buka kunci, cabut sesi, penanda layanan | Semua kecuali dirinya | Manajer, SPV, Staf, AI (jawaban 7) | SPV, Staf, AI di semua divisi (jawaban 7) | Tidak | Tidak | SPV dan Staf |
 | Beri atau cabut peran Direksi | Ya, bukan untuk dirinya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Ubah peran dirinya sendiri | Tidak ada yang boleh | | | | | |
 | Penanda akun layanan (revisi 61) | Ya | Ya | Ya | Tidak | Tidak | Tidak |
 | Divisi: buat, ganti nama, nonaktifkan | Ya | Ya | Ya | Tidak | Tidak | Ya |
-| Label | Semua | Semua | Label divisinya (pertanyaan 8) | Tidak | Tidak | Semua |
-| Audit log | Semua | Semua | Semua (pertanyaan 9) | Tidak | Tidak | Semua |
+| Label | Semua | Semua | Label divisinya (jawaban 8) | Tidak | Tidak | Semua |
+| Audit log | Semua | Semua | Semua (jawaban 9) | Tidak | Tidak | Semua |
 | Status sistem | Ya | Ya | Tidak | Tidak | Tidak | Ya (seperti sekarang) |
 
 To Do pribadi dan Profil tidak berubah: hanya milik sendiri, semua peran.
@@ -245,7 +245,7 @@ Aturan per modul memanggil fungsi ini dan hanya menambah hubungan khusus modul (
 
 Test tabel di `access` mencoba setiap peran, setiap hubungan (divisi sama, divisi lain, tanpa divisi), dan setiap fungsi, ditulis ulang secara eksplisit seperti `allowed` di `transition_test.go`.
 
-`/api/auth/me` menambah `division_id` (boleh null) dan `modify_divisions` (`"all"` atau daftar id) supaya frontend tahu tampilan bawaan dan menampilkan tanda hanya baca. Tombol tetap mengikuti `can.*` per data dari server.
+`/api/auth/me` menambah `division_id` (boleh null), `modify_all` (boolean) dan `modify_divisions` (daftar id; dipisah dari `"all"` supaya tipenya tetap satu), `assignable_roles`, dan `module_role` supaya frontend tahu tampilan bawaan dan menampilkan tanda hanya baca. Tombol tetap mengikuti `can.*` per data dari server.
 
 ### Rute yang harus diubah
 
@@ -288,8 +288,8 @@ Langkah per tahap (nomor perkiraan, berurutan sesudah 000031):
 
 | Migrasi | Tahap | Isi naik | Isi turun |
 |---|---|---|---|
-| 000032_org_roles | O1 | `users.role` menjadi varchar dan CHECK; `division_id` boleh NULL dan CHECK per peran; divisi Admin dan akun layanan dikosongkan (nilai lama ke cadangan); buat divisi "Commerce" bila belum ada (cocok tanpa beda huruf besar); tabel cadangan. | Ditolak dengan pesan jelas bila ada akun Direksi atau SPV; kembalikan divisi dari cadangan (Commerce bila tidak ada); kembalikan enum. Divisi Commerce yang dibuat migrasi dibuang hanya bila masih kosong. |
-| 000033_org_tasks_activity | O2 | `tasks.division_id` semua task (termasuk yang dihapus lunak) ke Commerce, nilai lama ke cadangan; `task_series.division_id` dan `daily_activities.division_id` ditambah, diisi Commerce, lalu NOT NULL. | Kembalikan `tasks.division_id` dari cadangan; buang dua kolom. |
+| 000032_org_roles | O1 | `users.role` menjadi varchar dan CHECK; `division_id` boleh NULL dan CHECK per peran; divisi Admin dan akun layanan dikosongkan (nilai lama ke cadangan); tabel cadangan. Divisi Commerce tidak disentuh di O1 (jawaban 2, pemeriksaannya di 000033). | Ditolak dengan pesan jelas bila ada akun Direksi atau SPV; kembalikan divisi dari cadangan (divisi aktif dengan id terkecil, dengan NOTICE, bila tidak ada cadangan); kembalikan enum. |
+| 000033_org_tasks_activity | O2 | Cari Commerce dengan `lower(name) = 'commerce'`; berhenti dengan galat bila tidak tepat satu baris (jawaban 2), tanpa membuat baris baru dan tanpa mengubah akun. `tasks.division_id` semua task (termasuk yang dihapus lunak) ke Commerce, nilai lama ke cadangan; `task_series.division_id` dan `daily_activities.division_id` ditambah, diisi Commerce, lalu NOT NULL. | Kembalikan `tasks.division_id` dari cadangan; buang dua kolom. |
 | 000034_org_timeline | O3 | `timeline_events.division_id` dan `timeline_notes.division_id` ditambah, diisi Commerce, NOT NULL. | Buang kolom. |
 | 000035_org_whiteboard | O4 | `wb_boards.division_id` dan `is_division_home`; judul akar ke "Hub NVM" (judul lama ke cadangan); buat papan divisi untuk setiap divisi; pindahkan semua papan anak akar, kartu, dan penghubung di akar ke papan Commerce (posisi tetap); isi `division_id` seluruh subtree Commerce. | Pindahkan isi papan Commerce kembali ke akar; buang papan divisi buatan migrasi; kembalikan judul; buang kolom. |
 | 000036_org_backup_drop | O6 | Buang `org_migration_backup`. | Buat ulang tabel kosong (cadangan tidak bisa dipulihkan; dicatat di runbook). |
@@ -317,7 +317,7 @@ ORDER BY d.name, u.username;
 
 ### Divisi Creative dan Marketing
 
-Tetap sebagai baris divisi. Sesudah O2 keduanya kosong dari data (semua data di Commerce), dan hanya berisi akun uji. Usulan: biarkan aktif sampai divisi sungguhan dibuat. Bila salah satu nanti dipakai divisi sungguhan dengan nama lain, ganti namanya, bukan membuat baris baru, supaya label yang terikat ke divisi itu ikut. Divisi yang tidak dipakai dinonaktifkan Rifky setelah akun ujinya dinonaktifkan (pertanyaan 10).
+Tetap sebagai baris divisi. Sesudah O2 keduanya kosong dari data (semua data di Commerce), dan hanya berisi akun uji. Keduanya tetap aktif sampai divisi sungguhan dibuat. Bila salah satu nanti dipakai divisi sungguhan dengan nama lain, ganti namanya, bukan membuat baris baru, supaya label yang terikat ke divisi itu ikut. Divisi yang tidak dipakai dinonaktifkan Rifky setelah akun ujinya dinonaktifkan (jawaban 10).
 
 ## 6. UI
 
@@ -340,7 +340,7 @@ Setiap tahap satu rilis tersendiri. Uji per tahap: `pra-deploy.sh`, `check.sh` t
 
 | Tahap | Isi | Uji khusus |
 |---|---|---|
-| O1 Fondasi peran dan divisi | Migrasi 000032. Paket `access` dan test tabelnya. Peran Direksi dan SPV di akun, form Pengguna, label peran. Tidak ada yang mengubah peran sendiri. Hanya Direksi memberi dan mencabut Direksi. Pagar akun layanan diperluas ke Direksi. Perintah `cmd/seed` atau perintah baru untuk menjadikan Direksi pertama (lihat pertanyaan 1). `/auth/me` baru. | Matriks `access` semua peran; up, down, up 000032 di DB test; uji-r60, uji-r61 regresi; uji-kunci. |
+| O1 Fondasi peran dan divisi | Migrasi 000032. Paket `access` dan test tabelnya. Peran Direksi dan SPV di akun, form Pengguna, label peran. Tidak ada yang mengubah peran sendiri. Hanya Direksi memberi dan mencabut Direksi. Pagar akun layanan diperluas ke Direksi. Perintah `jadikan-direksi` untuk Direksi pertama (jawaban 1). `/auth/me` baru. | Matriks `access` semua peran; up, down, up 000032 di DB test; uji-r60, uji-r61 regresi; uji-kunci. |
 | O2 Task dan Aktivitas | Migrasi 000033. Divisi task ditetapkan saat dibuat, PIC dan sub task satu divisi, persetujuan oleh Manajer dan SPV divisinya, filter divisi papan, Arsip, Aktivitas, ekspor. Event realtime membawa divisi. | Test per peran untuk task dan aktivitas di divisi sama dan lain; uji-r58, uji-r62, centang, completed, revision, uji-r47 regresi; latihan migrasi dengan backup produksi. |
 | O3 Timeline, Notes, Kehadiran | Migrasi 000034. Filter divisi, tulis per divisi, akses revisi 38 per divisi, urutan notes per divisi. | timeline, aktivitasmundur regresi. |
 | O4 Whiteboard | Migrasi 000035. Hub NVM, papan divisi, hak tulis per papan di REST dan hub, pindah papan antarsubtree. | wb1 sampai wb5, uji-kursor, uji-wss, uji-restart regresi; latihan migrasi dengan backup produksi. |
@@ -349,22 +349,39 @@ Setiap tahap satu rilis tersendiri. Uji per tahap: `pra-deploy.sh`, `check.sh` t
 
 Sprint 13 (pengujian) tetap terpisah. Test yang ditulis di O1 sampai O6 hanya untuk aturan baru dan test lama yang aturannya berubah.
 
-## 9. Pertanyaan terbuka untuk Rifky
+## 9. Jawaban Rifky (2026-12-08)
 
-1. **Direksi pertama.** Hanya Direksi yang boleh memberi peran Direksi, jadi Direksi pertama tidak bisa dibuat lewat aplikasi. Usulan: perintah sekali jalan di VM (`nvm-admin jadikan-direksi <username>`) yang tercatat di audit log dengan pelaku "sistem". Setuju, dan siapa Direksi pertamanya?
-2. **Divisi Commerce di produksi.** Apakah baris "Commerce" sudah ada di produksi, dan dengan ejaan apa? Bila belum ada, migrasi membuatnya. Akun Commerce yang sekarang tercatat di divisi lain (misalnya Marketing) dipindah Rifky lewat halaman Pengguna, atau ikut dipindah migrasi?
-3. **AI sebagai PIC.** Akun layanan cocom tidak berdivisi. Boleh menjadi PIC dan penerima sub task di task divisi mana pun (usulan), atau tidak sama sekali?
-4. **Pembuat yang pindah divisi.** Usulan: hak pembuat (revisi 58 dan 62) hilang bila pembuat sudah tidak di divisi task itu. Setuju?
-5. **Aktivitas Harian Direksi.** Direksi dan Admin tidak punya baris di Aktivitas (tidak berdivisi). Benar begitu, atau Direksi juga mengisi Aktivitas?
-6. **Admin di Hub NVM.** Admin sekarang hanya baca di Whiteboard. Usulan: tetap hanya baca, juga di Hub. Setuju?
-7. **Pengelolaan akun oleh Manajer dan Admin.** Usulan aman: Manajer mengelola akun Staf, SPV, dan Manajer di divisinya saja (melihat semua); Admin mengelola semua akun kecuali akun Direksi; akun Direksi hanya oleh Direksi. Sekarang Manajer bisa mengelola semua akun, termasuk Admin.
-8. **Label.** Usulan: Manajer mengelola label divisinya; label semua divisi oleh Direksi dan Admin; SPV tidak mengelola label. Setuju?
-9. **Audit log untuk Manajer.** Semua kejadian di perusahaan (seperti sekarang, transparan), atau hanya yang pelakunya di divisinya?
-10. **Creative dan Marketing.** Biarkan aktif sampai divisi sungguhan dibuat, atau nonaktifkan setelah akun ujinya dinonaktifkan?
-11. **Pindah divisi task.** Usulan: divisi task tidak bisa diubah setelah dibuat (task yang salah divisi dihapus dan dibuat ulang). Atau Direksi boleh memindahnya?
-12. **Status sistem untuk Admin.** Tetap Admin dan Direksi (usulan), atau Direksi saja?
-13. **Batas minimal pengelola.** Sekarang "minimal satu Admin atau Manajer aktif". Usulan: "minimal satu Direksi atau Admin manusia aktif" setelah Direksi pertama ada. Setuju?
+1. **Direksi pertama.** Perintah sekali jalan di VM, tercatat di audit log dengan pelaku "Sistem". Menerima username, menolak akun yang tidak ada atau nonaktif, dan menampilkan ringkasan sebelum menulis. Dibuat sebagai `jadikan-direksi` (`backend/cmd/jadikan-direksi`, runbook bagian 5). Tambahan aman: juga menolak akun layanan, akun yang sudah Direksi, dan bila sudah ada Direksi aktif.
+2. **Commerce.** Baris Commerce sudah ada di produksi dan dipakai. Migrasi memakai baris itu (cocok tanpa beda huruf besar), tidak membuat baris baru, dan tidak mengubah akun Commerce. Bila tidak tepat satu baris yang cocok, migrasi berhenti dengan galat. Akun di divisi yang salah dipindah Rifky lewat halaman Pengguna.
+3. **AI sebagai PIC.** Boleh menjadi PIC dan penerima sub task di divisi mana pun.
+4. **Pembuat yang pindah divisi.** Hak pembuat hilang bila pembuat tidak lagi di divisi task itu (berlaku di O2).
+5. **Aktivitas.** Direksi dan Admin tidak punya baris.
+6. **Admin.** Hanya baca, juga di Hub NVM.
+7. **Aturan level.** Direksi > Admin > Manajer > SPV > Staf. Yang boleh dikelola tiap peran:
+
+   | Pelaku | Akun yang boleh dikelola |
+   |---|---|
+   | Direksi | Semua akun, termasuk Direksi lain, kecuali dirinya |
+   | Admin | Manajer, SPV, Staf, AI |
+   | Manajer | SPV, Staf, AI, di semua divisi |
+   | AI | SPV dan Staf |
+   | SPV, Staf | Tidak ada |
+
+   Berlaku untuk buat, ubah, peran, nonaktifkan, aktifkan, atur ulang password, buka kunci, cabut sesi, dan penanda akun layanan. Tidak ada yang mengubah peran atau penandanya sendiri. Tidak ada yang memberi peran setara atau di atas perannya, kecuali Direksi memberi Direksi. Menggantikan usulan "Manajer hanya divisinya".
+8. **Label.** Usulan diterima (O2).
+9. **Audit log.** Manajer melihat semua kejadian.
+10. **Creative dan Marketing.** Tetap aktif.
+11. **Divisi task.** Tidak bisa diubah setelah task dibuat.
+12. **Status sistem.** Admin dan Direksi.
+13. **Batas minimal.** Minimal satu Direksi atau Admin manusia yang aktif.
 
 ## Riwayat keputusan
 
 - 2026-12-08: O0 ditulis dari keputusan Rifky di revisi 63.
+- 2026-12-08: jawaban Rifky untuk 13 pertanyaan (bagian 9). Aturan level nomor 7 menggantikan usulan pengelolaan akun per divisi.
+- 2026-12-08, O1: pemeriksaan Commerce pindah ke 000033 (O2), karena 000032 tidak menyentuh data divisi selain mengosongkan divisi Admin dan akun layanan.
+- 2026-12-08, O1: `/auth/me` memakai `modify_all` dan `modify_divisions` (bukan `"all"`), ditambah `assignable_roles` dan `module_role`.
+- 2026-12-08, O1: mematikan penanda akun layanan wajib menyebut peran baru (yang boleh diberikan pelaku) dan divisinya, karena akun layanan tidak berdivisi; sebelumnya otomatis menjadi Manajer.
+- 2026-12-08, O1: peran modul sementara sampai O2 (`access.ModuleRole`): Direksi diperlakukan seperti Manajer dan SPV seperti Staf di task, Aktivitas, Timeline, dan Whiteboard. Akses tambahan Timeline dan Notes (revisi 38) tetap hanya untuk Staf; untuk SPV diputuskan di O2 atau O3.
+- 2026-12-08, O1: sampai O2 divisi task baru diambil dari PIC pertama yang berdivisi, atau divisi pembuat bila tidak ada; ditolak bila keduanya tidak berdivisi.
+- 2026-12-08, O1: matriks Aktivitas diperbaiki: Manajer sekarang tidak punya baris (dokumen O0 keliru menyebut Manajer mengisi barisnya sendiri).

@@ -53,7 +53,7 @@ func (s *Server) createLabel(c *gin.Context) {
 		writeError(c, http.StatusBadRequest, CodeBadRequest, "Isian tidak terbaca.")
 		return
 	}
-	id, err := s.labels.Create(c.Request.Context(), s.actor(c), label.Input{Name: req.Name, Color: req.Color, DivisionID: req.DivisionID})
+	id, err := s.labels.Create(c.Request.Context(), s.auditActor(c), label.Input{Name: req.Name, Color: req.Color, DivisionID: req.DivisionID})
 	if err != nil {
 		s.writeLabelError(c, err)
 		return
@@ -71,7 +71,7 @@ func (s *Server) updateLabel(c *gin.Context) {
 		writeError(c, http.StatusBadRequest, CodeBadRequest, "Isian tidak terbaca.")
 		return
 	}
-	if err := s.labels.Update(c.Request.Context(), s.actor(c), id, label.Input{Name: req.Name, Color: req.Color, DivisionID: req.DivisionID}); err != nil {
+	if err := s.labels.Update(c.Request.Context(), s.auditActor(c), id, label.Input{Name: req.Name, Color: req.Color, DivisionID: req.DivisionID}); err != nil {
 		s.writeLabelError(c, err)
 		return
 	}
@@ -84,7 +84,7 @@ func (s *Server) setLabelActive(active bool) gin.HandlerFunc {
 		if !ok {
 			return
 		}
-		if err := s.labels.SetActive(c.Request.Context(), s.actor(c), id, active); err != nil {
+		if err := s.labels.SetActive(c.Request.Context(), s.auditActor(c), id, active); err != nil {
 			s.writeLabelError(c, err)
 			return
 		}

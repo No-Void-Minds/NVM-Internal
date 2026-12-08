@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"nvm-internal/internal/access"
 )
 
 const createUser = `-- name: CreateUser :one
@@ -23,8 +24,8 @@ type CreateUserParams struct {
 	Name              string
 	Username          string
 	PasswordHash      string
-	Role              UserRole
-	DivisionID        int64
+	Role              access.Role
+	DivisionID        pgtype.Int8
 	CanManageTimeline bool
 	CanManageNotes    bool
 }
@@ -87,9 +88,9 @@ func (q *Queries) GetOwnProfileForUpdate(ctx context.Context, id int64) (GetOwnP
 }
 
 const getPersonCard = `-- name: GetPersonCard :one
-SELECT u.id, u.name, d.name AS division_name, u.job_title, u.role, u.is_active, u.avatar_id
+SELECT u.id, u.name, COALESCE(d.name, '')::text AS division_name, u.job_title, u.role, u.is_active, u.avatar_id
 FROM users u
-JOIN divisions d ON d.id = u.division_id
+LEFT JOIN divisions d ON d.id = u.division_id
 WHERE u.id = $1
 `
 
@@ -98,7 +99,7 @@ type GetPersonCardRow struct {
 	Name         string
 	DivisionName string
 	JobTitle     pgtype.Text
-	Role         UserRole
+	Role         access.Role
 	IsActive     bool
 	AvatarID     pgtype.UUID
 }
@@ -143,8 +144,8 @@ type GetUserForUpdateRow struct {
 	ID                int64
 	Name              string
 	Username          string
-	Role              UserRole
-	DivisionID        int64
+	Role              access.Role
+	DivisionID        pgtype.Int8
 	IsActive          bool
 	LockedUntil       pgtype.Timestamptz
 	CanManageTimeline bool
@@ -171,11 +172,11 @@ func (q *Queries) GetUserForUpdate(ctx context.Context, id int64) (GetUserForUpd
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT u.id, u.name, u.username, u.role, u.division_id, d.name AS division_name,
+SELECT u.id, u.name, u.username, u.role, u.division_id, COALESCE(d.name, '')::text AS division_name,
        u.is_active, u.locked_until, u.last_login_at, u.created_at, u.job_title, u.avatar_id,
        u.can_manage_timeline, u.can_manage_notes, u.is_service
 FROM users u
-JOIN divisions d ON d.id = u.division_id
+LEFT JOIN divisions d ON d.id = u.division_id
 ORDER BY u.is_active DESC, lower(u.name)
 `
 
@@ -183,8 +184,8 @@ type ListUsersRow struct {
 	ID                int64
 	Name              string
 	Username          string
-	Role              UserRole
-	DivisionID        int64
+	Role              access.Role
+	DivisionID        pgtype.Int8
 	DivisionName      string
 	IsActive          bool
 	LockedUntil       pgtype.Timestamptz
@@ -233,17 +234,18 @@ func (q *Queries) ListUsers(ctx context.Context) ([]ListUsersRow, error) {
 	return items, nil
 }
 
-const lockActiveManagers = `-- name: LockActiveManagers :many
+const lockActiveKeepers = `-- name: LockActiveKeepers :many
 SELECT id FROM users
-WHERE is_active AND role IN ('admin', 'manager')
+WHERE is_active AND role IN ('direksi', 'admin') AND NOT is_service
 ORDER BY id
 FOR UPDATE
 `
 
-// Mengunci semua baris Admin dan Manajer aktif, selalu sebelum mengunci akun sasaran dan dalam urutan id
-// yang sama, supaya dua aksi bersamaan tidak sama-sama lolos cek pengelola terakhir dan tidak saling menunggu.
-func (q *Queries) LockActiveManagers(ctx context.Context) ([]int64, error) {
-	rows, err := q.db.Query(ctx, lockActiveManagers)
+// Mengunci semua baris Direksi dan Admin manusia aktif (revisi 63; sebelumnya Admin dan Manajer), selalu sebelum
+// mengunci akun sasaran dan dalam urutan id yang sama, supaya dua aksi bersamaan tidak sama-sama lolos cek pengelola
+// terakhir dan tidak saling menunggu.
+func (q *Queries) LockActiveKeepers(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.Query(ctx, lockActiveKeepers)
 	if err != nil {
 		return nil, err
 	}
@@ -319,21 +321,30 @@ func (q *Queries) SetUserAvatar(ctx context.Context, arg SetUserAvatarParams) er
 const setUserService = `-- name: SetUserService :exec
 UPDATE users
 SET is_service = $1,
-    role = CASE WHEN $1::bool THEN 'manager'::user_role ELSE role END,
-    can_manage_timeline = CASE WHEN $1::bool THEN false ELSE can_manage_timeline END,
-    can_manage_notes = CASE WHEN $1::bool THEN false ELSE can_manage_notes END
-WHERE id = $2
+    role = $2,
+    division_id = $3,
+    can_manage_timeline = false,
+    can_manage_notes = false
+WHERE id = $4
 `
 
 type SetUserServiceParams struct {
-	IsService bool
-	ID        int64
+	IsService  bool
+	Role       access.Role
+	DivisionID pgtype.Int8
+	ID         int64
 }
 
-// Revisi 60: akun layanan selalu Manajer tanpa akses tambahan tersimpan (CHECK users_access_staff_only dan
-// users_service_manager). Mematikan penanda tidak mengubah peran.
+// Revisi 60 dan 63: akun layanan selalu Manajer tanpa divisi dan tanpa akses tambahan tersimpan (CHECK
+// users_service_manager, users_division_by_role, users_access_staff_only). Mematikan penanda memasang peran dan
+// divisi yang dipilih pengelola; akses tambahan tetap kosong dan bisa diberikan lewat form akun.
 func (q *Queries) SetUserService(ctx context.Context, arg SetUserServiceParams) error {
-	_, err := q.db.Exec(ctx, setUserService, arg.IsService, arg.ID)
+	_, err := q.db.Exec(ctx, setUserService,
+		arg.IsService,
+		arg.Role,
+		arg.DivisionID,
+		arg.ID,
+	)
 	return err
 }
 
@@ -375,8 +386,8 @@ WHERE id = $6
 
 type UpdateUserProfileParams struct {
 	Name              string
-	Role              UserRole
-	DivisionID        int64
+	Role              access.Role
+	DivisionID        pgtype.Int8
 	CanManageTimeline bool
 	CanManageNotes    bool
 	ID                int64

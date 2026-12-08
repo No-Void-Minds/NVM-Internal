@@ -26,11 +26,12 @@ type loginRequest struct {
 }
 
 type sessionUser struct {
-	ID                 int64   `json:"id"`
-	Name               string  `json:"name"`
-	Username           string  `json:"username"`
-	Role               string  `json:"role"`
-	DivisionID         int64   `json:"division_id"`
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Username string `json:"username"`
+	Role     string `json:"role"`
+	// Null untuk Direksi, Admin, dan akun layanan (revisi 63).
+	DivisionID         *int64  `json:"division_id"`
 	DivisionName       string  `json:"division_name,omitempty"`
 	JobTitle           *string `json:"job_title"`
 	AvatarID           *string `json:"avatar_id"`
@@ -45,6 +46,13 @@ type sessionUser struct {
 	// pelaku. Akun layanan berperan Manajer dan juga melewati rute khusus Admin.
 	IsService  bool    `json:"is_service"`
 	ServiceIDs []int64 `json:"service_ids,omitempty"`
+	// Revisi 63 (docs/organisasi.md bagian 4). ModifyAll dan ModifyDivisions: divisi yang datanya boleh diubah, untuk
+	// tampilan bawaan dan tanda hanya baca. AssignableRoles: peran yang boleh diberikan di halaman Pengguna.
+	// ModuleRole: peran yang dipakai aturan task, Aktivitas, Timeline, dan Whiteboard sampai tahap O2 sampai O4.
+	ModifyAll       bool     `json:"modify_all"`
+	ModifyDivisions []int64  `json:"modify_divisions"`
+	AssignableRoles []string `json:"assignable_roles"`
+	ModuleRole      string   `json:"module_role"`
 }
 
 func (s *Server) login(c *gin.Context) {
@@ -93,7 +101,7 @@ func (s *Server) login(c *gin.Context) {
 		Name:               u.Name,
 		Username:           u.Username,
 		Role:               string(u.Role),
-		DivisionID:         u.DivisionID,
+		DivisionID:         int8Ptr(u.DivisionID),
 		MustChangePassword: u.MustChangePassword,
 	}})
 }

@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"nvm-internal/internal/access"
 	"nvm-internal/internal/apperr"
 	"nvm-internal/internal/timeline"
 )
@@ -17,7 +18,7 @@ import (
 func timelineActor(c *gin.Context) timeline.Actor {
 	u := currentUser(c)
 	return timeline.Actor{
-		ID: u.ID, Role: u.Role, IP: clientAddr(c),
+		ID: u.ID, Role: access.ModuleRole(u.Role), IP: clientAddr(c),
 		ManageTimeline: u.CanManageTimeline, ManageNotes: u.CanManageNotes,
 	}
 }

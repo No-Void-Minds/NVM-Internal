@@ -8,11 +8,11 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"nvm-internal/internal/access"
 	"nvm-internal/internal/account"
 	"nvm-internal/internal/activity"
 	"nvm-internal/internal/auth"
 	"nvm-internal/internal/config"
-	"nvm-internal/internal/db/sqlc"
 	"nvm-internal/internal/label"
 	"nvm-internal/internal/storage"
 	"nvm-internal/internal/task"
@@ -136,9 +136,11 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 	app.DELETE("/me/avatar", s.deleteMyAvatar)
 	app.GET("/me/task-counts", s.myTaskCounts)
 	app.GET("/users/:id/avatar", s.userAvatar)
-	manage := app.Group("", requireRole(sqlc.UserRoleAdmin, sqlc.UserRoleManager))
-	// Hasil salinan Drive hanya untuk Admin, sama dengan halaman Status (revisi 23 dan 25).
-	app.GET("/drive-export/status", requireRole(sqlc.UserRoleAdmin), s.driveExportStatus)
+	// Revisi 63: Direksi ikut semua halaman pengelolaan; SPV tidak (tanpa Pengguna dan Audit log). Siapa boleh
+	// mengelola akun siapa diperiksa di account lewat aturan level paket access.
+	manage := app.Group("", requireRole(access.RoleDireksi, access.RoleAdmin, access.RoleManager))
+	// Hasil salinan Drive untuk Admin dan Direksi, sama dengan halaman Status (revisi 23, 25, 63).
+	app.GET("/drive-export/status", requireRole(access.RoleDireksi, access.RoleAdmin), s.driveExportStatus)
 	manage.GET("/users", s.listUsers)
 	manage.POST("/users", s.createUser)
 	manage.PUT("/users/:id", s.updateUser)
@@ -173,7 +175,8 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 	// memegang status dan pembuat task.
 	ubah, pindah := s.taskEvent(aksiUbah), s.taskEvent(aksiPindah)
 	app.POST("/tasks", s.taskEvent(aksiBaru), s.createTask)
-	managerOnly := requireRole(sqlc.UserRoleManager)
+	// Direksi memakai aturan Manajer di modul sampai tahap O2 (access.ModuleRole).
+	managerOnly := requireRole(access.RoleDireksi, access.RoleManager)
 	app.PUT("/tasks/:id", ubah, s.updateTask)
 	app.DELETE("/tasks/:id", s.taskEvent(aksiHapus), s.deleteTask)
 	// Tanpa managerOnly sejak revisi 58: pembuat task juga boleh; haknya dicek di service.

@@ -167,20 +167,21 @@ func (q *Queries) DropSubtaskAssigneesOfUsers(ctx context.Context, arg DropSubta
 }
 
 const firstPICDivision = `-- name: FirstPICDivision :one
-SELECT u.division_id
+SELECT u.division_id::bigint
 FROM task_assignees tas
 JOIN users u ON u.id = tas.user_id
-WHERE tas.task_id = $1
+WHERE tas.task_id = $1 AND u.division_id IS NOT NULL
 ORDER BY tas.assigned_at, u.id
 LIMIT 1
 `
 
-// Divisi task mengikuti PIC task yang dipasang lebih dulu. Tidak ada baris berarti task belum punya PIC.
+// Divisi task mengikuti PIC task yang dipasang lebih dulu. Tidak ada baris berarti task belum punya PIC berdivisi:
+// akun layanan tidak berdivisi sejak revisi 63 dan dilewati (sampai tahap O2 menetapkan divisi task saat dibuat).
 func (q *Queries) FirstPICDivision(ctx context.Context, taskID string) (int64, error) {
 	row := q.db.QueryRow(ctx, firstPICDivision, taskID)
-	var division_id int64
-	err := row.Scan(&division_id)
-	return division_id, err
+	var u_division_id int64
+	err := row.Scan(&u_division_id)
+	return u_division_id, err
 }
 
 const getSubtask = `-- name: GetSubtask :one

@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"nvm-internal/internal/access"
 	"nvm-internal/internal/apperr"
 	"nvm-internal/internal/audit"
 	"nvm-internal/internal/db/sqlc"
@@ -52,7 +53,7 @@ var ErrForbidden = errors.New("tidak boleh mengubah isian ini")
 // Actor adalah pengguna yang sedang masuk.
 type Actor struct {
 	ID   int64
-	Role sqlc.UserRole
+	Role access.Role
 	IP   *netip.Addr
 }
 
@@ -179,9 +180,9 @@ func (s *Service) ParseDay(v string) (string, error) {
 // membaca (keputusan revisi 21). Dipakai juga oleh lampiran dan rantai jam, jadi aturannya sama di semua aksi.
 func CanEdit(actor Actor, targetID int64, date, today string) bool {
 	switch actor.Role {
-	case sqlc.UserRoleManager:
+	case access.RoleManager:
 		return true
-	case sqlc.UserRoleStaff:
+	case access.RoleStaff:
 		return targetID == actor.ID && slices.Contains(EditableDays(today), date)
 	default:
 		return false

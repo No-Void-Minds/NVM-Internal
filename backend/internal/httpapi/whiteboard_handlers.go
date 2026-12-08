@@ -6,8 +6,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"nvm-internal/internal/access"
 	"nvm-internal/internal/apperr"
-	"nvm-internal/internal/db/sqlc"
 	"nvm-internal/internal/whiteboard"
 )
 
@@ -16,8 +16,8 @@ import (
 // tidak menghitungnya sendiri.
 
 func wbCanWrite(c *gin.Context) bool {
-	r := currentUser(c).Role
-	return r == sqlc.UserRoleStaff || r == sqlc.UserRoleManager
+	r := moduleRole(c)
+	return r == access.RoleStaff || r == access.RoleManager
 }
 
 func wbWriter() gin.HandlerFunc {
@@ -31,7 +31,7 @@ func wbWriter() gin.HandlerFunc {
 }
 
 func wbActor(c *gin.Context) whiteboard.Actor {
-	return whiteboard.Actor{ID: currentUser(c).ID, IP: clientAddr(c), Manager: currentUser(c).Role == sqlc.UserRoleManager}
+	return whiteboard.Actor{ID: currentUser(c).ID, IP: clientAddr(c), Manager: moduleRole(c) == access.RoleManager}
 }
 
 func bindJSON(c *gin.Context, v any) bool {

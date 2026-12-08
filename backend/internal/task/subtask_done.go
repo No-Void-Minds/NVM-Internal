@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"slices"
 
+	"nvm-internal/internal/access"
 	"nvm-internal/internal/apperr"
 	"nvm-internal/internal/audit"
 	"nvm-internal/internal/db/sqlc"
@@ -102,8 +103,8 @@ func CheckableSubtasks(actor Actor, status Status, isTaskPIC, isRequester bool, 
 	return out
 }
 
-// isManager membandingkan lewat string karena Actor.Role dan sqlc.UserRole adalah dua tipe berbeda
+// isManager membandingkan lewat string karena Actor.Role dan access.Role adalah dua tipe berbeda
 // untuk nilai yang sama ("manager").
 func isManager(actor Actor) bool {
-	return string(actor.Role) == string(sqlc.UserRoleManager)
+	return string(actor.Role) == string(access.RoleManager)
 }

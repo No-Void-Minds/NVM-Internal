@@ -31,8 +31,8 @@ import LiveIndicator from '../components/LiveIndicator.vue'
 const route = useRoute()
 const router = useRouter()
 const session = useSessionStore()
-const isManager = computed(() => session.user?.role === 'manager')
-const isStaff = computed(() => session.user?.role === 'staff')
+const isManager = computed(() => session.user?.module_role === 'manager')
+const isStaff = computed(() => session.user?.module_role === 'staff')
 const staffUsername = computed(() => (isStaff.value ? (session.user?.username ?? null) : null))
 
 // URL adalah sumber filter, sama seperti papan: bisa di-refresh, dibagikan, dan tombol Back tetap bekerja.
@@ -300,7 +300,7 @@ const buttonSecondary =
         >
           <option value="">Semua orang</option>
           <option v-for="p in people" :key="p.id" :value="p.username">
-            {{ p.name }} ({{ p.username === staffUsername ? 'kamu' : p.division_name }})
+            {{ p.name }} ({{ p.username === staffUsername ? 'kamu' : p.division_name || 'tanpa divisi' }})
           </option>
         </select>
         <!-- Revisi 15: selalu dibaca pembaca layar; terlihat saat filter PIC dipakai. -->

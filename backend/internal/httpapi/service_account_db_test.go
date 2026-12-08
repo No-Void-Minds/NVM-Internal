@@ -135,7 +135,8 @@ func TestSesiAkunLayanan(t *testing.T) {
 
 	// Mematikan penanda: sesi yang sudah lebih dari 9 jam langsung berakhir.
 	admin := tm.login(t, "admin.uji", testdb.Password)
-	if code := tm.call(t, admin, http.MethodPost, fmt.Sprintf("/api/users/%d/service", tm.serviceID), `{"on":false}`); code != http.StatusNoContent {
+	if code := tm.call(t, admin, http.MethodPost, fmt.Sprintf("/api/users/%d/service", tm.serviceID),
+		fmt.Sprintf(`{"on":false,"role":"staff","division_id":%d}`, tm.division)); code != http.StatusNoContent {
 		t.Fatalf("Admin mematikan penanda: %d", code)
 	}
 	if code := tm.me(t, tm.service); code != http.StatusUnauthorized {
@@ -209,7 +210,11 @@ func TestPagarAkunLayanan(t *testing.T) {
 	if code := tm.call(t, tm.manager, http.MethodPost, staff+"/service", `{"on":true}`); code != http.StatusNoContent {
 		t.Errorf("Manajer menyalakan penanda: %d, mau 204", code)
 	}
-	if code := tm.call(t, tm.manager, http.MethodPost, staff+"/service", `{"on":false}`); code != http.StatusNoContent {
+	// Mematikan wajib membawa peran dan divisi (revisi 63); tanpa itu 400.
+	if code := tm.call(t, tm.manager, http.MethodPost, staff+"/service", `{"on":false}`); code != http.StatusBadRequest {
+		t.Errorf("Manajer mematikan penanda tanpa peran: %d, mau 400", code)
+	}
+	if code := tm.call(t, tm.manager, http.MethodPost, staff+"/service", fmt.Sprintf(`{"on":false,"role":"staff","division_id":%d}`, tm.division)); code != http.StatusNoContent {
 		t.Errorf("Manajer mematikan penanda: %d, mau 204", code)
 	}
 	for _, tc := range []struct {

@@ -236,7 +236,7 @@ watch(current, async (c, old) => {
           <template v-else>
             <dl class="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
               <dt class="text-ink-muted">Divisi</dt>
-              <dd class="break-words">{{ state.person.division_name }}</dd>
+              <dd class="break-words">{{ state.person.division_name || 'Tanpa divisi' }}</dd>
               <dt class="text-ink-muted">Jabatan</dt>
               <dd class="break-words" :class="state.person.job_title ? '' : 'text-ink-muted'">
                 {{ state.person.job_title ?? 'Jabatan belum diisi' }}
