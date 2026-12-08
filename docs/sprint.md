@@ -2046,6 +2046,20 @@ Audit operasi garis (sebelum revisi 55):
 
 **Hasil:** revisi 58 selesai, dirilis ke produksi 2026-12-01 bersama 57a sampai 57d1, commit `ac1cb3a`; migrasi produksi di versi 30, grants tidak berubah.
 
+## Sprint 12u: Aplikasi untuk seluruh perusahaan (revisi 63)
+
+**Tujuan:** aplikasi dipakai seluruh perusahaan: divisi sebagai tim, peran Direksi dan SPV, lihat semua divisi tetapi ubah hanya divisi sendiri, data lama ke Commerce. Rancangan lengkap, matriks hak, model data, rencana migrasi, dan pertanyaan terbuka ada di `docs/organisasi.md` (O0).
+
+- [x] S12u-O0 Dokumen rancangan `docs/organisasi.md`, tanpa kode dan migrasi.
+- [ ] S12u-O1 Fondasi peran dan divisi (migrasi 000032, paket `access`).
+- [ ] S12u-O2 Task dan Aktivitas per divisi (migrasi 000033).
+- [ ] S12u-O3 Timeline, Important Notes, Kehadiran per divisi (migrasi 000034).
+- [ ] S12u-O4 Whiteboard: Hub NVM dan papan divisi (migrasi 000035).
+- [ ] S12u-O5 Halaman Pengguna dan Divisi, filter divisi Audit log.
+- [ ] S12u-O6 Gerbang akhir (migrasi 000036 membuang tabel cadangan).
+
+**Keputusan:** daftar keputusan Rifky 2026-12-08 ada di `docs/organisasi.md` bagian "Ringkasan keputusan". Usulan yang belum disetujui ada di bagian 9 dokumen itu dan menunggu jawaban sebelum O1 dimulai.
+
 ## Sprint 12t: Pembuat task menyetujui task buatannya (revisi 62)
 
 **Tujuan:** pembuat task (`requested_by`) menyetujui task buatannya seperti Manajer: Ready ke Completed, dan Ready kembali ke On Progress, juga bila ia sekaligus PIC.
@@ -2332,10 +2346,11 @@ Masih terbuka: uji restart Windows di PC tim (S14-18), salinan backup ke luar VM
 | 60 | 2026-12-08 | Akun layanan untuk agen AI cocom: akses gabungan Admin dan Manajer, sesi tanpa umur mutlak (sliding 400 hari) hanya untuk akun ini, cabut semua sesi dengan penutupan WebSocket seketika, pagar terhadap akun Admin manusia, label "AI" | Sprint 12s |
 | 61 | 2026-12-08 | Penanda akun layanan boleh diubah Manajer manusia juga, tidak hanya Admin; akun layanan dan akun sendiri tetap ditolak | Sprint 12s (S12s-10) |
 | 62 | 2026-12-08 | Task: pembuat task (requested_by) menyetujui task buatannya seperti Manajer, Ready ke Completed dan Ready kembali ke On Progress, juga bila sekaligus PIC; buka kembali Completed tetap hanya Manajer | Sprint 12t |
+| 63 | 2026-12-08 | Aplikasi untuk seluruh perusahaan: divisi sebagai tim, peran Direksi dan SPV, semua melihat semua divisi tetapi mengubah hanya divisinya, task tidak lintas divisi, Whiteboard Hub NVM dengan papan divisi, data lama ke Commerce. Tahap O0 (rancangan) dulu | Sprint 12u, `docs/organisasi.md` |
 | 33b | 2026-11-20 | Poles tampilan kartu Aktivitas: tombol rantai pindah ke celah antar isian dan jadi ikon kecil tanpa bingkai, tombol mati tidak dirender, jam tersambung menyatu dengan jam kepalanya, status simpan punya baris tetap, Tambah berkas di sel tabel tanpa bingkai | Sprint 12c |
 | 5 | 2026-11-16 | NVM-Internal publik di `https://novoidminds.xyz`, bukan LAN-only. NVM Launcher (`https://dash.novoidminds.xyz`) dan Remotion Studio (`https://studio.novoidminds.xyz`) di PC tim dijaga Caddy forward_auth ke NVM-Internal, jadi hanya akun NVM-Internal yang sudah login yang bisa masuk | Sprint 12 (kode) dan 14 (pemasangan) |
 
-SRS v1.0 belum memuat keenam puluh dua revisi (revisi 5 di S14-17). SRS diperbarui sebelum UAT supaya checklist AC sesuai aplikasi.
+SRS v1.0 belum memuat keenam puluh tiga revisi (revisi 5 di S14-17). SRS diperbarui sebelum UAT supaya checklist AC sesuai aplikasi.
 
 ## Menunggu jawaban Manajer
 

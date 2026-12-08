@@ -1,0 +1,370 @@
+# Rancangan aplikasi untuk seluruh perusahaan (O0)
+
+Status: rancangan, belum ada kode atau migrasi. Ditulis 2026-12-08 untuk revisi 63: aplikasi yang selama ini dipakai tim Commerce dipakai seluruh perusahaan. Dokumen ini menjadi acuan tahap O1 sampai O6, seperti `docs/whiteboard.md` (W0) untuk Whiteboard. Keputusan di sini boleh diubah, tetapi perubahan dicatat di bagian "Riwayat keputusan" di akhir.
+
+## Ringkasan keputusan
+
+Dari Rifky (2026-12-08):
+
+- Tim sama dengan divisi. Satu orang satu divisi. Direksi, Admin, dan akun layanan cocom tidak terikat divisi.
+- Peran dari atas: Direksi, Admin, Manajer, SPV, Staf, ditambah penanda akun layanan (AI).
+- Semua orang bisa melihat semua divisi. Tampilan bawaan adalah divisi sendiri; divisi lain dibuka lewat filter dalam mode hanya baca (tombol ubah tidak tampil dan server menolak 403).
+- Task tidak lintas divisi: PIC task dan penerima sub task hanya dari divisi task itu. Persetujuan task: pembuat (revisi 62), Manajer dan SPV divisinya, dan Direksi.
+- Task, Aktivitas, Timeline, Important Notes, dan Kehadiran per divisi, dengan filter divisi.
+- Whiteboard: satu papan bersama sebagai akar bernama "Hub NVM" (disimpan sebagai data, bisa diganti Direksi), dilihat dan diedit semua orang. Di dalamnya papan per divisi, diedit anggota divisinya (ditambah Direksi dan cocom), dilihat semua orang.
+- Daftar divisi dikelola Direksi, Admin, dan Manajer.
+- Hanya Direksi yang bisa memberi atau mencabut peran Direksi. Tidak ada yang bisa mengubah peran dirinya sendiri.
+- Semua tindakan tercatat di audit log, termasuk tindakan Direksi.
+- Data lama (task, aktivitas, timeline, notes, kehadiran, whiteboard) masuk divisi Commerce, apa pun divisi pembuatnya. Akun uji di divisi lain dilaporkan ke Rifky untuk dinonaktifkan sendiri lewat halaman Pengguna; migrasi tidak menghapus atau menonaktifkan akun.
+- Skala: sekitar 5 divisi, 50 pengguna, satu gedung.
+
+Usulan dokumen ini (perlu disetujui, lihat bagian 9):
+
+- `users.role` diubah dari enum menjadi `varchar` dengan CHECK, supaya migrasi turun bisa dijalankan (nilai enum Postgres tidak bisa dihapus).
+- Satu paket otorisasi baru, `backend/internal/access`, menjadi satu-satunya tempat aturan "boleh melihat" dan "boleh mengubah" per divisi.
+- Divisi task ditetapkan saat task dibuat, tidak lagi diturunkan dari PIC pertama.
+- Data lama dipindah ke Commerce dengan tabel cadangan nilai lama, supaya setiap migrasi bisa dibalik tanpa kehilangan divisi asalnya.
+
+## 1. Fakta dari kode sekarang
+
+Migrasi terakhir `000031_user_service`. Produksi di versi 30 (rilis 2026-12-01); 000031 belum dirilis.
+
+### Divisi disimpan di mana
+
+| Tabel | Kolom | Keterangan |
+|---|---|---|
+| `divisions` | `id`, `name` (unik tanpa beda huruf besar), `is_active` | Seed dev membuat "Marketing" dan "Creative" (`backend/cmd/seed`). Divisi "Commerce" tidak dibuat seed; di produksi belum diperiksa. |
+| `users` | `division_id NOT NULL` | Setiap akun, termasuk Admin dan akun layanan, wajib punya divisi. |
+| `tasks` | `division_id NOT NULL`, indeks `tasks_division_id_idx` | Diisi dari divisi PIC pertama saat dibuat (`task.Service.Create`, `eligiblePICs`), dan ikut berubah bila PIC pertama berubah (`changes.go`, "Divisi dibaca dari database setelah PIC ditulis"). |
+| `labels` | `division_id` boleh NULL | NULL berarti label semua divisi. Staf hanya memasang label divisinya atau label semua divisi (FR-TASK-21, `inScope` di `changes.go`). |
+
+Tabel yang tidak punya divisi sama sekali: `task_series` (templat JSON menyimpan PIC, kemunculan baru mengambil divisi dari PIC pertama di `series.go`), `daily_activities` dan `activity_attachments` (per orang, divisi hanya ditampilkan lewat join ke `users`), `timeline_events` (launching, produksi, kehadiran), `timeline_notes` (Important Notes), semua tabel Whiteboard (`wb_boards` dengan satu papan akar `is_root` berjudul "Whiteboard"), `user_todos` (pribadi, tidak berubah oleh rancangan ini).
+
+### Divisi dipakai di mana
+
+- Papan task dan Arsip: filter `?division=` sudah ada (`board_handlers.go`, `archive_handlers.go`, `task.BoardFilter.DivisionID`). Kartu dan detail menampilkan nama divisi.
+- Aktivitas Harian: daftar orang menampilkan `division_name` (`ListDailyActivities`), tanpa filter dan tanpa aturan per divisi.
+- Calon PIC (`/api/people`, `ListPeople`): semua Staf dan Manajer aktif dari semua divisi. `GetEligiblePICs` menerima Staf dan Manajer aktif dari divisi mana pun.
+- Label: pembatasan Staf di atas.
+- Timeline, Important Notes, Kehadiran, Whiteboard: tidak memakai divisi.
+
+### Pemeriksaan peran
+
+| Tempat | Aturan sekarang |
+|---|---|
+| `requireRole` (`httpapi/rbac.go`) | Middleware per rute. Akun layanan lolos rute yang menyebut Admin (revisi 60). |
+| Grup `manage` | `requireRole(admin, manager)`: Pengguna, Divisi, Label (tulis), Audit log. |
+| `/drive-export/status` | `requireRole(admin)`: halaman Status. |
+| `managerOnly` | `requireRole(manager)`: hanya `/activities/export`. Rute task tidak memakainya lagi sejak revisi 58. |
+| `task.PermissionsFor`, `MoveOptions`, `CheckTransition` | Hak per task: Manajer semua; Staf PIC task (label, deliverable, sub task, pindah tanpa Completed); PIC sub task (pindah, revisi 17 dan 22); pembuat Staf (ubah dan hapus selama belum Completed, revisi 58; Ready ke Completed dan Ready kembali ke On Progress, revisi 62); Admin hanya baca. Dikirim ke frontend sebagai `can.*` dan `move_to`. |
+| `task.CanCreateTask`, `CanEditBrief` | Membuat task: Manajer dan Staf. Brief: Manajer. |
+| `activity.CanEdit` | Manajer isian siapa pun di tanggal berapa pun; Staf isiannya sendiri, hari ini dan dua hari kerja sebelumnya; Admin hanya baca. |
+| `timeline.Actor.canWrite`, `canWriteNotes` | Manajer selalu; Staf bila `can_manage_timeline` atau `can_manage_notes` (revisi 38). Kehadiran ikut `canWrite` karena kategori `timeline_events`. |
+| `wbCanWrite`, `wbWriter` | Staf dan Manajer menulis di seluruh Whiteboard; Admin hanya baca. Hub memakai `Client.CanWrite` yang ditetapkan sekali per koneksi, bukan per papan. `whiteboard.Actor.Manager` untuk menghapus komentar siapa pun. |
+| `account` | Admin dan Manajer mengelola semua akun, termasuk akun Admin. Pagar akun layanan (`ErrServiceVsAdmin`, `ErrServiceSelf`, `ErrServiceSelfSet`). Admin dan Manajer manusia masih bisa mengubah peran dirinya sendiri; hanya akun layanan yang ditolak. `ensureManagerRemains`: minimal satu Admin atau Manajer aktif. |
+| `is_service` | CHECK `users_service_manager`: akun layanan selalu Manajer. `requireRole` meloloskannya ke rute Admin. Sesi sliding 400 hari. |
+| Frontend | `session.hasRole` dan `meta.roles` di router (`/status` admin; `/pengguna`, `/pengaturan`, `/audit-log` admin dan manager). Ada 19 pemeriksaan peran langsung di 12 berkas (`AppShell.vue`, `TaskDetailBody.vue`, `TaskForm.vue`, `UserFormPanel.vue`, `ActivityPage.vue`, `ArchivePage.vue`, `BoardPage.vue`, `TaskNewPage.vue`, `TaskPage.vue`, `UsersPage.vue`, `router/index.ts`, `stores/session.ts`). |
+
+### Jumlah data per divisi di DB dev
+
+Belum terisi. Query di bawah perlu membaca `DATABASE_URL`, dan aturan kerja melarang saya memuat `backend/.env`. Rifky menjalankannya dari folder `backend` di terminalnya, lalu angkanya dicatat di sini. Query yang sama (hanya baca) dipakai di produksi untuk bagian 5.
+
+```sql
+-- Per divisi: akun, akun aktif, task hidup, sel aktivitas terisi, label.
+SELECT d.id, d.name, d.is_active,
+  (SELECT count(*) FROM users u WHERE u.division_id = d.id) AS akun,
+  (SELECT count(*) FROM users u WHERE u.division_id = d.id AND u.is_active) AS akun_aktif,
+  (SELECT count(*) FROM tasks t WHERE t.division_id = d.id AND NOT t.is_deleted) AS task,
+  (SELECT count(*) FROM daily_activities a JOIN users u ON u.id = a.user_id
+     WHERE u.division_id = d.id AND (a.activity IS NOT NULL OR a.output IS NOT NULL)) AS sel_aktivitas,
+  (SELECT count(*) FROM labels l WHERE l.division_id = d.id) AS label
+FROM divisions d ORDER BY d.id;
+-- Peran dan akun layanan.
+SELECT role, is_service, is_active, count(*) FROM users GROUP BY 1, 2, 3 ORDER BY 1, 2, 3;
+-- Data tanpa divisi.
+SELECT category, count(*) FROM timeline_events WHERE NOT is_deleted GROUP BY 1;
+SELECT count(*) AS notes FROM timeline_notes WHERE NOT is_deleted;
+SELECT count(*) FILTER (WHERE NOT is_root AND deleted_at IS NULL) AS papan,
+  (SELECT count(*) FROM wb_cards WHERE deleted_at IS NULL) AS kartu FROM wb_boards;
+-- Task yang sudah lintas divisi (PIC atau penerima sub task dari divisi lain).
+SELECT count(*) AS task_pic_lintas FROM tasks t WHERE NOT t.is_deleted AND EXISTS (
+  SELECT 1 FROM task_assignees a JOIN users u ON u.id = a.user_id WHERE a.task_id = t.id AND u.division_id <> t.division_id);
+SELECT count(*) AS subtask_lintas FROM subtask_assignees sa JOIN task_subtasks s ON s.id = sa.subtask_id
+  JOIN tasks t ON t.id = s.task_id JOIN users u ON u.id = sa.user_id
+  WHERE NOT t.is_deleted AND u.division_id <> t.division_id;
+```
+
+| Divisi | Akun | Akun aktif | Task | Sel aktivitas | Label |
+|---|---|---|---|---|---|
+| (diisi dari hasil query) | | | | | |
+
+## 2. Matriks peran, halaman, dan aksi
+
+Istilah: "divisinya" berarti divisi akun itu. "Semua" berarti semua divisi. "Baca" berarti melihat tanpa tombol ubah, dan server menolak 403 bila dipaksa. AI adalah akun layanan cocom. Pembuat dan PIC adalah hubungan dengan task, bukan peran.
+
+### Task (papan, detail, Arsip, Buat task)
+
+| Aksi | Direksi | Admin | Manajer | SPV | Staf | AI |
+|---|---|---|---|---|---|---|
+| Lihat | Semua | Semua | Semua | Semua | Semua | Semua |
+| Buat | Divisi mana pun (pilih) | Tidak | Divisinya | Divisinya | Divisinya | Divisi mana pun (pilih) |
+| Ubah, hapus, hentikan pengulangan | Semua | Tidak | Divisinya | Divisinya | Pembuat, selama belum Completed (revisi 58) | Semua |
+| Brief task induk | Semua | Tidak | Divisinya | Divisinya | Tidak | Semua |
+| Label, deliverable, tambah sub task | Semua | Tidak | Divisinya | Divisinya | PIC task di divisinya | Semua |
+| Mulai, tandai Ready | Semua | Tidak | Divisinya | Divisinya | PIC task atau PIC sub task | Semua |
+| Setujui: Ready ke Completed, Ready kembali ke On Progress | Semua | Tidak | Divisinya | Divisinya | Pembuat (revisi 62); PIC hanya mengembalikan | Semua |
+| Buka kembali Completed | Semua | Tidak | Divisinya | Divisinya | Tidak | Semua |
+| Centang sub task (revisi 34) | Semua | Tidak | Divisinya | Divisinya | PIC sub task itu, PIC task, pembuat | Semua |
+| Jadi PIC atau penerima sub task | Tidak (tanpa divisi) | Tidak | Divisinya | Divisinya | Divisinya | Ya, di divisi mana pun (pertanyaan 3) |
+
+Pembuat yang pindah divisi tetap pembuat task lamanya. Usulan: hak pembuat (revisi 58 dan 62) hanya berlaku selama pembuat masih di divisi task itu, supaya orang di divisi lain tidak mengubah task divisi ini (pertanyaan 4).
+
+### Aktivitas Harian
+
+| Aksi | Direksi | Admin | Manajer | SPV | Staf | AI |
+|---|---|---|---|---|---|---|
+| Lihat | Semua | Semua | Semua | Semua | Semua | Semua |
+| Isi milik sendiri | Tidak punya baris (pertanyaan 5) | Tidak | Ya, tanggal berapa pun | Ya, tanggal berapa pun | Hari ini dan dua hari kerja sebelumnya (revisi 37) | Tidak punya baris |
+| Ubah isian orang lain, lampiran, rantai jam | Semua | Tidak | Anggota divisinya | Anggota divisinya | Tidak | Semua |
+| Ekspor | Semua | Tidak | Divisinya | Divisinya | Tidak | Semua |
+
+### Timeline, Kehadiran, Important Notes
+
+| Aksi | Direksi | Admin | Manajer | SPV | Staf | AI |
+|---|---|---|---|---|---|---|
+| Lihat (alasan kehadiran tetap terbuka, revisi 38) | Semua | Semua | Semua | Semua | Semua | Semua |
+| Launching, produksi | Semua | Tidak | Divisinya | Divisinya | Divisinya bila punya akses Timeline (revisi 38) | Semua |
+| Kehadiran | Semua | Tidak | Anggota divisinya | Anggota divisinya | Anggota divisinya bila punya akses Timeline | Semua |
+| Important Notes | Semua | Tidak | Divisinya | Divisinya | Divisinya bila punya akses Notes | Semua |
+| Beri akses Timeline atau Notes ke Staf | Semua | Ya (seperti sekarang) | Staf divisinya | Tidak | Tidak | Staf mana pun |
+
+### Whiteboard
+
+| Aksi | Direksi | Admin | Manajer | SPV | Staf | AI |
+|---|---|---|---|---|---|---|
+| Lihat Hub dan semua papan | Ya | Ya | Ya | Ya | Ya | Ya |
+| Ubah Hub NVM dan papan bersama di dalamnya | Ya | Tidak (pertanyaan 6) | Ya | Ya | Ya | Ya |
+| Ganti nama Hub NVM | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
+| Ubah papan divisi dan isinya | Semua | Tidak | Divisinya | Divisinya | Divisinya | Semua |
+| Hapus komentar orang lain | Semua | Tidak | Divisinya | Divisinya | Tidak | Semua |
+| Tempat sampah: pulihkan | Sesuai hak ubah papan asal | | | | | |
+
+### Pengguna, Divisi, Label, Audit log, Status
+
+| Aksi | Direksi | Admin | Manajer | SPV | Staf | AI |
+|---|---|---|---|---|---|---|
+| Halaman Pengguna (lihat semua) | Ya | Ya | Ya | Tidak | Tidak | Ya |
+| Buat, ubah, nonaktifkan, reset password, buka kunci, cabut sesi | Semua, termasuk Direksi | Semua kecuali akun Direksi (pertanyaan 7) | Akun Staf, SPV, Manajer di divisinya (pertanyaan 7) | Tidak | Tidak | Seperti Admin, kecuali Admin dan Direksi manusia |
+| Beri atau cabut peran Direksi | Ya, bukan untuk dirinya | Tidak | Tidak | Tidak | Tidak | Tidak |
+| Ubah peran dirinya sendiri | Tidak ada yang boleh | | | | | |
+| Penanda akun layanan (revisi 61) | Ya | Ya | Ya | Tidak | Tidak | Tidak |
+| Divisi: buat, ganti nama, nonaktifkan | Ya | Ya | Ya | Tidak | Tidak | Ya |
+| Label | Semua | Semua | Label divisinya (pertanyaan 8) | Tidak | Tidak | Semua |
+| Audit log | Semua | Semua | Semua (pertanyaan 9) | Tidak | Tidak | Semua |
+| Status sistem | Ya | Ya | Tidak | Tidak | Tidak | Ya (seperti sekarang) |
+
+To Do pribadi dan Profil tidak berubah: hanya milik sendiri, semua peran.
+
+## 3. Model data
+
+### Peran di `users.role`
+
+Usulan: ganti enum `user_role` menjadi `varchar(20)` dengan CHECK.
+
+```sql
+ALTER TABLE users ALTER COLUMN role TYPE varchar(20) USING role::text;
+ALTER TABLE users ADD CONSTRAINT users_role_known
+  CHECK (role IN ('direksi', 'admin', 'manager', 'spv', 'staff'));
+DROP TYPE user_role;
+```
+
+Alasan: `ALTER TYPE ... ADD VALUE` tidak punya kebalikan (nilai enum tidak bisa dibuang), jadi migrasi turun harus membuat ulang tipe, dan nilai baru tidak boleh dipakai di transaksi yang sama dengan penambahannya. Dengan CHECK, naik dan turun sama-sama satu transaksi. Di Go, `sqlc.yaml` diberi override kolom `users.role` ke tipe bernama di paket `access` supaya kode tetap memakai konstanta, bukan string lepas. Query yang memakai `'manager'::user_role` (`users.sql`) ikut diganti.
+
+Peran `admin` tetap bernama sama supaya data, sesi, dan audit lama tetap terbaca.
+
+### Divisi akun
+
+```sql
+ALTER TABLE users ALTER COLUMN division_id DROP NOT NULL;
+ALTER TABLE users ADD CONSTRAINT users_division_by_role CHECK (
+  (role IN ('direksi', 'admin') OR is_service) = (division_id IS NULL));
+ALTER TABLE users DROP CONSTRAINT users_service_manager;
+ALTER TABLE users ADD CONSTRAINT users_service_manager CHECK (NOT is_service OR role = 'manager');
+```
+
+- "Satu orang satu divisi" sudah dijaga oleh satu kolom `division_id`; CHECK menambah bahwa Manajer, SPV, dan Staf wajib berdivisi dan Direksi, Admin, dan akun layanan tidak.
+- Akun layanan tetap `role = 'manager'` dan `is_service`, dengan `division_id` NULL. Cakupannya seluruh perusahaan dihitung di paket `access`, bukan dari kolom.
+- `users_access_staff_only` (revisi 38) tetap: hanya Staf yang menyimpan akses Timeline dan Notes. SPV, Manajer, dan Direksi punya keduanya dari peran.
+- Akun Admin yang sekarang punya divisi dikosongkan divisinya di migrasi naik; migrasi turun mengisinya dengan Commerce.
+
+### Kolom `division_id` di data
+
+| Tabel | Kolom | Isi |
+|---|---|---|
+| `tasks` | sudah ada, NOT NULL | Ditetapkan saat dibuat. Tidak lagi ikut PIC pertama. |
+| `task_series` | baru, NOT NULL | Divisi seri; kemunculan baru memakai ini, bukan PIC pertama. |
+| `daily_activities` | baru, NOT NULL | Divisi pemilik saat baris pertama ditulis. Supaya data lama bisa ditaruh di Commerce walau pemiliknya akun uji di Creative, dan supaya riwayat tidak ikut pindah saat orang pindah divisi. |
+| `activity_attachments` | tidak perlu | Mengikuti sel (`user_id`, `activity_date`, `slot`) di `daily_activities`. |
+| `timeline_events` | baru, NOT NULL | Launching dan produksi: divisi pembuat (atau yang dipilih Direksi). Kehadiran: divisi orangnya saat ditulis. |
+| `timeline_notes` | baru, NOT NULL | Urutan `position` dihitung per divisi. |
+| `labels` | sudah ada, boleh NULL | Tidak berubah. |
+| `wb_boards` | baru, boleh NULL | NULL berarti papan bersama (Hub NVM dan papan yang dibuat langsung di Hub). Terisi berarti papan divisi atau papan di dalamnya. |
+| `audit_logs` | tidak ditambah | Filter divisi di Audit log memakai divisi pelaku saat ini lewat join. Bila nanti perlu divisi saat kejadian, kolom ditambah di O5. |
+
+Semua kolom baru diberi indeks bersama kolom tanggal yang sudah dipakai filter, misalnya `(division_id, activity_date)` dan `(division_id, start_date)`.
+
+### Papan akar bersama dan papan divisi
+
+- Papan akar (`is_root`) tetap satu. Judulnya diganti "Hub NVM" di migrasi. Hanya Direksi yang bisa mengganti nama papan akar.
+- Setiap divisi punya satu papan divisi: `parent_id` = papan akar, `division_id` terisi, dan penanda `is_division_home boolean`. Indeks unik `(division_id) WHERE is_division_home AND deleted_at IS NULL`. Papan divisi tidak bisa dihapus atau dipindah oleh siapa pun selain Direksi; dibuat otomatis saat divisi dibuat.
+- Papan di dalam papan divisi mewarisi `division_id` induknya saat dibuat. Memindah papan antarsubtree mengubah `division_id` seluruh subtree dalam transaksi yang sama, dan hanya boleh bila pelaku boleh mengubah papan asal dan tujuan.
+- Kartu, penghubung, komentar, dan berkas tidak diberi kolom divisi: haknya dihitung dari papannya.
+
+## 4. Lapisan otorisasi terpusat
+
+Paket baru `backend/internal/access`, tanpa ketergantungan ke `httpapi`, dipakai semua service:
+
+```go
+// Subject dibaca dari baris sesi setiap request, jadi perubahan peran dan divisi langsung berlaku.
+type Subject struct {
+	ID       int64
+	Role     Role   // direksi, admin, manager, spv, staff
+	Division *int64 // nil untuk Direksi, Admin, akun layanan
+	Service  bool
+}
+
+func CanView(s Subject) bool                         // selalu true untuk akun yang login; satu tempat bila berubah
+func CanModify(s Subject, division *int64) bool      // Direksi dan akun layanan semua; Manajer, SPV, Staf hanya divisinya; Admin tidak
+func CanLead(s Subject, division int64) bool         // Direksi, akun layanan, Manajer atau SPV divisi itu: setujui, ubah isian orang lain
+func CanManageAccount(s Subject, target Account) error
+func CanManageDivisions(s Subject) bool
+func CanSeeAudit(s Subject) bool
+```
+
+Aturan per modul memanggil fungsi ini dan hanya menambah hubungan khusus modul (pembuat, PIC, akses Timeline). Contoh: `task.PermissionsFor` menerima `Subject` dan divisi task, lalu `Manager` di aturannya sekarang menjadi `CanLead(s, task.Division)`. `requireRole` tetap untuk halaman yang memang per peran (Pengguna, Audit log, Status). `managerOnly` dihapus.
+
+Test tabel di `access` mencoba setiap peran, setiap hubungan (divisi sama, divisi lain, tanpa divisi), dan setiap fungsi, ditulis ulang secara eksplisit seperti `allowed` di `transition_test.go`.
+
+`/api/auth/me` menambah `division_id` (boleh null) dan `modify_divisions` (`"all"` atau daftar id) supaya frontend tahu tampilan bawaan dan menampilkan tanda hanya baca. Tombol tetap mengikuti `can.*` per data dari server.
+
+### Rute yang harus diubah
+
+| Rute | Perubahan |
+|---|---|
+| `GET /auth/me`, `GET /auth/verify` | Peran baru, `division_id` boleh null, `modify_divisions`. |
+| `GET /users`, `POST /users`, `PUT /users/:id`, `deactivate`, `activate`, `reset-password`, `unlock`, `revoke-sessions`, `service` | `requireRole` menerima Direksi; aturan target lewat `CanManageAccount` (Direksi hanya oleh Direksi, peran sendiri ditolak, Manajer hanya divisinya bila disetujui, pagar akun layanan diperluas ke Direksi). `ensureManagerRemains` diganti "minimal satu Direksi atau Admin manusia aktif". |
+| `GET /divisions`, `POST /divisions`, `PUT /divisions/:id`, `activate`, `deactivate` | Direksi ikut; membuat divisi membuat papan divisi; menonaktifkan divisi yang masih punya akun aktif ditolak. |
+| `GET /audit-logs` | Direksi ikut; filter divisi. |
+| `GET /drive-export/status` | Direksi ikut. |
+| `POST /labels`, `PUT /labels/:id`, `activate`, `deactivate` | Lewat `CanModify` untuk label berdivisi; label semua divisi oleh Direksi dan Admin. |
+| `GET /tasks`, `/board`, `/archive` | Filter `division` default divisi sendiri (Direksi, Admin, AI default semua); `move_to` dan `can.*` per divisi task. |
+| `GET /people` | Parameter `division` wajib untuk calon PIC; hanya divisi itu (ditambah akun layanan bila disetujui). |
+| `POST /tasks`, `PUT /tasks/:id`, `DELETE /tasks/:id`, `stop-series`, `labels`, `deliverable`, `move`, `attachments` (unggah dan hapus), `subtasks` (tambah, ubah, hapus, lampiran, centang) | Service memeriksa `CanModify` atau `CanLead` pada divisi task; PIC dan penerima sub task divalidasi satu divisi dengan task; `division_id` di body `POST /tasks` untuk Direksi dan AI. |
+| `GET /tasks/ws` | Event membawa `division_id` (lihat bagian 7). |
+| `GET /activities`, `/activities/me`, `PUT /activities`, `PUT /activities/link`, `POST /activities/files`, `DELETE /activities/files/:fileId` | Filter `division`; `activity.CanEdit` memakai `CanLead` untuk isian orang lain. |
+| `GET /activities/export` | `managerOnly` diganti `CanLead` per divisi yang diekspor. |
+| `GET/POST/PUT/DELETE /timeline/events`, `/timeline/notes`, `PUT /timeline/notes/order` | Filter `division`; tulis lewat `CanModify` plus akses revisi 38; urutan notes per divisi. |
+| Semua rute `/whiteboard/*` tulis (`wbWriter`) | `wbWriter` diganti pemeriksaan per papan di service (`CanModify(board.division)`, Hub untuk semua kecuali Admin); `can_write` di jawaban papan dihitung per papan. |
+| `GET /whiteboard/ws` | `Client.CanWrite` diganti pemeriksaan per papan saat klien bergabung ke papan. |
+| `GET /users/:id/avatar`, `/people/:id`, `/me/*`, `/todos/*` | Tidak berubah. |
+
+## 5. Migrasi data lama ke Commerce
+
+Prinsip: setiap tahap satu migrasi dengan `up` dan `down`, satu transaksi, tanpa menghapus baris apa pun. Nilai lama yang ditimpa disimpan di tabel cadangan, sehingga migrasi turun mengembalikan keadaan persis.
+
+```sql
+CREATE TABLE org_migration_backup (
+  tbl    text NOT NULL,
+  row_id text NOT NULL,
+  col    text NOT NULL,
+  old    text,
+  PRIMARY KEY (tbl, row_id, col)
+);
+```
+
+Tabel ini hanya untuk migrasi. `ALTER DEFAULT PRIVILEGES` di `00-bootstrap.sql` otomatis memberi app SELECT, INSERT, UPDATE pada tabel baru, jadi migrasinya mencabut hak itu lewat blok `DO` yang memeriksa role `nvm_internal_app` ada (di dev dan test role itu tidak ada). Tabel dibuang di O6 setelah rilis terakhir stabil, dengan migrasi tersendiri.
+
+Langkah per tahap (nomor perkiraan, berurutan sesudah 000031):
+
+| Migrasi | Tahap | Isi naik | Isi turun |
+|---|---|---|---|
+| 000032_org_roles | O1 | `users.role` menjadi varchar dan CHECK; `division_id` boleh NULL dan CHECK per peran; divisi Admin dan akun layanan dikosongkan (nilai lama ke cadangan); buat divisi "Commerce" bila belum ada (cocok tanpa beda huruf besar); tabel cadangan. | Ditolak dengan pesan jelas bila ada akun Direksi atau SPV; kembalikan divisi dari cadangan (Commerce bila tidak ada); kembalikan enum. Divisi Commerce yang dibuat migrasi dibuang hanya bila masih kosong. |
+| 000033_org_tasks_activity | O2 | `tasks.division_id` semua task (termasuk yang dihapus lunak) ke Commerce, nilai lama ke cadangan; `task_series.division_id` dan `daily_activities.division_id` ditambah, diisi Commerce, lalu NOT NULL. | Kembalikan `tasks.division_id` dari cadangan; buang dua kolom. |
+| 000034_org_timeline | O3 | `timeline_events.division_id` dan `timeline_notes.division_id` ditambah, diisi Commerce, NOT NULL. | Buang kolom. |
+| 000035_org_whiteboard | O4 | `wb_boards.division_id` dan `is_division_home`; judul akar ke "Hub NVM" (judul lama ke cadangan); buat papan divisi untuk setiap divisi; pindahkan semua papan anak akar, kartu, dan penghubung di akar ke papan Commerce (posisi tetap); isi `division_id` seluruh subtree Commerce. | Pindahkan isi papan Commerce kembali ke akar; buang papan divisi buatan migrasi; kembalikan judul; buang kolom. |
+| 000036_org_backup_drop | O6 | Buang `org_migration_backup`. | Buat ulang tabel kosong (cadangan tidak bisa dipulihkan; dicatat di runbook). |
+
+Keamanan di produksi:
+
+- Setiap migrasi dijalankan lewat `deploy/rilis.sh`, yang sudah membuat backup sebelum migrasi. Sebelum O2 dan O4, latihan dulu di laptop: pulihkan backup produksi ke database lokal terpisah, jalankan naik, turun, naik, lalu bandingkan hitungan baris per tabel dan isi kolom yang diubah.
+- Ukuran data kecil (puluhan pengguna, ratusan task), jadi UPDATE satu transaksi tidak mengunci lama.
+- Akun tidak disentuh selain kolom divisi Admin dan akun layanan. Akun uji tidak dihapus atau dinonaktifkan.
+
+Dampak ke `deploy/sql/10-grants.sql`: tidak ada tabel baru yang perlu DELETE. Kolom baru di tabel lama ikut hak per tabel. Tabel cadangan sengaja tanpa hak app. Skrip grants tetap dijalankan `rilis.sh` seperti biasa, tanpa perubahan isi; komentar di skrip ditambah satu baris untuk 000032 sampai 000036.
+
+### Laporan akun uji di produksi
+
+Dijalankan Rifky di produksi sebelum O2 (hanya baca). Hasilnya dicatat di `docs/sprint.md`, lalu Rifky menonaktifkan akun yang memang akun uji lewat halaman Pengguna.
+
+```sql
+SELECT u.id, u.username, u.name, u.role, d.name AS divisi, u.is_active, u.last_login_at,
+  (SELECT count(*) FROM tasks t WHERE t.requested_by = u.id AND NOT t.is_deleted) AS task_dibuat,
+  (SELECT count(*) FROM task_assignees a WHERE a.user_id = u.id) AS jadi_pic
+FROM users u JOIN divisions d ON d.id = u.division_id
+WHERE lower(d.name) <> 'commerce'
+ORDER BY d.name, u.username;
+```
+
+### Divisi Creative dan Marketing
+
+Tetap sebagai baris divisi. Sesudah O2 keduanya kosong dari data (semua data di Commerce), dan hanya berisi akun uji. Usulan: biarkan aktif sampai divisi sungguhan dibuat. Bila salah satu nanti dipakai divisi sungguhan dengan nama lain, ganti namanya, bukan membuat baris baru, supaya label yang terikat ke divisi itu ikut. Divisi yang tidak dipakai dinonaktifkan Rifky setelah akun ujinya dinonaktifkan (pertanyaan 10).
+
+## 6. UI
+
+- Filter divisi di Papan Task, Arsip, Aktivitas, Timeline (termasuk Kehadiran), dan Important Notes. Satu komponen `DivisionFilter` dengan pilihan divisi aktif dan "Semua divisi". Nilai disimpan di URL (`?division=`), seperti filter papan task yang sudah ada. Bawaan: divisi sendiri; Direksi, Admin, dan AI: "Semua divisi". Whiteboard tidak memakai filter karena pembagiannya sudah lewat papan divisi.
+- Tanda hanya baca: satu baris di bawah judul halaman saat filter menunjuk divisi yang tidak bisa diubah: "Kamu melihat divisi Creative. Hanya anggota divisi ini yang bisa mengubahnya." Tombol ubah tidak tampil. Di "Semua divisi", tanda per kartu mengikuti `can.*` per item. Di papan divisi Whiteboard, bar alat tidak tampil dan tanda yang sama muncul di kepala papan.
+- Label peran: Direksi, Admin, Manajer, SPV, Staf, dan label "AI" yang sudah ada. Satu peta label di `utils/roles.ts`; pemeriksaan peran langsung di 12 berkas frontend diganti pemanggilan `session` yang membaca `modify_divisions` dan `can.*`.
+- Halaman Pengguna (sekitar 50 orang): pencarian nama dan username, filter peran dan divisi, kelompok per divisi dengan jumlah anggota, kelompok "Tanpa divisi" untuk Direksi, Admin, dan AI. Tanpa paginasi; kepala kelompok menempel saat digulir. Di 360 px tabel menjadi daftar kartu. Form akun: pilihan divisi disembunyikan untuk Direksi, Admin, dan akun layanan; pilihan Direksi hanya tampil untuk Direksi.
+- Halaman Divisi (dipisah dari Pengaturan, atau tab di Pengaturan): daftar divisi dengan jumlah akun aktif, buat, ganti nama, nonaktifkan; menonaktifkan divisi yang masih punya akun aktif menampilkan alasannya.
+- Semua halaman baru punya state memuat, kosong, dan galat, dan memenuhi Standar UI di `CLAUDE.md` (kontras dihitung, tap target 44 px, tanpa gulir horizontal di 360, 768, 1280 px).
+
+## 7. Realtime
+
+- Papan task (revisi 47): event hanya berisi id, versi, aksi, dan pelaku, dan semua orang boleh melihat semua task. Siaran tetap ke semua pengguna. Event ditambah `division_id` supaya klien yang sedang memfilter divisi lain tidak mengambil ulang papannya; ini penghemat, bukan pengaman.
+- Whiteboard: semua orang boleh melihat semua papan, jadi kehadiran, kursor, dan perubahan tetap disiarkan ke semua yang membuka papan itu. Yang berubah: pesan tulis di hub (kunci lunak, draf teks, seret, pilihan yang mengunci) diperiksa per papan, bukan sekali per koneksi. Klien yang tidak boleh mengubah papan itu menerima `denied` dengan pesan "Kamu hanya bisa melihat papan divisi ini.".
+- Perubahan peran atau divisi seseorang menutup koneksi WebSocket-nya seketika lewat registri `userSockets` (revisi 60), seperti cabut sesi, supaya hak hub yang tersimpan di koneksi tidak basi. REST sudah membaca ulang peran setiap request.
+
+## 8. Rencana tahap
+
+Setiap tahap satu rilis tersendiri. Uji per tahap: `pra-deploy.sh`, `check.sh` tanpa warning, test backend baru, satu E2E `uji-r63-oN.mjs` (1280 dan 360 px), ditambah regresi yang disebut.
+
+| Tahap | Isi | Uji khusus |
+|---|---|---|
+| O1 Fondasi peran dan divisi | Migrasi 000032. Paket `access` dan test tabelnya. Peran Direksi dan SPV di akun, form Pengguna, label peran. Tidak ada yang mengubah peran sendiri. Hanya Direksi memberi dan mencabut Direksi. Pagar akun layanan diperluas ke Direksi. Perintah `cmd/seed` atau perintah baru untuk menjadikan Direksi pertama (lihat pertanyaan 1). `/auth/me` baru. | Matriks `access` semua peran; up, down, up 000032 di DB test; uji-r60, uji-r61 regresi; uji-kunci. |
+| O2 Task dan Aktivitas | Migrasi 000033. Divisi task ditetapkan saat dibuat, PIC dan sub task satu divisi, persetujuan oleh Manajer dan SPV divisinya, filter divisi papan, Arsip, Aktivitas, ekspor. Event realtime membawa divisi. | Test per peran untuk task dan aktivitas di divisi sama dan lain; uji-r58, uji-r62, centang, completed, revision, uji-r47 regresi; latihan migrasi dengan backup produksi. |
+| O3 Timeline, Notes, Kehadiran | Migrasi 000034. Filter divisi, tulis per divisi, akses revisi 38 per divisi, urutan notes per divisi. | timeline, aktivitasmundur regresi. |
+| O4 Whiteboard | Migrasi 000035. Hub NVM, papan divisi, hak tulis per papan di REST dan hub, pindah papan antarsubtree. | wb1 sampai wb5, uji-kursor, uji-wss, uji-restart regresi; latihan migrasi dengan backup produksi. |
+| O5 Pengguna, Divisi, Audit log | Halaman Pengguna dan Divisi dirombak, filter divisi di Audit log, laporan akun uji. | uji-lebar 360, 768, 1024, 1280 px; Delivery Gate. |
+| O6 Gerbang akhir | Migrasi 000036. Gerbang akhir penuh seperti rilis sebelumnya, ditambah satu skenario lima divisi dan 50 akun di DB dev. | Gerbang akhir penuh; uji performa A/B papan task dan Aktivitas dengan 50 akun. |
+
+Sprint 13 (pengujian) tetap terpisah. Test yang ditulis di O1 sampai O6 hanya untuk aturan baru dan test lama yang aturannya berubah.
+
+## 9. Pertanyaan terbuka untuk Rifky
+
+1. **Direksi pertama.** Hanya Direksi yang boleh memberi peran Direksi, jadi Direksi pertama tidak bisa dibuat lewat aplikasi. Usulan: perintah sekali jalan di VM (`nvm-admin jadikan-direksi <username>`) yang tercatat di audit log dengan pelaku "sistem". Setuju, dan siapa Direksi pertamanya?
+2. **Divisi Commerce di produksi.** Apakah baris "Commerce" sudah ada di produksi, dan dengan ejaan apa? Bila belum ada, migrasi membuatnya. Akun Commerce yang sekarang tercatat di divisi lain (misalnya Marketing) dipindah Rifky lewat halaman Pengguna, atau ikut dipindah migrasi?
+3. **AI sebagai PIC.** Akun layanan cocom tidak berdivisi. Boleh menjadi PIC dan penerima sub task di task divisi mana pun (usulan), atau tidak sama sekali?
+4. **Pembuat yang pindah divisi.** Usulan: hak pembuat (revisi 58 dan 62) hilang bila pembuat sudah tidak di divisi task itu. Setuju?
+5. **Aktivitas Harian Direksi.** Direksi dan Admin tidak punya baris di Aktivitas (tidak berdivisi). Benar begitu, atau Direksi juga mengisi Aktivitas?
+6. **Admin di Hub NVM.** Admin sekarang hanya baca di Whiteboard. Usulan: tetap hanya baca, juga di Hub. Setuju?
+7. **Pengelolaan akun oleh Manajer dan Admin.** Usulan aman: Manajer mengelola akun Staf, SPV, dan Manajer di divisinya saja (melihat semua); Admin mengelola semua akun kecuali akun Direksi; akun Direksi hanya oleh Direksi. Sekarang Manajer bisa mengelola semua akun, termasuk Admin.
+8. **Label.** Usulan: Manajer mengelola label divisinya; label semua divisi oleh Direksi dan Admin; SPV tidak mengelola label. Setuju?
+9. **Audit log untuk Manajer.** Semua kejadian di perusahaan (seperti sekarang, transparan), atau hanya yang pelakunya di divisinya?
+10. **Creative dan Marketing.** Biarkan aktif sampai divisi sungguhan dibuat, atau nonaktifkan setelah akun ujinya dinonaktifkan?
+11. **Pindah divisi task.** Usulan: divisi task tidak bisa diubah setelah dibuat (task yang salah divisi dihapus dan dibuat ulang). Atau Direksi boleh memindahnya?
+12. **Status sistem untuk Admin.** Tetap Admin dan Direksi (usulan), atau Direksi saja?
+13. **Batas minimal pengelola.** Sekarang "minimal satu Admin atau Manajer aktif". Usulan: "minimal satu Direksi atau Admin manusia aktif" setelah Direksi pertama ada. Setuju?
+
+## Riwayat keputusan
+
+- 2026-12-08: O0 ditulis dari keputusan Rifky di revisi 63.
