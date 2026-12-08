@@ -41,6 +41,10 @@ type sessionUser struct {
 	// CanEditBrief: boleh mengunggah lampiran brief task (hanya Manajer, FR-TASK-23); form Buat task belum punya
 	// can.edit_brief per task.
 	CanEditBrief bool `json:"can_edit_brief"`
+	// Revisi 60: akun layanan (agen AI cocom) dan id semua akun layanan, untuk label "AI" di nama dan avatar
+	// pelaku. Akun layanan berperan Manajer dan juga melewati rute khusus Admin.
+	IsService  bool    `json:"is_service"`
+	ServiceIDs []int64 `json:"service_ids,omitempty"`
 }
 
 func (s *Server) login(c *gin.Context) {
@@ -79,7 +83,7 @@ func (s *Server) login(c *gin.Context) {
 	}
 
 	u := res.User
-	if err := s.startSession(c, u.ID, u.Role, u.TokenVersion, now); err != nil {
+	if err := s.startSession(c, u.ID, u.Role, u.TokenVersion, u.IsService, now); err != nil {
 		s.internalError(c, err)
 		return
 	}

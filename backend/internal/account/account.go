@@ -24,7 +24,21 @@ var (
 	ErrUsernameTaken  = errors.New("username sudah dipakai")
 	ErrSelfDeactivate = errors.New("tidak bisa menonaktifkan akun sendiri")
 	ErrLastManager    = errors.New("harus ada minimal satu Admin atau Manajer aktif")
+	// Revisi 60: akun layanan tidak boleh menyentuh akun Admin manusia, karena Admin manusia pemegang tombol
+	// pencabutan akun layanan; juga tidak boleh membuat atau menjadikan akun Admin.
+	ErrServiceVsAdmin = errors.New("akun layanan tidak boleh mengubah akun Admin")
+	ErrServiceSelf    = errors.New("akun layanan tidak boleh mengubah peran atau penanda dirinya")
+	ErrServiceSelfSet = errors.New("tidak bisa mengubah penanda layanan akun sendiri")
 )
+
+// guardService menolak aksi akun layanan terhadap akun Admin manusia (revisi 60). Dipanggil sesudah baris sasaran
+// dikunci, jadi peran yang diperiksa adalah peran saat ini.
+func guardService(actor Actor, u sqlc.GetUserForUpdateRow) error {
+	if actor.Service && u.Role == sqlc.UserRoleAdmin && !u.IsService {
+		return ErrServiceVsAdmin
+	}
+	return nil
+}
 
 // ValidationError membawa pesan yang aman ditampilkan langsung ke pengguna. Field diisi bila galatnya milik
 // satu kolom form, supaya frontend bisa menaruh pesan di bawah kolom itu.
@@ -135,6 +149,9 @@ func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (int6
 	if !validRole(in.Role) {
 		return 0, invalid("Peran tidak dikenal.")
 	}
+	if actor.Service && in.Role == sqlc.UserRoleAdmin {
+		return 0, ErrServiceVsAdmin
+	}
 	if err := validatePassword(in.Password); err != nil {
 		return 0, err
 	}
@@ -197,6 +214,19 @@ func (s *Service) Update(ctx context.Context, actor Actor, id int64, in UpdateIn
 		if err != nil {
 			return err
 		}
+		if err := guardService(actor, u); err != nil {
+			return err
+		}
+		if actor.Service && in.Role == sqlc.UserRoleAdmin {
+			return ErrServiceVsAdmin
+		}
+		if actor.Service && id == actor.ID && in.Role != u.Role {
+			return ErrServiceSelf
+		}
+		// Akun layanan selalu Manajer (CHECK users_service_manager); peran lain lewat mematikan penandanya dulu.
+		if u.IsService && in.Role != sqlc.UserRoleManager {
+			return withField(invalid("Akun layanan selalu Manajer. Matikan penanda akun layanan dulu untuk mengganti perannya."), "role")
+		}
 		if err := ensureManagerRemains(u, in.Role, u.IsActive, len(managers)); err != nil {
 			return err
 		}
@@ -255,6 +285,9 @@ func (s *Service) SetActive(ctx context.Context, actor Actor, id int64, active b
 		if err != nil {
 			return err
 		}
+		if err := guardService(actor, u); err != nil {
+			return err
+		}
 		if u.IsActive == active {
 			return nil
 		}
@@ -284,7 +317,11 @@ func (s *Service) ResetPassword(ctx context.Context, actor Actor, id int64, pass
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
-		if _, err := getForUpdate(ctx, q, id); err != nil {
+		u, err := getForUpdate(ctx, q, id)
+		if err != nil {
+			return err
+		}
+		if err := guardService(actor, u); err != nil {
 			return err
 		}
 		if err := q.ResetUserPassword(ctx, sqlc.ResetUserPasswordParams{ID: id, PasswordHash: hash}); err != nil {
@@ -297,13 +334,75 @@ func (s *Service) ResetPassword(ctx context.Context, actor Actor, id int64, pass
 func (s *Service) Unlock(ctx context.Context, actor Actor, id int64) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
-		if _, err := getForUpdate(ctx, q, id); err != nil {
+		u, err := getForUpdate(ctx, q, id)
+		if err != nil {
+			return err
+		}
+		if err := guardService(actor, u); err != nil {
 			return err
 		}
 		if err := q.UnlockUser(ctx, id); err != nil {
 			return err
 		}
 		return record(ctx, q, actor, "user_unlocked", id, nil, nil)
+	})
+}
+
+// RevokeSessions mengakhiri semua sesi akun lewat token_version (revisi 60). Handler menutup WebSocket akun itu
+// sesudah commit; REST langsung menolak karena token_version dibaca ulang setiap request.
+func (s *Service) RevokeSessions(ctx context.Context, actor Actor, id int64) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		q := sqlc.New(tx)
+		u, err := getForUpdate(ctx, q, id)
+		if err != nil {
+			return err
+		}
+		if err := guardService(actor, u); err != nil {
+			return err
+		}
+		if _, err := q.BumpTokenVersion(ctx, id); err != nil {
+			return err
+		}
+		return record(ctx, q, actor, "sessions_revoked", id, nil, nil)
+	})
+}
+
+// SetService menyalakan atau mematikan penanda akun layanan (revisi 60). Hanya Admin manusia; handler memeriksa
+// perannya sebelum memanggil. Menyalakan menjadikan akun Manajer tanpa akses tambahan tersimpan. Akun sendiri
+// ditolak, supaya Admin tidak tanpa sengaja menurunkan dirinya menjadi Manajer.
+func (s *Service) SetService(ctx context.Context, actor Actor, id int64, on bool) error {
+	if id == actor.ID {
+		return ErrServiceSelfSet
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		q := sqlc.New(tx)
+		managers, err := q.LockActiveManagers(ctx)
+		if err != nil {
+			return err
+		}
+		u, err := getForUpdate(ctx, q, id)
+		if err != nil {
+			return err
+		}
+		if u.IsService == on {
+			return nil
+		}
+		before := map[string]any{"is_service": u.IsService}
+		after := map[string]any{"is_service": on}
+		if on && u.Role != sqlc.UserRoleManager {
+			if err := ensureManagerRemains(u, sqlc.UserRoleManager, u.IsActive, len(managers)); err != nil {
+				return err
+			}
+			before["role"], after["role"] = u.Role, sqlc.UserRoleManager
+		}
+		if err := q.SetUserService(ctx, sqlc.SetUserServiceParams{ID: id, IsService: on}); err != nil {
+			return err
+		}
+		action := "user_service_on"
+		if !on {
+			action = "user_service_off"
+		}
+		return record(ctx, q, actor, action, id, before, after)
 	})
 }
 

@@ -83,7 +83,7 @@ func (s *Server) changePassword(c *gin.Context) {
 	}
 
 	// token_version sudah naik, jadi sesi lama di semua perangkat batal; perangkat ini mendapat sesi baru.
-	if err := s.startSession(c, u.ID, u.Role, newVersion, now); err != nil {
+	if err := s.startSession(c, u.ID, u.Role, newVersion, u.IsService, now); err != nil {
 		s.internalError(c, err)
 		return
 	}

@@ -22,8 +22,9 @@ const labelId = useId()
          tidak ada bulatan yang tertutup area klik tetangganya (revisi 14). z-10 di atas lapisan judul kartu. -->
     <ul class="mt-1 flex flex-wrap items-center gap-3" :aria-labelledby="labelId">
       <li v-for="p in shown" :key="p.id" :title="p.name">
-        <PersonChip :user-id="p.id" :name="p.name" class="z-10 rounded-full">
-          <UserAvatar :user-id="p.id" :name="p.name" :avatar-id="p.avatar_id" size="md" decorative />
+        <!-- Revisi 60: label "AI" menempel di bulatan, supaya jarak antarbulatan (area klik 44 px) tidak berubah. -->
+        <PersonChip :user-id="p.id" :name="p.name" no-ai class="z-10 rounded-full">
+          <UserAvatar :user-id="p.id" :name="p.name" :avatar-id="p.avatar_id" size="md" decorative ai />
         </PersonChip>
       </li>
       <li v-if="rest.length">

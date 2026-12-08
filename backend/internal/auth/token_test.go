@@ -15,7 +15,7 @@ func TestTokenRoundTrip(t *testing.T) {
 	}
 	now := time.Date(2026, 10, 27, 9, 0, 0, 0, time.UTC)
 
-	tok, exp, err := issuer.Issue(7, "staff", 3, "sid-uji", now)
+	tok, exp, err := issuer.Issue(7, "staff", 3, "sid-uji", now, SessionMaxAge)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestTokenRoundTrip(t *testing.T) {
 func TestExpiredTokenRejected(t *testing.T) {
 	issuer, _ := NewTokenIssuer(testSecret)
 	now := time.Date(2026, 10, 27, 9, 0, 0, 0, time.UTC)
-	tok, _, _ := issuer.Issue(7, "staff", 0, "sid-uji", now)
+	tok, _, _ := issuer.Issue(7, "staff", 0, "sid-uji", now, SessionMaxAge)
 
 	if _, _, err := issuer.Parse(tok, now.Add(SessionMaxAge+time.Second)); err == nil {
 		t.Fatal("token yang sudah lewat umur mutlaknya harus ditolak")
@@ -45,7 +45,7 @@ func TestExpiredTokenRejected(t *testing.T) {
 func TestTokenFromOtherSecretRejected(t *testing.T) {
 	now := time.Date(2026, 10, 27, 9, 0, 0, 0, time.UTC)
 	other, _ := NewTokenIssuer(strings.Repeat("z", 40))
-	tok, _, _ := other.Issue(7, "admin", 0, "sid-uji", now)
+	tok, _, _ := other.Issue(7, "admin", 0, "sid-uji", now, SessionMaxAge)
 
 	issuer, _ := NewTokenIssuer(testSecret)
 	if _, _, err := issuer.Parse(tok, now); err == nil {

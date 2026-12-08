@@ -13,6 +13,11 @@ import (
 
 func (s *Server) me(c *gin.Context) {
 	u := currentUser(c)
+	ids, err := sqlc.New(s.pool).ListServiceUserIDs(c.Request.Context())
+	if err != nil {
+		s.internalError(c, err)
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{"user": sessionUser{
 		ID:                 u.ID,
 		Name:               u.Name,
@@ -25,6 +30,8 @@ func (s *Server) me(c *gin.Context) {
 		MustChangePassword: u.MustChangePassword,
 		CanCreateTask:      task.CanCreateTask(task.Role(u.Role)),
 		CanEditBrief:       task.CanEditBrief(task.Role(u.Role)),
+		IsService:          u.IsService,
+		ServiceIDs:         ids,
 	}})
 }
 

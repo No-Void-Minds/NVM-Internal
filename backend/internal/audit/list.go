@@ -19,6 +19,8 @@ var Categories = map[string][]string{
 	"account": {
 		"user_created", "user_updated", "user_activated", "user_deactivated",
 		"password_reset", "user_unlocked", "profile_updated",
+		// Revisi 60: cabut semua sesi dan penanda akun layanan.
+		"sessions_revoked", "user_service_on", "user_service_off",
 	},
 	"division": {
 		"division_created", "division_renamed", "division_activated", "division_deactivated",

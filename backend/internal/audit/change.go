@@ -11,6 +11,8 @@ import (
 type Actor struct {
 	ID int64
 	IP *netip.Addr
+	// Service: pelaku adalah akun layanan (revisi 60), yang dipagari dari akun Admin manusia di package account.
+	Service bool
 }
 
 // Change mencatat aksi pelaku terhadap satu entitas (akun, divisi, label, task).

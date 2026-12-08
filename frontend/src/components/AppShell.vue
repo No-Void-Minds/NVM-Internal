@@ -74,9 +74,7 @@ const session = useSessionStore()
 const route = useRoute()
 const { logout, loggingOut, logoutError } = useLogout()
 
-const visibleNav = computed(() =>
-  navItems.filter((item) => !item.roles || (session.user && item.roles.includes(session.user.role))),
-)
+const visibleNav = computed(() => navItems.filter((item) => !item.roles || session.hasRole(item.roles)))
 
 // RouterLink hanya menandai rute yang persis sama, padahal /task/:id rute terpisah dan tetap bagian dari Task.
 function isCurrent(to: string): 'page' | undefined {

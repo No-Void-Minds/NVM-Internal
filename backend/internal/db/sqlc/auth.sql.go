@@ -79,7 +79,7 @@ func (q *Queries) GetPasswordHash(ctx context.Context, id int64) (string, error)
 const getSessionUser = `-- name: GetSessionUser :one
 SELECT u.id, u.name, u.username, u.role, u.division_id, d.name AS division_name,
        u.is_active, u.must_change_password, u.token_version, u.job_title, u.avatar_id,
-       u.can_manage_timeline, u.can_manage_notes
+       u.can_manage_timeline, u.can_manage_notes, u.is_service
 FROM users u
 JOIN divisions d ON d.id = u.division_id
 WHERE u.id = $1
@@ -99,6 +99,7 @@ type GetSessionUserRow struct {
 	AvatarID           pgtype.UUID
 	CanManageTimeline  bool
 	CanManageNotes     bool
+	IsService          bool
 }
 
 func (q *Queries) GetSessionUser(ctx context.Context, id int64) (GetSessionUserRow, error) {
@@ -118,13 +119,14 @@ func (q *Queries) GetSessionUser(ctx context.Context, id int64) (GetSessionUserR
 		&i.AvatarID,
 		&i.CanManageTimeline,
 		&i.CanManageNotes,
+		&i.IsService,
 	)
 	return i, err
 }
 
 const getUserForLogin = `-- name: GetUserForLogin :one
 SELECT id, name, username, password_hash, role, division_id, is_active, must_change_password,
-       failed_login_count, lockout_level, locked_until, token_version
+       failed_login_count, lockout_level, locked_until, token_version, is_service
 FROM users
 WHERE lower(username) = lower($1)
 FOR UPDATE
@@ -143,6 +145,7 @@ type GetUserForLoginRow struct {
 	LockoutLevel       int16
 	LockedUntil        pgtype.Timestamptz
 	TokenVersion       int32
+	IsService          bool
 }
 
 // FOR UPDATE mengunci baris selama transaksi login, supaya dua percobaan bersamaan
@@ -163,6 +166,7 @@ func (q *Queries) GetUserForLogin(ctx context.Context, username string) (GetUser
 		&i.LockoutLevel,
 		&i.LockedUntil,
 		&i.TokenVersion,
+		&i.IsService,
 	)
 	return i, err
 }
@@ -215,6 +219,31 @@ func (q *Queries) InsertAuditLog(ctx context.Context, arg InsertAuditLogParams) 
 		arg.IpAddress,
 	)
 	return err
+}
+
+const listServiceUserIDs = `-- name: ListServiceUserIDs :many
+SELECT id FROM users WHERE is_service ORDER BY id
+`
+
+// Akun layanan (revisi 60), juga yang nonaktif, supaya label "AI" tetap di riwayat lama.
+func (q *Queries) ListServiceUserIDs(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listServiceUserIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const recordLoginSuccess = `-- name: RecordLoginSuccess :exec

@@ -630,6 +630,9 @@ docker run --rm --network "$PG_NETWORK" -v "$PWD/backend/migrations:/migrations:
 # Migrasi 000024 (Whiteboard W3) menambah wb_files, wb_link_previews, wb_connectors, dan wb_comments: 10-grants.sql
 # WAJIB dijalankan ulang, dan daftar DELETE jadi tiga belas tabel (wb_comments tidak, karena hapus memakai
 # deleted_at dan barisnya ikut hilang lewat ON DELETE CASCADE).
+# Migrasi 000031 (revisi 60, akun layanan) hanya menambah kolom is_service di users: 10-grants.sql TIDAK perlu
+# dijalankan ulang (hak pada users berlaku per tabel). Akun cocom dibuat Admin lewat halaman Pengguna sesudah rilis,
+# lalu "Jadikan akun layanan (AI)"; tidak ada akun di seed atau migrasi.
 docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d --build
 curl -s http://127.0.0.1:8094/api/health
 ```

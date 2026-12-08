@@ -1,7 +1,7 @@
 -- name: ListUsers :many
 SELECT u.id, u.name, u.username, u.role, u.division_id, d.name AS division_name,
        u.is_active, u.locked_until, u.last_login_at, u.created_at, u.job_title, u.avatar_id,
-       u.can_manage_timeline, u.can_manage_notes
+       u.can_manage_timeline, u.can_manage_notes, u.is_service
 FROM users u
 JOIN divisions d ON d.id = u.division_id
 ORDER BY u.is_active DESC, lower(u.name);
@@ -16,10 +16,20 @@ FOR UPDATE;
 
 -- name: GetUserForUpdate :one
 SELECT id, name, username, role, division_id, is_active, locked_until,
-       can_manage_timeline, can_manage_notes
+       can_manage_timeline, can_manage_notes, is_service
 FROM users
 WHERE id = @id
 FOR UPDATE;
+
+-- name: SetUserService :exec
+-- Revisi 60: akun layanan selalu Manajer tanpa akses tambahan tersimpan (CHECK users_access_staff_only dan
+-- users_service_manager). Mematikan penanda tidak mengubah peran.
+UPDATE users
+SET is_service = @is_service,
+    role = CASE WHEN @is_service::bool THEN 'manager'::user_role ELSE role END,
+    can_manage_timeline = CASE WHEN @is_service::bool THEN false ELSE can_manage_timeline END,
+    can_manage_notes = CASE WHEN @is_service::bool THEN false ELSE can_manage_notes END
+WHERE id = @id;
 
 -- name: GetActiveDivision :one
 SELECT id, name FROM divisions WHERE id = @id AND is_active;

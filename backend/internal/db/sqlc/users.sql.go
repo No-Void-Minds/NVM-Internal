@@ -133,7 +133,7 @@ func (q *Queries) GetUserAvatar(ctx context.Context, id int64) (pgtype.UUID, err
 
 const getUserForUpdate = `-- name: GetUserForUpdate :one
 SELECT id, name, username, role, division_id, is_active, locked_until,
-       can_manage_timeline, can_manage_notes
+       can_manage_timeline, can_manage_notes, is_service
 FROM users
 WHERE id = $1
 FOR UPDATE
@@ -149,6 +149,7 @@ type GetUserForUpdateRow struct {
 	LockedUntil       pgtype.Timestamptz
 	CanManageTimeline bool
 	CanManageNotes    bool
+	IsService         bool
 }
 
 func (q *Queries) GetUserForUpdate(ctx context.Context, id int64) (GetUserForUpdateRow, error) {
@@ -164,6 +165,7 @@ func (q *Queries) GetUserForUpdate(ctx context.Context, id int64) (GetUserForUpd
 		&i.LockedUntil,
 		&i.CanManageTimeline,
 		&i.CanManageNotes,
+		&i.IsService,
 	)
 	return i, err
 }
@@ -171,7 +173,7 @@ func (q *Queries) GetUserForUpdate(ctx context.Context, id int64) (GetUserForUpd
 const listUsers = `-- name: ListUsers :many
 SELECT u.id, u.name, u.username, u.role, u.division_id, d.name AS division_name,
        u.is_active, u.locked_until, u.last_login_at, u.created_at, u.job_title, u.avatar_id,
-       u.can_manage_timeline, u.can_manage_notes
+       u.can_manage_timeline, u.can_manage_notes, u.is_service
 FROM users u
 JOIN divisions d ON d.id = u.division_id
 ORDER BY u.is_active DESC, lower(u.name)
@@ -192,6 +194,7 @@ type ListUsersRow struct {
 	AvatarID          pgtype.UUID
 	CanManageTimeline bool
 	CanManageNotes    bool
+	IsService         bool
 }
 
 func (q *Queries) ListUsers(ctx context.Context) ([]ListUsersRow, error) {
@@ -218,6 +221,7 @@ func (q *Queries) ListUsers(ctx context.Context) ([]ListUsersRow, error) {
 			&i.AvatarID,
 			&i.CanManageTimeline,
 			&i.CanManageNotes,
+			&i.IsService,
 		); err != nil {
 			return nil, err
 		}
@@ -309,6 +313,27 @@ type SetUserAvatarParams struct {
 
 func (q *Queries) SetUserAvatar(ctx context.Context, arg SetUserAvatarParams) error {
 	_, err := q.db.Exec(ctx, setUserAvatar, arg.AvatarID, arg.ID)
+	return err
+}
+
+const setUserService = `-- name: SetUserService :exec
+UPDATE users
+SET is_service = $1,
+    role = CASE WHEN $1::bool THEN 'manager'::user_role ELSE role END,
+    can_manage_timeline = CASE WHEN $1::bool THEN false ELSE can_manage_timeline END,
+    can_manage_notes = CASE WHEN $1::bool THEN false ELSE can_manage_notes END
+WHERE id = $2
+`
+
+type SetUserServiceParams struct {
+	IsService bool
+	ID        int64
+}
+
+// Revisi 60: akun layanan selalu Manajer tanpa akses tambahan tersimpan (CHECK users_access_staff_only dan
+// users_service_manager). Mematikan penanda tidak mengubah peran.
+func (q *Queries) SetUserService(ctx context.Context, arg SetUserServiceParams) error {
+	_, err := q.db.Exec(ctx, setUserService, arg.IsService, arg.ID)
 	return err
 }
 

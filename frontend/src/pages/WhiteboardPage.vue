@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId,
 import { useRoute, useRouter } from 'vue-router'
 import BaseDialog from '../components/BaseDialog.vue'
 import UserAvatar from '../components/UserAvatar.vue'
+import AiBadge from '../components/AiBadge.vue'
 import WbCard from '../components/whiteboard/WbCard.vue'
 import WbTrashPanel from '../components/whiteboard/WbTrashPanel.vue'
 import WbConnector from '../components/whiteboard/WbConnector.vue'
@@ -278,8 +279,12 @@ function upsert(updated: Card[]) {
     if (cur && cur.version > c.version) continue
     // Isi lokal yang simpanannya masih berjalan tidak ditimpa jawaban yang isinya belum memuatnya (mis. jawaban ubah
     // tinggi tabel atau tambah lane yang dikirim bersamaan), supaya baris baru tidak hilang sesaat dan fokus editor
-    // tidak lepas. Jawaban simpan isi itu sendiri membawa content_version yang lebih tinggi.
-    const keep = cur && pendingContent.get(c.id) && c.content_version <= cur.content_version
+    // tidak lepas. Jawaban simpan isi itu sendiri membawa content_version yang lebih tinggi; tetapi selama simpan
+    // yang lebih baru masih antre (hitungan lebih dari satu, karena upsert jalan sebelum hitungannya turun), jawaban
+    // simpan yang lebih lama juga tidak boleh menimpa (gerbang revisi 60: isi tahap lalu Enter cepat di editor daftar
+    // sempat menghapus baris baru sesaat, fokus jatuh ke body, dan ketikan berikutnya hilang).
+    const pend = pendingContent.get(c.id) ?? 0
+    const keep = cur && pend > 0 && (c.content_version <= cur.content_version || pend > 1)
     map.set(c.id, keep ? { ...c, content: cur.content } : c)
     lastSeq = Math.max(lastSeq, c.seq)
   }
@@ -1231,6 +1236,7 @@ const cursorList = computed(() => {
       return {
         key,
         name: c.name,
+        user: c.user,
         color: c.color,
         flipX: sx + 20 + labelW > size.value.w,
         flipY: sy + 30 > size.value.h,
@@ -6704,6 +6710,8 @@ const toolBtn =
               :class="[cur.flipX ? 'right-5' : 'left-5', cur.flipY ? 'bottom-1' : 'top-0']"
             >
               {{ cur.name }}
+              <!-- Revisi 60: kursor agen AI cocom. -->
+              <AiBadge :user-id="cur.user" class="ml-1" />
             </span>
           </div>
           <div

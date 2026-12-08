@@ -89,6 +89,11 @@ func (s *Server) serveSocket(c *gin.Context, p socketPeer) {
 		_ = conn.Close(websocket.StatusPolicyViolation, reason)
 		cancel()
 	})
+	// Revisi 60: sesi yang dicabut, akun yang dinonaktifkan, atau password yang di-reset menutup koneksi ini seketika.
+	defer s.sockets.add(currentUser(c).ID, func() {
+		_ = conn.Close(CloseSession, "Sesi kamu sudah berakhir. Silakan masuk lagi.")
+		cancel()
+	})()
 
 	go func() {
 		for {

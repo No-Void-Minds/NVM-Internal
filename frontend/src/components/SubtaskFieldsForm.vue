@@ -3,6 +3,9 @@ import { ref } from 'vue'
 import FileDropzone from './FileDropzone.vue'
 import { formatBytes, precheck } from '../utils/attachment'
 import type { SubtaskForm } from '../utils/subtask'
+import { useSessionStore } from '../stores/session'
+
+const session = useSessionStore()
 
 // Satu form isi sub task (revisi 16), dipakai Tambah sub task di detail, Ubah sub task, dan tiap baris form
 // Buat task, supaya aturan dan tampilannya tidak bercabang. Tombol simpan tetap milik pemakainya.
@@ -122,7 +125,10 @@ const label = 'block text-sm text-ink-muted'
           @change="set('pic_id', Number(($event.target as HTMLSelectElement).value))"
         >
           <option :value="0">Belum ditugaskan</option>
-          <option v-for="p in picOptions" :key="p.id" :value="p.id">{{ p.name }}</option>
+          <!-- Revisi 60: <option> hanya menerima teks, jadi akun layanan ditandai "(AI)" di labelnya. -->
+          <option v-for="p in picOptions" :key="p.id" :value="p.id">
+            {{ p.name }}{{ session.isService(p.id) ? ' (AI)' : '' }}
+          </option>
         </select>
       </div>
     </div>

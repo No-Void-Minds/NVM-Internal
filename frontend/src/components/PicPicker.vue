@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, useId } from 'vue'
 import type { PicCandidate } from '../api/people'
 import UserAvatar from './UserAvatar.vue'
+import AiBadge from './AiBadge.vue'
 
 const props = defineProps<{
   candidates: PicCandidate[]
@@ -75,6 +76,7 @@ const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-
         >
           <UserAvatar :user-id="c.id" :name="c.name" :avatar-id="c.avatarId" size="sm" decorative />
           <span>{{ c.name }}<span v-if="!c.active" class="text-ink-muted"> (tidak aktif)</span></span>
+          <AiBadge :user-id="c.id" />
           <svg
             aria-hidden="true"
             viewBox="0 0 24 24"
@@ -139,7 +141,7 @@ const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-
               @change="toggle(u.id)"
             />
             <UserAvatar :user-id="u.id" :name="u.name" :avatar-id="u.avatar_id" size="sm" decorative />
-            <span class="min-w-0 flex-1">{{ u.name }}</span>
+            <span class="min-w-0 flex-1">{{ u.name }} <AiBadge :user-id="u.id" class="align-middle" /></span>
             <span class="text-sm text-ink-muted">{{ u.division_name }}</span>
           </label>
         </li>

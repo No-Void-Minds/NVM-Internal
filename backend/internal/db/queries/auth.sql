@@ -2,7 +2,7 @@
 -- FOR UPDATE mengunci baris selama transaksi login, supaya dua percobaan bersamaan
 -- tidak sama-sama membaca hitungan gagal yang lama.
 SELECT id, name, username, password_hash, role, division_id, is_active, must_change_password,
-       failed_login_count, lockout_level, locked_until, token_version
+       failed_login_count, lockout_level, locked_until, token_version, is_service
 FROM users
 WHERE lower(username) = lower(@username)
 FOR UPDATE;
@@ -25,10 +25,14 @@ WHERE id = @id;
 -- name: GetSessionUser :one
 SELECT u.id, u.name, u.username, u.role, u.division_id, d.name AS division_name,
        u.is_active, u.must_change_password, u.token_version, u.job_title, u.avatar_id,
-       u.can_manage_timeline, u.can_manage_notes
+       u.can_manage_timeline, u.can_manage_notes, u.is_service
 FROM users u
 JOIN divisions d ON d.id = u.division_id
 WHERE u.id = @id;
+
+-- name: ListServiceUserIDs :many
+-- Akun layanan (revisi 60), juga yang nonaktif, supaya label "AI" tetap di riwayat lama.
+SELECT id FROM users WHERE is_service ORDER BY id;
 
 -- name: BumpTokenVersion :one
 UPDATE users

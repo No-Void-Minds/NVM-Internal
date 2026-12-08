@@ -27,6 +27,8 @@ type userItem struct {
 	// Akses tambahan yang tersimpan (revisi 38). Manajer selalu false di sini karena aksesnya melekat pada
 	// perannya; frontend menampilkannya tercentang dan nonaktif.
 	account.Access
+	// Akun layanan (revisi 60).
+	IsService bool `json:"is_service"`
 }
 
 // listUsers mengembalikan semua akun sekaligus. Dengan sekitar 10 pengguna, filter peran, divisi,
@@ -53,6 +55,7 @@ func (s *Server) listUsers(c *gin.Context) {
 			Access: account.Access{
 				ManageTimeline: r.CanManageTimeline, ManageNotes: r.CanManageNotes,
 			},
+			IsService: r.IsService,
 		}
 		if r.LockedUntil.Valid && r.LockedUntil.Time.After(now) {
 			item.Status = "terkunci"
@@ -145,6 +148,9 @@ func (s *Server) setUserActive(active bool) gin.HandlerFunc {
 			s.writeAccountError(c, err)
 			return
 		}
+		if !active {
+			s.sockets.close(id)
+		}
 		s.wbPersonChanged(c.Request.Context(), id)
 		c.Status(http.StatusNoContent)
 	}
@@ -168,6 +174,50 @@ func (s *Server) resetUserPassword(c *gin.Context) {
 		s.writeAccountError(c, err)
 		return
 	}
+	s.sockets.close(id)
+	c.Status(http.StatusNoContent)
+}
+
+// revokeSessions: "Cabut semua sesi" (revisi 60). REST langsung ditolak karena token_version naik; WebSocket task
+// dan Whiteboard akun itu ditutup seketika, tidak menunggu pemeriksaan ulang 60 detik.
+func (s *Server) revokeSessions(c *gin.Context) {
+	id, ok := pathID(c)
+	if !ok {
+		return
+	}
+	if err := s.accounts.RevokeSessions(c.Request.Context(), s.actor(c), id); err != nil {
+		s.writeAccountError(c, err)
+		return
+	}
+	s.sockets.close(id)
+	c.Status(http.StatusNoContent)
+}
+
+type serviceRequest struct {
+	On *bool `json:"on"`
+}
+
+// setUserService menyalakan atau mematikan penanda akun layanan (revisi 60). Hanya Admin manusia: akun layanan
+// lolos pemeriksaan Admin di requireRole, jadi pemeriksaan di sini memakai peran dan penanda langsung.
+func (s *Server) setUserService(c *gin.Context) {
+	if u := currentUser(c); u.Role != sqlc.UserRoleAdmin || u.IsService {
+		writeError(c, http.StatusForbidden, CodeForbidden, "Hanya Admin yang bisa mengubah penanda akun layanan.")
+		return
+	}
+	id, ok := pathID(c)
+	if !ok {
+		return
+	}
+	var req serviceRequest
+	if err := c.ShouldBindJSON(&req); err != nil || req.On == nil {
+		writeError(c, http.StatusBadRequest, CodeBadRequest, "Isian tidak terbaca.")
+		return
+	}
+	if err := s.accounts.SetService(c.Request.Context(), s.actor(c), id, *req.On); err != nil {
+		s.writeAccountError(c, err)
+		return
+	}
+	s.wbPersonChanged(c.Request.Context(), id)
 	c.Status(http.StatusNoContent)
 }
 
@@ -184,7 +234,7 @@ func (s *Server) unlockUser(c *gin.Context) {
 }
 
 func (s *Server) actor(c *gin.Context) account.Actor {
-	return account.Actor{ID: currentUser(c).ID, IP: clientAddr(c)}
+	return account.Actor{ID: currentUser(c).ID, IP: clientAddr(c), Service: currentUser(c).IsService}
 }
 
 // pathID membaca :id dari URL. ID yang bukan angka diperlakukan sama dengan ID yang tidak ada.
@@ -208,6 +258,12 @@ func (s *Server) writeAccountError(c *gin.Context, err error) {
 		writeError(c, http.StatusConflict, CodeConflict, "Username sudah dipakai akun lain.")
 	case errors.Is(err, account.ErrSelfDeactivate):
 		writeError(c, http.StatusConflict, CodeConflict, "Kamu tidak bisa menonaktifkan akunmu sendiri.")
+	case errors.Is(err, account.ErrServiceVsAdmin):
+		writeError(c, http.StatusForbidden, CodeForbidden, "Akun layanan tidak bisa mengubah akun Admin, membuat Admin, atau menjadikan akun lain Admin. Minta Admin melakukannya.")
+	case errors.Is(err, account.ErrServiceSelf):
+		writeError(c, http.StatusForbidden, CodeForbidden, "Akun layanan tidak bisa mengubah peran atau penanda layanannya sendiri.")
+	case errors.Is(err, account.ErrServiceSelfSet):
+		writeError(c, http.StatusConflict, CodeConflict, "Kamu tidak bisa mengubah penanda akun layanan untuk akunmu sendiri.")
 	case errors.Is(err, account.ErrLastManager):
 		writeError(c, http.StatusConflict, CodeConflict, "Harus ada minimal satu Admin atau Manajer yang aktif.")
 	case errors.Is(err, account.ErrDivisionNotFound):

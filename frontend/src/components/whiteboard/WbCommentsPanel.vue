@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, shallowRef, useId, watch } from 'vue'
 import BaseDialog from '../BaseDialog.vue'
+import AiBadge from '../AiBadge.vue'
 import { ApiError } from '../../api/client'
 import { addComment, deleteComment, editComment, listComments, type Comment } from '../../api/whiteboard'
 import { formatDateTime } from '../../utils/format'
@@ -125,6 +126,7 @@ const btn =
           <li v-for="m in list" :key="m.id" class="border-b border-line pb-3 last:border-b-0">
             <p class="text-sm">
               <span class="font-semibold">{{ m.user_name }}</span>
+              <AiBadge :user-id="m.user_id" class="ml-1 align-middle" />
               <span class="text-ink-muted">
                 , <time :datetime="m.created_at">{{ formatDateTime(m.created_at) }}</time>
                 <template v-if="m.edited_at">, diubah</template>

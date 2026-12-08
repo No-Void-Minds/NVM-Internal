@@ -531,6 +531,7 @@ type User struct {
 	AvatarID           pgtype.UUID
 	CanManageTimeline  bool
 	CanManageNotes     bool
+	IsService          bool
 }
 
 type UserSession struct {

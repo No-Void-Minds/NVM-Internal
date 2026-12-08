@@ -13,6 +13,15 @@ import (
 // hidup sampai 9 jam. last_seen_at masih dicatat, tetapi hanya sebagai keterangan, bukan penentu.
 const SessionMaxAge = 9 * time.Hour
 
+// ServiceSessionMaxAge: umur token dan cookie akun layanan (revisi 60). Server tidak memberi umur mutlak pada sesi
+// akun layanan; cookie diperpanjang otomatis (ServiceSlideAfter), dan 400 hari adalah batas atas Max-Age cookie di
+// Chrome, jadi angka yang lebih besar tidak ada gunanya.
+const ServiceSessionMaxAge = 400 * 24 * time.Hour
+
+// ServiceSlideAfter: token akun layanan yang lebih tua dari ini diterbitkan ulang di request berikutnya. Sekali
+// sehari cukup untuk tidak pernah mendekati 400 hari, tanpa menulis cookie di setiap request.
+const ServiceSlideAfter = 24 * time.Hour
+
 var ErrInvalidToken = errors.New("token tidak valid")
 
 // Claims sengaja ringkas. Role ikut disimpan sebagai informasi, tetapi hak akses selalu
@@ -36,8 +45,8 @@ func NewTokenIssuer(secret string) (TokenIssuer, error) {
 	return TokenIssuer{secret: []byte(secret)}, nil
 }
 
-func (t TokenIssuer) Issue(userID int64, role string, tokenVersion int32, sessionID string, now time.Time) (string, time.Time, error) {
-	expires := now.Add(SessionMaxAge)
+func (t TokenIssuer) Issue(userID int64, role string, tokenVersion int32, sessionID string, now time.Time, maxAge time.Duration) (string, time.Time, error) {
+	expires := now.Add(maxAge)
 	claims := Claims{
 		Role:         role,
 		TokenVersion: tokenVersion,

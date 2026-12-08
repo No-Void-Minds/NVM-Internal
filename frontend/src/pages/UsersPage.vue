@@ -3,6 +3,7 @@ import LoadingSkeleton from '../components/LoadingSkeleton.vue'
 import { computed, onMounted, ref } from 'vue'
 import BaseDialog from '../components/BaseDialog.vue'
 import RowMenu, { type MenuItem } from '../components/RowMenu.vue'
+import AiBadge from '../components/AiBadge.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import UserFormPanel from '../components/UserFormPanel.vue'
 import PageHeader from '../components/PageHeader.vue'
@@ -15,6 +16,8 @@ import {
   resetUserPassword,
   setUserActive,
   unlockUser,
+  revokeSessions,
+  setUserService,
   type UserItem,
   type UserStatus,
 } from '../api/users'
@@ -201,7 +204,46 @@ function actionsFor(u: UserItem): MenuItem[] {
   } else if (u.id !== session.user?.id) {
     items.push({ label: 'Nonaktifkan', danger: true, action: () => openDeactivate(u) })
   }
+  // Revisi 60: cabut semua sesi (juga akun layanan, yang sesinya tidak berakhir sendiri), dan penanda akun layanan
+  // yang hanya bisa diubah Admin manusia. Hak akhirnya dicek server.
+  if (u.status !== 'nonaktif') {
+    items.push({
+      label: 'Cabut semua sesi',
+      danger: true,
+      action: () =>
+        quickAction(() => revokeSessions(u.id), `Semua sesi ${u.name} dicabut. Ia harus masuk lagi.`, u.id),
+    })
+  }
+  if (session.user?.role === 'admin' && !session.user.is_service && u.id !== session.user.id) {
+    items.push(
+      u.is_service
+        ? {
+            label: 'Matikan akun layanan',
+            action: () =>
+              quickAction(
+                () => setServiceAndRefresh(u.id, false),
+                `${u.name} bukan akun layanan lagi. Sesinya kembali dibatasi 9 jam.`,
+                u.id,
+              ),
+          }
+        : {
+            label: 'Jadikan akun layanan (AI)',
+            action: () =>
+              quickAction(
+                () => setServiceAndRefresh(u.id, true),
+                `${u.name} sekarang akun layanan: berperan Manajer dan sesinya tidak berakhir sendiri.`,
+                u.id,
+              ),
+          },
+    )
+  }
   return items
+}
+
+// Label "AI" di seluruh aplikasi memakai daftar akun layanan dari /auth/me, jadi dimuat ulang sesudah penanda berubah.
+async function setServiceAndRefresh(id: number, on: boolean) {
+  await setUserService(id, on)
+  await session.fetchMe()
 }
 
 const selectClass = 'min-h-11 w-full rounded-card border border-line bg-surface px-3'
@@ -336,6 +378,7 @@ const buttonSecondary =
                 <span class="flex items-center gap-2">
                   <UserAvatar :user-id="u.id" :name="u.name" :avatar-id="u.avatar_id" size="sm" decorative />
                   {{ u.name }}
+                  <AiBadge :user-id="u.id" />
                 </span>
               </td>
               <td class="px-4 py-2 text-ink-muted">{{ u.username }}</td>
@@ -361,7 +404,7 @@ const buttonSecondary =
             <div class="flex items-start justify-between gap-3">
               <UserAvatar :user-id="u.id" :name="u.name" :avatar-id="u.avatar_id" size="md" decorative />
               <div class="min-w-0 flex-1">
-                <p class="font-medium">{{ u.name }}</p>
+                <p class="font-medium">{{ u.name }} <AiBadge :user-id="u.id" class="align-middle" /></p>
                 <p class="break-words text-sm text-ink-muted">{{ u.username }}</p>
               </div>
               <RowMenu :items="actionsFor(u)" :label="`Aksi untuk ${u.name}`" />

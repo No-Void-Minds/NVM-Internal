@@ -46,6 +46,8 @@ type Server struct {
 	attachments *task.Attachments
 	// now bisa diganti di test supaya waktu kuncian dan kedaluwarsa token bisa diuji.
 	now func() time.Time
+	// sockets: koneksi WebSocket (task dan Whiteboard) per pengguna, untuk ditutup seketika saat sesinya dicabut.
+	sockets *userSockets
 }
 
 // wsRecheckEvery: jeda pemeriksaan ulang sesi koneksi WebSocket Whiteboard. Variabel supaya test bisa
@@ -95,6 +97,7 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 		attachments:  task.NewAttachments(pool, files),
 		avatars:      account.NewAvatars(pool, files, log),
 		live:         newTaskLive(),
+		sockets:      newUserSockets(),
 	}
 
 	s.whiteboard.UseStorage(files)
@@ -143,6 +146,9 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 	manage.POST("/users/:id/activate", s.setUserActive(true))
 	manage.POST("/users/:id/reset-password", s.resetUserPassword)
 	manage.POST("/users/:id/unlock", s.unlockUser)
+	// Revisi 60: cabut semua sesi (Admin dan Manajer) dan penanda akun layanan (Admin manusia, dicek di handler).
+	manage.POST("/users/:id/revoke-sessions", s.revokeSessions)
+	manage.POST("/users/:id/service", s.setUserService)
 	app.GET("/divisions", s.listDivisions)
 	manage.POST("/divisions", s.createDivision)
 	manage.PUT("/divisions/:id", s.renameDivision)

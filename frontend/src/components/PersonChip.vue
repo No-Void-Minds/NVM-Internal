@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { usePersonPopover } from '../composables/usePersonPopover'
+import AiBadge from './AiBadge.vue'
 
-const props = defineProps<{ userId: number; name: string }>()
+// noAi: isinya hanya avatar yang sudah memasang label "AI"-nya sendiri (kelompok avatar di kartu task).
+const props = defineProps<{ userId: number; name: string; noAi?: boolean }>()
 const { current, open, close } = usePersonPopover()
 const el = ref<HTMLButtonElement | null>(null)
 const expanded = computed(() => current.value?.trigger === el.value && el.value !== null)
@@ -30,5 +32,7 @@ function toggle() {
     @click.stop="toggle"
   >
     <slot />
+    <!-- Revisi 60: pelaku akun layanan (riwayat task, audit log, dan nama lain yang memakai komponen ini). -->
+    <AiBadge v-if="!noAi" :user-id="userId" />
   </button>
 </template>

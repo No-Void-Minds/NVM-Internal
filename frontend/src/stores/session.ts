@@ -18,6 +18,10 @@ export type SessionUser = {
   can_create_task: boolean
   // Dihitung server: boleh mengunggah lampiran brief task (hanya Manajer, FR-TASK-23).
   can_edit_brief: boolean
+  // Revisi 60: akun layanan (agen AI cocom) berperan Manajer dan juga membuka halaman khusus Admin. service_ids:
+  // semua akun layanan, untuk label "AI" di nama dan avatar pelaku.
+  is_service: boolean
+  service_ids?: number[]
 }
 
 export const useSessionStore = defineStore('session', () => {
@@ -70,5 +74,14 @@ export const useSessionStore = defineStore('session', () => {
     pendingPassword.value = null
   }
 
-  return { user, checked, pendingPassword, fetchMe, login, logout, changePassword, clear }
+  // Akses halaman dan menu: akun layanan lolos peran Admin juga, sama dengan requireRole di server.
+  function hasRole(roles: Role[]) {
+    const u = user.value
+    return !!u && (roles.includes(u.role) || (u.is_service && roles.includes('admin')))
+  }
+  function isService(id: number) {
+    return !!user.value?.service_ids?.includes(id)
+  }
+
+  return { user, checked, pendingPassword, fetchMe, login, logout, changePassword, clear, hasRole, isService }
 })

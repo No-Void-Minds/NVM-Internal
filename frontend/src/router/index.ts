@@ -149,7 +149,7 @@ router.beforeEach(async (to) => {
       query: to.query,
     }
   }
-  if (to.meta.roles && !to.meta.roles.includes(user.role)) {
+  if (to.meta.roles && !session.hasRole(to.meta.roles)) {
     if (!to.meta.hideFromOthers) return homeFor(user)
     // Tampilkan 404 yang sudah ada dengan URL tetap sama, seperti alamat yang memang tidak ada.
     return {

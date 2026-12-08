@@ -91,6 +91,12 @@ export function describeAudit(e: AuditEntry, divisionName: (id: number) => strin
       return `Mengatur ulang password ${target}`
     case 'user_unlocked':
       return `Membuka kunci akun ${target}`
+    case 'sessions_revoked':
+      return `Mencabut semua sesi ${target}`
+    case 'user_service_on':
+      return `Menjadikan ${target} akun layanan (AI)`
+    case 'user_service_off':
+      return `Mematikan akun layanan ${target}`
     case 'division_created':
       return `Membuat divisi ${str(after.name)}`
     case 'division_renamed':

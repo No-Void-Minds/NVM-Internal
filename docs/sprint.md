@@ -2046,6 +2046,33 @@ Audit operasi garis (sebelum revisi 55):
 
 **Hasil:** revisi 58 selesai, dirilis ke produksi 2026-12-01 bersama 57a sampai 57d1, commit `ac1cb3a`; migrasi produksi di versi 30, grants tidak berubah.
 
+## Sprint 12s: Akun layanan untuk agen AI cocom (revisi 60)
+
+**Tujuan:** satu akun "cocom" (agen AI yang membuka aplikasi lewat browser) dengan akses gabungan Admin dan Manajer dan sesi yang tidak habis sendiri. Sesi tanpa batas hanya untuk akun layanan; aturan 9 jam akun lain tidak berubah.
+
+**Kondisi sebelum revisi 60 (dari kode):** satu peran per pengguna (`users.role`: admin, manager, staff); akses tambahan revisi 38 berupa dua kolom di `users` (`can_manage_timeline`, `can_manage_notes`), hanya untuk Staf. Manajer sudah memegang hampir semua hak Admin (BR-07): rute pengelolaan terbuka untuk keduanya; yang hanya Admin adalah status salinan Drive (`/drive-export/status`, halaman Status); yang hanya Manajer antara lain ekspor dan ubah Aktivitas orang lain, persetujuan task, brief, hapus dan ubah task di semua status, Timeline dan Notes, aksi Manajer di Whiteboard. Sesi 9 jam ditegakkan di tiga tempat (exp JWT, Max-Age cookie, `user_sessions.created_at` di `touchSession`); logout, reset password, dan nonaktif membatalkan sesi lewat `token_version` dan `is_active` yang dibaca ulang setiap request; WebSocket task dan Whiteboard memeriksa ulang sesi tiap 60 detik. Belum ada "cabut semua sesi".
+
+- [x] S12s-01 Migrasi `000031_user_service`: `users.is_service` dengan CHECK akun layanan selalu Manajer. Tanpa tabel baru; `deploy/sql/10-grants.sql` tidak perlu dijalankan ulang (hak SELECT, INSERT, UPDATE berlaku per tabel `users`, sama dengan migrasi 000022). Down membuang penanda saja.
+- [x] S12s-02 Akses gabungan: akun layanan berperan Manajer, dan `requireRole` meloloskannya di rute khusus Admin. Frontend memakai `session.hasRole` untuk menu dan halaman.
+- [x] S12s-03 Penanda layanan: `POST /api/users/:id/service`, hanya Admin manusia (akun layanan yang lolos pemeriksaan Admin ditolak di handler), tidak untuk akun sendiri; tercatat `user_service_on` atau `user_service_off`. Menu "Jadikan akun layanan (AI)" dan "Matikan akun layanan" di halaman Pengguna.
+- [x] S12s-04 Sesi akun layanan: tanpa umur mutlak di server; token dan cookie 400 hari, diterbitkan ulang di request bila tokennya lebih tua dari 24 jam (sliding). Pemeriksaan ulang 60 detik WebSocket tetap jalan. Akun lain tetap 9 jam mutlak.
+- [x] S12s-05 Pencabutan: `POST /api/users/:id/revoke-sessions` (Admin dan Manajer, tercatat `sessions_revoked`) dan menu "Cabut semua sesi". Cabut sesi, nonaktif, dan reset password menutup WebSocket task dan Whiteboard akun itu seketika (registri koneksi per pengguna), tidak menunggu 60 detik.
+- [x] S12s-06 Pagar di server: akun layanan tidak bisa melakukan apa pun terhadap akun Admin manusia (reset password, cabut sesi, nonaktif, buka kunci, ubah profil atau peran), tidak bisa membuat akun Admin atau menjadikan akun lain Admin, dan tidak bisa mengubah peran atau penanda dirinya. Terhadap Manajer dan Staf ia tetap seperti Manajer.
+- [x] S12s-07 Label "AI" (`AiBadge`) di daftar pengguna, riwayat task dan audit log (lewat `PersonChip`), komentar dan kursor Whiteboard, dan avatar yang tidak disertai nama.
+- [x] S12s-08 Test: `TestSesiAkunLayanan`, `TestAksesGabunganAkunLayanan`, `TestPagarAkunLayanan`, `TestCabutSemuaSesi` (jam server digeser di test), E2E `scripts/e2e/uji-r60.mjs` (1280 px, label "AI" juga di 360 px: daftar pengguna, pilihan PIC, kartu task dengan cocom sebagai PIC, riwayat task, komentar Whiteboard).
+- [x] S12s-09 Gerbang akhir revisi 60 (2026-12-08): pra-deploy (280 test, DB test versi 31), check.sh dan eslint tanpa warning, unit test, wb1 sampai wb5, uji-kursor, uji-kunci, uji-wss (Chrome, Edge, Firefox), uji-restart, uji-lebar, E2E task dan Whiteboard revisi 45 sampai 60, dan A/B performa terhadap build rilis `ac1cb3a` (setara). uji-r57c gagal konsisten di gerbang ini; akarnya bug simpan isi beruntun di `upsert` (lihat Keputusan), sudah diperbaiki, lalu r57c dan semua E2E Whiteboard diulang lolos.
+
+**Keputusan:**
+- Penanda, bukan peran baru: akun layanan berperan Manajer, jadi semua aturan task, Aktivitas, Timeline, dan Whiteboard tetap satu, dan hanya `requireRole` yang tahu akun layanan juga lolos rute khusus Admin. CHECK `users_service_manager` menjaganya.
+- Pagar Admin manusia (permintaan Manajer, 2026-12-08), menggantikan usulan "Admin manusia aktif terakhir" karena lebih luas: Admin manusia pemegang tombol pencabutan akun layanan, jadi akun layanan tidak boleh bisa mengunci, menurunkan, atau mengambil alih Admin. Termasuk membuat akun Admin baru atau menjadikan akun lain Admin, karena akun Admin buatan akun layanan sama dengan akun layanan yang bisa mengunci Admin. Pesan 403: "Akun layanan tidak bisa mengubah akun Admin, membuat Admin, atau menjadikan akun lain Admin. Minta Admin melakukannya."; peran atau penanda sendiri: "Akun layanan tidak bisa mengubah peran atau penanda layanannya sendiri.".
+- Penanda hanya oleh Admin manusia, dan tidak untuk akun sendiri (Admin yang menandai dirinya akan turun menjadi Manajer tanpa sengaja). Menyalakan penanda menjadikan akun Manajer tanpa akses tambahan tersimpan; mematikannya tidak mengubah peran, dan sesi akun itu yang sudah lebih dari 9 jam langsung berakhir karena penanda dibaca ulang setiap request.
+- Sliding cookie: diterbitkan ulang paling sering sekali sehari, dengan `sid` dan `token_version` yang sama. 400 hari adalah batas atas Max-Age cookie di Chrome. Verify untuk Caddy ikut menulis Set-Cookie yang dibuang Caddy; cookie lama tetap sah karena umurnya sendiri 400 hari.
+- Cabut semua sesi untuk Admin dan Manajer, sama dengan rute pengelolaan lain; akun layanan boleh memakainya untuk Manajer dan Staf, tidak untuk Admin manusia (pagar di atas).
+- Label "AI" memakai daftar id akun layanan dari `/auth/me` (termasuk yang nonaktif, supaya riwayat lama tetap berlabel), bukan kolom baru di setiap query. Avatar yang tertulis bersama namanya tidak diberi label kedua. Label teks on-accent di atas accent (13,31:1, terang dan gelap), tanpa ikon.
+- Login akun layanan memakai kata sandi biasa dan limiter login yang sama. Akun tidak dibuat di seed atau migrasi: Admin membuatnya di halaman Pengguna sesudah rilis, lalu memakai "Jadikan akun layanan (AI)". Kata sandinya tidak ada di repo, log, atau laporan; uji-r60 memakai kata sandi acak per run yang tidak dicetak.
+- Perbaikan dari gerbang akhir revisi 60, simpan isi beruntun (kode bersama Whiteboard): `upsert` hanya menahan isi lokal bila jawaban yang datang membawa `content_version` yang tidak lebih baru. Dua simpan beruntun (isi tahap, lalu Enter di baris terakhir editor daftar) membuat jawaban simpan pertama, yang memang lebih baru dari versi lokal, menimpa isi lokal yang sudah memuat baris baru: baris itu hilang sesaat, fokus jatuh ke body, dan ketikan sesudahnya hilang (uji-r57c gagal konsisten; sebelumnya disangka uji yang peka waktu). Sekarang isi lokal juga ditahan selama simpan yang lebih baru untuk kartu itu masih antre (hitungan `pendingContent` lebih dari satu saat jawaban tiba). Jawaban simpan terakhir tetap menerapkan isi dari server.
+- Akun layanan berperan Manajer, jadi ikut muncul sebagai calon PIC task dan penerima sub task (dikonfirmasi Manajer 2026-12-08, lihat Keputusan yang dikonfirmasi). Label "AI" tampil di pilihan PIC (form task), di bulatan PIC dan sub task di kartu task (menempel di bulatan, supaya jarak area klik 44 px antarbulatan tidak berubah), dan di pilihan PIC sub task sebagai teks "(AI)" karena `<option>` hanya menerima teks.
+
 ## Sprint 12r: Font DIN untuk seluruh aplikasi (revisi 59)
 
 **Tujuan:** FF DIN untuk seluruh aplikasi (login, semua halaman, dialog, Whiteboard dan ekspornya), tanpa berkas font berlisensi masuk repo publik. **Pemakaian di produksi menunggu konfirmasi lisensi web**; sampai itu aplikasi memakai cadangan D-DIN.
@@ -2281,10 +2308,11 @@ Masih terbuka: uji restart Windows di PC tim (S14-18), salinan backup ke luar VM
 | 57 | 2026-11-27 | Whiteboard: bentuk yang berfungsi. Audit semua bentuk, tabel ERD dengan kolom dan garis ke kolom (57a), gambar di bingkai (57b), mind map, garis waktu, corong, dan chevron (57c), sisa audit (57d) | Sprint 12p |
 | 58 | 2026-11-30 | Task: pembuat task (Staf) boleh mengubah dan menghapus task buatannya di semua status kecuali Completed, termasuk hentikan pengulangan; form ubah di halaman detail task untuk pembuat Staf | Sprint 12q |
 | 59 | 2026-12-02 | Font FF DIN untuk seluruh aplikasi termasuk Whiteboard dan ekspornya; berkas font tidak pernah masuk git atau image, dipasang read-only di produksi; pemakaian di produksi menunggu konfirmasi lisensi web | Sprint 12r |
+| 60 | 2026-12-08 | Akun layanan untuk agen AI cocom: akses gabungan Admin dan Manajer, sesi tanpa umur mutlak (sliding 400 hari) hanya untuk akun ini, cabut semua sesi dengan penutupan WebSocket seketika, pagar terhadap akun Admin manusia, label "AI" | Sprint 12s |
 | 33b | 2026-11-20 | Poles tampilan kartu Aktivitas: tombol rantai pindah ke celah antar isian dan jadi ikon kecil tanpa bingkai, tombol mati tidak dirender, jam tersambung menyatu dengan jam kepalanya, status simpan punya baris tetap, Tambah berkas di sel tabel tanpa bingkai | Sprint 12c |
 | 5 | 2026-11-16 | NVM-Internal publik di `https://novoidminds.xyz`, bukan LAN-only. NVM Launcher (`https://dash.novoidminds.xyz`) dan Remotion Studio (`https://studio.novoidminds.xyz`) di PC tim dijaga Caddy forward_auth ke NVM-Internal, jadi hanya akun NVM-Internal yang sudah login yang bisa masuk | Sprint 12 (kode) dan 14 (pemasangan) |
 
-SRS v1.0 belum memuat kelima puluh sembilan revisi (revisi 5 di S14-17). SRS diperbarui sebelum UAT supaya checklist AC sesuai aplikasi.
+SRS v1.0 belum memuat keenam puluh revisi (revisi 5 di S14-17). SRS diperbarui sebelum UAT supaya checklist AC sesuai aplikasi.
 
 ## Menunggu jawaban Manajer
 
@@ -2297,6 +2325,8 @@ SRS v1.0 belum memuat kelima puluh sembilan revisi (revisi 5 di S14-17). SRS dip
 2026-11-26, disetujui Manajer sesuai perilaku di produksi. Semua butir di bawah dulu ada di "Menunggu jawaban Manajer" dan fiturnya sudah di produksi (sampai revisi 50). Sprint 13 menguji aturan ini sebagai keputusan tetap.
 
 - Sesi: umur mutlak 9 jam sejak login, tanpa idle timeout (revisi 8, menggantikan 12 jam dan idle 30 menit dari revisi 5).
+- Pengecualian sesi 9 jam untuk akun layanan cocom (2026-12-08, revisi 60): akun yang ditandai akun layanan oleh Admin manusia tidak punya umur mutlak di server; cookie-nya diperpanjang otomatis sampai batas browser 400 hari. Pencabutan lewat "Cabut semua sesi", nonaktif, reset password, atau mematikan penanda. Akun lain tetap 9 jam mutlak.
+- Akun layanan cocom boleh menjadi PIC task dan penerima sub task (2026-12-08, revisi 60), karena cocom akan diberi task, misalnya review video. Ia tetap muncul di pilihan PIC seperti Manajer lain, berlabel "AI".
 - Label awal dan pengguna awal: sesuai data yang sudah ada di produksi.
 - Berkas .ppt lama tetap ada di daftar izin lampiran.
 - Kolom Completed di papan hanya menampilkan task 7 hari terakhir.

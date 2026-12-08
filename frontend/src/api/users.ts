@@ -15,6 +15,8 @@ export type UserItem = {
   last_login_at: string | null
   job_title: string | null
   avatar_id: string | null
+  // Revisi 60: akun layanan (agen AI cocom), berperan Manajer dengan sesi tanpa umur mutlak.
+  is_service: boolean
 } & UserAccess
 
 // Akses tambahan per pengguna (revisi 38). Tersimpan hanya untuk Staf; Manajer selalu punya keduanya.
@@ -45,6 +47,16 @@ export function setUserActive(id: number, active: boolean) {
 
 export function resetUserPassword(id: number, password: string) {
   return apiPost<void>(`/users/${id}/reset-password`, { password })
+}
+
+// Revisi 60: mengakhiri semua sesi akun itu, termasuk WebSocket yang sedang terbuka.
+export function revokeSessions(id: number) {
+  return apiPost<void>(`/users/${id}/revoke-sessions`)
+}
+
+// Revisi 60: penanda akun layanan, hanya Admin manusia (dicek server).
+export function setUserService(id: number, on: boolean) {
+  return apiPost<void>(`/users/${id}/service`, { on })
 }
 
 export function unlockUser(id: number) {
