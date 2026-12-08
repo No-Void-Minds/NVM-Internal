@@ -126,10 +126,10 @@ func TestRevisiPICTaskMembukaSubTask(t *testing.T) {
 
 	v := toReady()
 	d, _ := f.svc.Get(ctx, id)
-	if got := TaskRevisionChoices(f.manager.Role, false, Ready, d.Subtasks); len(got) != 2 {
+	if got := TaskRevisionChoices(f.manager.Role, false, false, Ready, d.Subtasks); len(got) != 2 {
 		t.Fatalf("pilihan revisi Manajer %d, mau 2", len(got))
 	}
-	if RevisionNoteRequired(f.stafC.Role, false, true) || !RevisionNoteRequired(f.stafA.Role, true, false) {
+	if RevisionNoteRequired(f.stafC.Role, false, true, false) || !RevisionNoteRequired(f.stafA.Role, true, false, false) {
 		t.Fatal("catatan wajib untuk PIC task, opsional untuk jalur PIC sub task")
 	}
 	if _, err := f.svc.Move(ctx, f.manager, id, v, OnProgress, "", []int64{a}); err == nil {

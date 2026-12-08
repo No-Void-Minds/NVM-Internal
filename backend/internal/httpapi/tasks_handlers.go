@@ -199,11 +199,12 @@ func (s *Server) getTask(c *gin.Context) {
 		Series:         seriesOf(d, time.Now()),
 		History:        make([]historyItem, 0, len(d.History)),
 	}
-	out.Can, out.RevisionSubtasks = task.MoveOptions(actor.Role, d.IsPIC(actor.ID), t.RequestedBy == actor.ID,
+	isCreator := t.RequestedBy == actor.ID
+	out.Can, out.RevisionSubtasks = task.MoveOptions(actor.Role, d.IsPIC(actor.ID), isCreator,
 		d.MySubtasks(actor.ID), task.Status(t.Status))
-	out.RevisionNoteRequired = task.RevisionNoteRequired(actor.Role, d.IsPIC(actor.ID), len(d.MySubtasks(actor.ID)) > 0)
+	out.RevisionNoteRequired = task.RevisionNoteRequired(actor.Role, d.IsPIC(actor.ID), len(d.MySubtasks(actor.ID)) > 0, isCreator)
 	if out.RevisionNoteRequired {
-		out.RevisionSubtasks = task.TaskRevisionChoices(actor.Role, d.IsPIC(actor.ID), task.Status(t.Status), d.Subtasks)
+		out.RevisionSubtasks = task.TaskRevisionChoices(actor.Role, d.IsPIC(actor.ID), isCreator, task.Status(t.Status), d.Subtasks)
 	}
 	out.SubtaskPICs = detailSubtaskPICs(d)
 	for _, h := range d.History {

@@ -2046,6 +2046,26 @@ Audit operasi garis (sebelum revisi 55):
 
 **Hasil:** revisi 58 selesai, dirilis ke produksi 2026-12-01 bersama 57a sampai 57d1, commit `ac1cb3a`; migrasi produksi di versi 30, grants tidak berubah.
 
+## Sprint 12t: Pembuat task menyetujui task buatannya (revisi 62)
+
+**Tujuan:** pembuat task (`requested_by`) menyetujui task buatannya seperti Manajer: Ready ke Completed, dan Ready kembali ke On Progress, juga bila ia sekaligus PIC.
+
+**Aturan sebelum revisi 62 (dari kode, `CheckTransition` di `backend/internal/task/transition.go` dan `Move` di `move.go`):**
+- Requested ke On Progress dan On Progress ke Ready: Manajer, Staf PIC task, Staf PIC sub task (revisi 17). On Progress ke Ready ditolak bila masih ada sub task yang belum dicentang.
+- Ready ke On Progress (revisi): Manajer dan Staf PIC task dengan catatan wajib (boleh memilih sub task tercentang mana pun untuk dibuka lagi, revisi 34); Staf yang hanya PIC sub task lewat jalur revisi sub task (memilih sub task miliknya, alasan opsional, revisi 22).
+- Ready ke Completed dan Completed ke On Progress (buka kembali): hanya Manajer.
+- Admin tidak boleh satu pun (FR-TASK-19). Perpindahan lain (mis. Requested langsung ke Completed) tidak ada di alur, 409.
+- Pembuat Staf tidak punya hak perpindahan apa pun sebagai pembuat; hak ubah dan hapusnya (revisi 58) tidak menyentuh status.
+
+- [x] S12t-01 `CheckTransition` menerima `isCreator`: Staf pembuat boleh Ready ke Completed dan Ready ke On Progress (catatan wajib, jalur revisi biasa dengan pilihan sub task tercentang mana pun, sama dengan Manajer). Pembuat yang juga PIC sub task memakai jalur revisi biasa, bukan jalur revisi sub task. `Move` menghitung pembuat dari baris task yang sudah dikunci di transaksi.
+- [x] S12t-02 `move_to`, `revision_note_required`, dan pilihan sub task revisi di detail task, papan, dan Arsip ikut menghitung pembuat, jadi tombol "Tandai Completed" dan "Kembalikan untuk revisi" di detail dan pilihan pindah atau seret di papan muncul tanpa perubahan frontend. Siaran papan revisi 47 jalan lewat rute `POST /api/tasks/:id/move` yang sama; audit log dan riwayat task mencatat pembuat sebagai pelakunya.
+- [x] S12t-03 Test: `TestPembuatMenyetujui` (unit, semua kombinasi pembuat dengan PIC task, PIC sub task, atau tanpa keduanya), `TestPembuatMenyetujuiTask` (DB: pembuat menutup dan mengembalikan, Staf lain dan PIC bukan pembuat ditolak, buka kembali oleh pembuat ditolak, pembuat sekaligus PIC, Manajer tidak berubah, audit per pelaku), E2E `scripts/e2e/uji-r62.mjs` (1280 px, termasuk papan Manajer yang ikut tanpa muat ulang).
+
+**Keputusan:**
+- Pembuat hanya mendapat dua perpindahan dari Ready. Buka kembali task Completed tetap hanya Manajer, karena pembuat tidak boleh mengubah task Completed (revisi 58). Memulai task dan menandai Ready tetap hak PIC.
+- Admin pembuat (task hasil impor Excel bisa punya `requested_by` Admin) tetap tidak boleh memindah task (FR-TASK-19).
+- Pesan 403 tetap "Kamu tidak punya hak memindahkan task ini ke Completed." untuk Staf yang bukan pembuat; catatan revisi kosong dari pembuat ditolak 400 "Isi catatan revisi saat mengembalikan task ke On Progress.".
+
 ## Sprint 12s: Akun layanan untuk agen AI cocom (revisi 60)
 
 **Tujuan:** satu akun "cocom" (agen AI yang membuka aplikasi lewat browser) dengan akses gabungan Admin dan Manajer dan sesi yang tidak habis sendiri. Sesi tanpa batas hanya untuk akun layanan; aturan 9 jam akun lain tidak berubah.
@@ -2311,10 +2331,11 @@ Masih terbuka: uji restart Windows di PC tim (S14-18), salinan backup ke luar VM
 | 59 | 2026-12-02 | Font FF DIN untuk seluruh aplikasi termasuk Whiteboard dan ekspornya; berkas font tidak pernah masuk git atau image, dipasang read-only di produksi; pemakaian di produksi menunggu konfirmasi lisensi web | Sprint 12r |
 | 60 | 2026-12-08 | Akun layanan untuk agen AI cocom: akses gabungan Admin dan Manajer, sesi tanpa umur mutlak (sliding 400 hari) hanya untuk akun ini, cabut semua sesi dengan penutupan WebSocket seketika, pagar terhadap akun Admin manusia, label "AI" | Sprint 12s |
 | 61 | 2026-12-08 | Penanda akun layanan boleh diubah Manajer manusia juga, tidak hanya Admin; akun layanan dan akun sendiri tetap ditolak | Sprint 12s (S12s-10) |
+| 62 | 2026-12-08 | Task: pembuat task (requested_by) menyetujui task buatannya seperti Manajer, Ready ke Completed dan Ready kembali ke On Progress, juga bila sekaligus PIC; buka kembali Completed tetap hanya Manajer | Sprint 12t |
 | 33b | 2026-11-20 | Poles tampilan kartu Aktivitas: tombol rantai pindah ke celah antar isian dan jadi ikon kecil tanpa bingkai, tombol mati tidak dirender, jam tersambung menyatu dengan jam kepalanya, status simpan punya baris tetap, Tambah berkas di sel tabel tanpa bingkai | Sprint 12c |
 | 5 | 2026-11-16 | NVM-Internal publik di `https://novoidminds.xyz`, bukan LAN-only. NVM Launcher (`https://dash.novoidminds.xyz`) dan Remotion Studio (`https://studio.novoidminds.xyz`) di PC tim dijaga Caddy forward_auth ke NVM-Internal, jadi hanya akun NVM-Internal yang sudah login yang bisa masuk | Sprint 12 (kode) dan 14 (pemasangan) |
 
-SRS v1.0 belum memuat keenam puluh satu revisi (revisi 5 di S14-17). SRS diperbarui sebelum UAT supaya checklist AC sesuai aplikasi.
+SRS v1.0 belum memuat keenam puluh dua revisi (revisi 5 di S14-17). SRS diperbarui sebelum UAT supaya checklist AC sesuai aplikasi.
 
 ## Menunggu jawaban Manajer
 

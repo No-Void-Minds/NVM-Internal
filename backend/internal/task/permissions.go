@@ -45,7 +45,8 @@ func CanEditOwn(isCreator bool, status Status) bool {
 }
 
 // PermissionsFor menghitung hak pelaku. isSubtaskPIC hanya menambah perpindahan status (revisi 17);
-// isCreator menambah ubah, hapus, dan hentikan pengulangan selama task belum Completed (revisi 58).
+// isCreator menambah ubah, hapus, dan hentikan pengulangan selama task belum Completed (revisi 58), serta Ready ke
+// Completed dan Ready ke On Progress (revisi 62).
 func PermissionsFor(role Role, isPIC, isSubtaskPIC, isCreator bool, status Status) Can {
 	manager := role == RoleManager
 	contributor := manager || (role == RoleStaff && isPIC)
@@ -67,7 +68,7 @@ func PermissionsFor(role Role, isPIC, isSubtaskPIC, isCreator bool, status Statu
 	}
 	for _, to := range []Status{Requested, OnProgress, Ready, Completed} {
 		// Catatan diisi sembarang supaya aturan wajib-catatan tidak menyembunyikan tujuan yang sebenarnya boleh.
-		if _, err := CheckTransition(role, isPIC, isSubtaskPIC, status, to, "catatan"); err == nil {
+		if _, err := CheckTransition(role, isPIC, isSubtaskPIC, isCreator, status, to, "catatan"); err == nil {
 			c.MoveTo = append(c.MoveTo, to)
 		}
 	}
@@ -87,7 +88,7 @@ type SubtaskRef struct {
 func MoveOptions(role Role, isPIC, isCreator bool, mine []sqlc.ListMySubtasksRow, status Status) (Can, []SubtaskRef) {
 	can := PermissionsFor(role, isPIC, len(mine) > 0, isCreator, status)
 	choices := []SubtaskRef{}
-	if !IsSubtaskRevision(role, isPIC, len(mine) > 0, status, OnProgress) {
+	if !IsSubtaskRevision(role, isPIC, len(mine) > 0, isCreator, status, OnProgress) {
 		return can, choices
 	}
 	for _, m := range mine {

@@ -45,8 +45,9 @@ func (s *Service) Move(ctx context.Context, actor Actor, id string, version int3
 		}
 
 		from := Status(cur.Status)
-		subtaskRevision := IsSubtaskRevision(actor.Role, isPIC, len(mine) > 0, from, to)
-		cleanNote, err := CheckTransition(actor.Role, isPIC, len(mine) > 0, from, to, note)
+		isCreator := cur.RequestedBy == actor.ID
+		subtaskRevision := IsSubtaskRevision(actor.Role, isPIC, len(mine) > 0, isCreator, from, to)
+		cleanNote, err := CheckTransition(actor.Role, isPIC, len(mine) > 0, isCreator, from, to, note)
 		switch {
 		case errors.Is(err, ErrInvalidTransition):
 			return ErrInvalidMove
@@ -61,7 +62,7 @@ func (s *Service) Move(ctx context.Context, actor Actor, id string, version int3
 		case err != nil:
 			return err
 		}
-		// Jalur revisi biasa (PIC task dan Manajer; CheckTransition sudah memastikan haknya). Revisi 34 memberi
+		// Jalur revisi biasa (PIC task, pembuat, dan Manajer; CheckTransition sudah memastikan haknya). Revisi 34 memberi
 		// mereka pilihan membuka lagi sub task tercentang mana pun, karena sekarang mereka juga boleh mencentangnya.
 		taskRevision := !subtaskRevision && from == Ready && to == OnProgress
 		if !subtaskRevision && !taskRevision && len(subtaskIDs) > 0 {
@@ -170,16 +171,17 @@ func doneRefs(subs []SubtaskView) []SubtaskRef {
 	return out
 }
 
-// TaskRevisionChoices: sub task tercentang yang boleh dibuka lagi PIC task atau Manajer saat mengembalikan Ready
-// ke On Progress (revisi 34). Kosong untuk yang lain; jalur PIC sub task memakai pilihan dari MoveOptions.
-func TaskRevisionChoices(role Role, isPIC bool, status Status, subs []SubtaskView) []SubtaskRef {
-	if status != Ready || !(role == RoleManager || (role == RoleStaff && isPIC)) {
+// TaskRevisionChoices: sub task tercentang yang boleh dibuka lagi PIC task, pembuat (revisi 62), atau Manajer saat
+// mengembalikan Ready ke On Progress (revisi 34). Kosong untuk yang lain; jalur PIC sub task memakai pilihan dari
+// MoveOptions.
+func TaskRevisionChoices(role Role, isPIC, isCreator bool, status Status, subs []SubtaskView) []SubtaskRef {
+	if status != Ready || !(role == RoleManager || (role == RoleStaff && (isPIC || isCreator))) {
 		return []SubtaskRef{}
 	}
 	return doneRefs(subs)
 }
 
 // RevisionNoteRequired: catatan revisi wajib di semua jalur Ready ke On Progress kecuali jalur PIC sub task.
-func RevisionNoteRequired(role Role, isPIC, isSubtaskPIC bool) bool {
-	return !IsSubtaskRevision(role, isPIC, isSubtaskPIC, Ready, OnProgress)
+func RevisionNoteRequired(role Role, isPIC, isSubtaskPIC, isCreator bool) bool {
+	return !IsSubtaskRevision(role, isPIC, isSubtaskPIC, isCreator, Ready, OnProgress)
 }
