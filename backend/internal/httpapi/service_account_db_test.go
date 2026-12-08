@@ -59,15 +59,15 @@ func (c *clockServer) advance(d time.Duration) {
 // serviceTeam: Admin manusia, Manajer, Staf, dan akun layanan uji yang penandanya dinyalakan Admin lewat API.
 type serviceTeam struct {
 	*clockServer
-	admin, manager, staff, service *http.Client
-	adminID, staffID, serviceID    int64
+	admin, manager, staff, service         *http.Client
+	adminID, managerID, staffID, serviceID int64
 }
 
 func newServiceTeam(t *testing.T) serviceTeam {
 	t.Helper()
 	cs := startClockServer(t)
 	adminID := testdb.User(t, cs.pool, "admin.uji", "admin", cs.division, true)
-	testdb.User(t, cs.pool, "manajer.uji", "manager", cs.division, true)
+	managerID := testdb.User(t, cs.pool, "manajer.uji", "manager", cs.division, true)
 	staffID := testdb.User(t, cs.pool, "staf.uji", "staff", cs.division, true)
 	serviceID := testdb.User(t, cs.pool, "cocom.uji", "staff", cs.division, true)
 	admin := cs.login(t, "admin.uji", testdb.Password)
@@ -75,7 +75,7 @@ func newServiceTeam(t *testing.T) serviceTeam {
 		t.Fatalf("Admin menyalakan penanda layanan: %d", code)
 	}
 	return serviceTeam{
-		clockServer: cs, admin: admin, adminID: adminID, staffID: staffID, serviceID: serviceID,
+		clockServer: cs, admin: admin, adminID: adminID, managerID: managerID, staffID: staffID, serviceID: serviceID,
 		manager: cs.login(t, "manajer.uji", testdb.Password),
 		staff:   cs.login(t, "staf.uji", testdb.Password),
 		service: cs.login(t, "cocom.uji", testdb.Password),
@@ -204,18 +204,47 @@ func TestPagarAkunLayanan(t *testing.T) {
 	if code := tm.call(t, tm.service, http.MethodPost, staff+"/reset-password", `{"password":"rahasia-baru-1"}`); code != http.StatusNoContent {
 		t.Errorf("akun layanan reset Staf: %d", code)
 	}
-	// Penanda: Manajer ditolak, Admin ke akunnya sendiri ditolak, tercatat di audit log.
-	if code := tm.call(t, tm.manager, http.MethodPost, staff+"/service", `{"on":true}`); code != http.StatusForbidden {
-		t.Errorf("Manajer mengubah penanda: %d, mau 403", code)
+	// Penanda (revisi 61): Admin dan Manajer manusia boleh, akun layanan dan akun sendiri ditolak 403, Staf ditolak,
+	// dan setiap perubahan tercatat dengan pelakunya.
+	if code := tm.call(t, tm.manager, http.MethodPost, staff+"/service", `{"on":true}`); code != http.StatusNoContent {
+		t.Errorf("Manajer menyalakan penanda: %d, mau 204", code)
 	}
-	if code := tm.call(t, tm.admin, http.MethodPost, admin+"/service", `{"on":true}`); code != http.StatusConflict {
-		t.Errorf("Admin menandai dirinya: %d, mau 409", code)
+	if code := tm.call(t, tm.manager, http.MethodPost, staff+"/service", `{"on":false}`); code != http.StatusNoContent {
+		t.Errorf("Manajer mematikan penanda: %d, mau 204", code)
 	}
-	var n int
-	if err := tm.pool.QueryRow(context.Background(),
-		`SELECT count(*) FROM audit_logs WHERE action = 'user_service_on' AND entity_id = $1 AND user_id = $2`,
-		fmt.Sprint(tm.serviceID), tm.adminID).Scan(&n); err != nil || n != 1 {
-		t.Fatalf("audit user_service_on: %d %v", n, err)
+	for _, tc := range []struct {
+		name string
+		c    *http.Client
+		path string
+	}{
+		{"Admin menandai dirinya", tm.admin, admin + "/service"},
+		{"Manajer menandai dirinya", tm.manager, fmt.Sprintf("/api/users/%d/service", tm.managerID)},
+		{"akun layanan mematikan penandanya", tm.service, fmt.Sprintf("/api/users/%d/service", tm.serviceID)},
+		{"akun layanan mengubah penanda Staf", tm.service, staff + "/service"},
+	} {
+		if code := tm.call(t, tc.c, http.MethodPost, tc.path, `{"on":true}`); code != http.StatusForbidden {
+			t.Errorf("%s: %d, mau 403", tc.name, code)
+		}
+	}
+	testdb.User(t, tm.pool, "staf.lain", "staff", tm.division, true)
+	stafLain := tm.login(t, "staf.lain", testdb.Password)
+	if code := tm.call(t, stafLain, http.MethodPost, staff+"/service", `{"on":true}`); code != http.StatusForbidden {
+		t.Errorf("Staf mengubah penanda: %d, mau 403", code)
+	}
+	audit := func(action string, actor int64, target int64) int {
+		var n int
+		if err := tm.pool.QueryRow(context.Background(),
+			`SELECT count(*) FROM audit_logs WHERE action = $1 AND entity_id = $2 AND user_id = $3`,
+			action, fmt.Sprint(target), actor).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := audit("user_service_on", tm.adminID, tm.serviceID); n != 1 {
+		t.Errorf("audit user_service_on oleh Admin: %d", n)
+	}
+	if on, off := audit("user_service_on", tm.managerID, tm.staffID), audit("user_service_off", tm.managerID, tm.staffID); on != 1 || off != 1 {
+		t.Errorf("audit penanda oleh Manajer: on %d off %d", on, off)
 	}
 }
 

@@ -205,7 +205,7 @@ function actionsFor(u: UserItem): MenuItem[] {
     items.push({ label: 'Nonaktifkan', danger: true, action: () => openDeactivate(u) })
   }
   // Revisi 60: cabut semua sesi (juga akun layanan, yang sesinya tidak berakhir sendiri), dan penanda akun layanan
-  // yang hanya bisa diubah Admin manusia. Hak akhirnya dicek server.
+  // yang bisa diubah Admin dan Manajer manusia (revisi 61), bukan untuk akun sendiri. Hak akhirnya dicek server.
   if (u.status !== 'nonaktif') {
     items.push({
       label: 'Cabut semua sesi',
@@ -214,7 +214,8 @@ function actionsFor(u: UserItem): MenuItem[] {
         quickAction(() => revokeSessions(u.id), `Semua sesi ${u.name} dicabut. Ia harus masuk lagi.`, u.id),
     })
   }
-  if (session.user?.role === 'admin' && !session.user.is_service && u.id !== session.user.id) {
+  const me = session.user
+  if (me && (me.role === 'admin' || me.role === 'manager') && !me.is_service && u.id !== me.id) {
     items.push(
       u.is_service
         ? {

@@ -105,6 +105,33 @@ try {
   expect((await badge.textContent()).trim().startsWith("AI"), "teks label", await badge.textContent());
   expect((await rowEl.textContent()).includes("Manajer"), "akun layanan berperan Manajer", await rowEl.textContent());
 
+  // Revisi 61: Manajer manusia juga melihat menu penanda dan bisa mengubahnya; penanda akunnya sendiri ditolak 403.
+  const man = await session(browser, BASE, "manajer");
+  const mApi = await api(browser, BASE, man.state);
+  try {
+    const mMe = (await mApi.call("GET", "/auth/me")).body.user;
+    const pm = await (await browser.newContext({ storageState: man.state, viewport: { width: 1280, height: 800 } })).newPage();
+    pm.on("pageerror", (e) => errors.push(String(e)));
+    await pm.goto(BASE + "/pengguna");
+    const mRow = pm.locator("tr", { hasText: USERNAME });
+    await mRow.waitFor({ timeout: 10000 });
+    await mRow.getByRole("button", { name: /Aksi/ }).click();
+    expect(await pm.getByRole("menuitem", { name: "Matikan akun layanan" }).isVisible(), "menu penanda untuk Manajer", "menu tidak tampil");
+    await pm.keyboard.press("Escape");
+    const ownRow = pm.locator("tr", { hasText: mMe.username });
+    await ownRow.getByRole("button", { name: /Aksi/ }).click();
+    expect((await pm.getByRole("menuitem", { name: /akun layanan/ }).count()) === 0, "tanpa menu penanda untuk diri sendiri", "menu tampil di akun sendiri");
+    await pm.keyboard.press("Escape");
+    await pm.close();
+    const off = await mApi.call("POST", `/users/${cocomID}/service`, { on: false });
+    const on = await mApi.call("POST", `/users/${cocomID}/service`, { on: true });
+    expect(off.status === 204 && on.status === 204, "Manajer mengubah penanda", `${off.status} ${on.status}`);
+    const self = await mApi.call("POST", `/users/${mMe.id}/service`, { on: true });
+    expect(self.status === 403 && /akunmu sendiri/.test(JSON.stringify(self.body)), "Manajer menandai dirinya ditolak", `${self.status} ${JSON.stringify(self.body)}`);
+  } finally {
+    await mApi.ctx.close();
+  }
+
   const meC = (await call(cocom, "GET", "/auth/me")).body.user;
   expect(meC.is_service === true && meC.role === "manager", "/auth/me akun layanan", JSON.stringify({ s: meC.is_service, r: meC.role }));
 
@@ -124,6 +151,7 @@ try {
     ["nonaktifkan Admin", "POST", `/users/${adminRow.id}/deactivate`, undefined],
     ["ubah profil Admin", "PUT", `/users/${adminRow.id}`, { name: adminRow.name, role: "admin", division_id: adminRow.division_id }],
     ["penanda layanan sendiri", "POST", `/users/${cocomID}/service`, { on: false }],
+    ["penanda layanan Staf", "POST", `/users/${(await call(sApi.ctx, "GET", "/auth/me")).body.user.id}/service`, { on: true }],
   ]) {
     const r = await call(cocom, method, url, data);
     expect(r.status === 403 && /Admin|layanan/.test(r.body?.message ?? r.body?.error?.message ?? JSON.stringify(r.body)), `pagar ${name}`, `${r.status} ${JSON.stringify(r.body)}`);

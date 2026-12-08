@@ -197,11 +197,15 @@ type serviceRequest struct {
 	On *bool `json:"on"`
 }
 
-// setUserService menyalakan atau mematikan penanda akun layanan (revisi 60). Hanya Admin manusia: akun layanan
-// lolos pemeriksaan Admin di requireRole, jadi pemeriksaan di sini memakai peran dan penanda langsung.
+// setUserService menyalakan atau mematikan penanda akun layanan (revisi 60). Admin dan Manajer manusia saja (revisi
+// 61): akun layanan berperan Manajer dan lolos pemeriksaan Admin di requireRole, jadi pemeriksaan di sini memakai
+// peran dan penanda langsung. Akun sendiri ditolak di account.SetService.
 func (s *Server) setUserService(c *gin.Context) {
-	if u := currentUser(c); u.Role != sqlc.UserRoleAdmin || u.IsService {
-		writeError(c, http.StatusForbidden, CodeForbidden, "Hanya Admin yang bisa mengubah penanda akun layanan.")
+	if u := currentUser(c); u.IsService {
+		writeError(c, http.StatusForbidden, CodeForbidden, "Akun layanan tidak bisa mengubah penanda akun layanan, termasuk penandanya sendiri.")
+		return
+	} else if u.Role != sqlc.UserRoleAdmin && u.Role != sqlc.UserRoleManager {
+		writeError(c, http.StatusForbidden, CodeForbidden, "Hanya Admin dan Manajer yang bisa mengubah penanda akun layanan.")
 		return
 	}
 	id, ok := pathID(c)
@@ -263,7 +267,7 @@ func (s *Server) writeAccountError(c *gin.Context, err error) {
 	case errors.Is(err, account.ErrServiceSelf):
 		writeError(c, http.StatusForbidden, CodeForbidden, "Akun layanan tidak bisa mengubah peran atau penanda layanannya sendiri.")
 	case errors.Is(err, account.ErrServiceSelfSet):
-		writeError(c, http.StatusConflict, CodeConflict, "Kamu tidak bisa mengubah penanda akun layanan untuk akunmu sendiri.")
+		writeError(c, http.StatusForbidden, CodeForbidden, "Kamu tidak bisa mengubah penanda akun layanan untuk akunmu sendiri.")
 	case errors.Is(err, account.ErrLastManager):
 		writeError(c, http.StatusConflict, CodeConflict, "Harus ada minimal satu Admin atau Manajer yang aktif.")
 	case errors.Is(err, account.ErrDivisionNotFound):

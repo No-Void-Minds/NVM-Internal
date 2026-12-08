@@ -367,9 +367,10 @@ func (s *Service) RevokeSessions(ctx context.Context, actor Actor, id int64) err
 	})
 }
 
-// SetService menyalakan atau mematikan penanda akun layanan (revisi 60). Hanya Admin manusia; handler memeriksa
-// perannya sebelum memanggil. Menyalakan menjadikan akun Manajer tanpa akses tambahan tersimpan. Akun sendiri
-// ditolak, supaya Admin tidak tanpa sengaja menurunkan dirinya menjadi Manajer.
+// SetService menyalakan atau mematikan penanda akun layanan (revisi 60). Hanya Admin dan Manajer manusia (revisi 61);
+// handler memeriksa perannya sebelum memanggil. Menyalakan menjadikan akun Manajer tanpa akses tambahan tersimpan.
+// Akun sendiri ditolak, supaya pengelola tidak tanpa sengaja menjadikan dirinya akun layanan (dan Admin turun menjadi
+// Manajer).
 func (s *Service) SetService(ctx context.Context, actor Actor, id int64, on bool) error {
 	if id == actor.ID {
 		return ErrServiceSelfSet
