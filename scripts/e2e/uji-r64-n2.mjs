@@ -7,6 +7,9 @@
 //   3. Peminta menerima alasan penolakan di lonceng; riwayat task mencatat permintaan dan penolakan beserta alasannya.
 //   4. Pembuat menghapus task dari bagian permintaan: semua permintaan terbuka selesai dan pemintanya diberi kabar.
 //   5. API: 409 permintaan ganda, 403 bukan PIC.
+//   6. (N5, titipan N2) "Minta dihapus" yang masih terbuka saat task disetujui ke Completed ditutup, dan lonceng
+//      peminta menampilkan "Permintaanmu ditutup karena task sudah Completed.". "Minta dicek" tidak dipakai di sini:
+//      Manajer yang memindah status lebih dulu menindaklanjutinya (done).
 //
 // Cara menjalankan (dari scripts/e2e):
 //   E2E_BASE=http://localhost:5175 node uji-r64-n2.mjs
@@ -34,6 +37,13 @@ const errors = [];
 
 const taskOf = async (id) => (await mApi.call("GET", `/tasks/${id}`)).body?.task;
 const notifs = async (apiCtx) => (await apiCtx.call("GET", "/notifications?limit=50")).body;
+async function moveTo(apiCtx, id, path) {
+  for (const to of path) {
+    const t = await taskOf(id);
+    const r = await apiCtx.call("POST", `/tasks/${id}/move`, { version: t.version, to });
+    if (r.status !== 200) throw new Error(`pindah ke ${to}: ${r.status} ${JSON.stringify(r.body)}`);
+  }
+}
 const latest = (list, kind, id) => list.items.find((n) => n.kind === kind && n.task_id === id);
 
 try {
@@ -153,6 +163,27 @@ try {
     const done = (await notifs(sApi)).items.filter((n) => n.kind === "request_done" && n.task_id === id);
     expect(done.length === 2 && done.every((n) => n.request?.status === "done"), W, `kabar selesai setelah hapus: ${done.length}`);
     expect(!(await taskOf(id)), W, "task belum terhapus");
+
+    // 6. Ditutup karena Completed.
+    const done2 = await mApi.call("POST", "/tasks", { title: `E2E r64 N2 ${stamp} ${width} selesai`, urgency: "low", pic_ids: [staf.user.id] });
+    const id2 = done2.body.id;
+    made.push(id2);
+    await sApi.call("POST", `/tasks/${id2}/requests`, { kind: "delete", reason: "Tidak jadi dipakai" });
+    await moveTo(sApi, id2, ["on_progress", "ready"]);
+    await moveTo(mApi, id2, ["completed"]);
+    const closed = latest(await notifs(sApi), "request_done", id2);
+    expect(closed?.request?.status === "closed", W, `status permintaan setelah Completed: ${JSON.stringify(closed?.request)}`);
+    await sPage.goto(`${BASE}/timeline`);
+    const sBell = sPage.getByTestId("notif-bell");
+    await sBell.waitFor();
+    await sBell.click();
+    const closedItem = sPage.getByTestId("notif-panel").getByTestId("notif-item").filter({ hasText: id2 }).filter({ hasText: "Permintaanmu" });
+    await closedItem.first().waitFor({ timeout: 5000 }).catch(() => {});
+    const closedText = (await closedItem.first().textContent().catch(() => "")) ?? "";
+    expect(closedText.includes("Permintaanmu ditutup karena task sudah Completed."), W, `teks lonceng: ${closedText}`);
+    expect(!closedText.includes("sudah ditindaklanjuti"), W, "teks lama ditindaklanjuti masih tampil");
+    const lay3 = await layout(sPage);
+    expect(!lay3.overflow && lay3.small.length === 0, W, `tata letak panel peminta ${JSON.stringify(lay3)}`);
 
     await sCtx.close();
     await mCtx.close();

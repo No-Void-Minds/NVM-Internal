@@ -239,7 +239,7 @@ Tidak ada direktif yang perlu dibuka.
 - `fetch` dari service worker hanya ke origin sendiri.
 - Ikon notifikasi dari origin sendiri.
 
-Uji E2E memeriksa bahwa tidak ada pelanggaran CSP di konsol saat berlangganan.
+Uji E2E `scripts/e2e/uji-r64-csp.mjs` memeriksa bahwa tidak ada pelanggaran CSP saat berlangganan, di build produksi dengan header nginx (N5).
 
 ### Dampak ke jaringan keluar VM
 
@@ -420,4 +420,7 @@ Pilihan bawaan ada di kurung. Rifky memilih semua pilihan bawaan (lihat Riwayat 
 - 2026-12-09, N4: penerima Ready sama dengan `task_ready` (pembuat yang masih di divisi task, Manajer dan SPV aktif divisi task). Akun nonaktif dan orang yang mematikan "Ingatkan saya tentang task terbengkalai" dilewati; sakelar itu mematikan pengingat di lonceng dan push. Kotak "Pengingat task terbengkalai" di bagian "Kirim ke perangkat" hanya mematikan push-nya.
 - 2026-12-09, N4: pengaturan push per kelompok: Jadi PIC (`pic_task`, `pic_subtask`), Ready (`task_ready`), Revisi dan Completed (`task_revision`, `task_completed`), Permintaan (keempat jenis `request_*`), Pengingat (`reminder_stale`). Push permintaan boleh dimatikan; di lonceng permintaan selalu tampil. Server menyimpan daftar jenis berurutan tanpa duplikat dan menolak jenis yang tidak dikenal (400).
 - 2026-12-09, N4: `NOTIF_REMINDER` hanya menerima `on` (bawaan) atau `off`; nilai lain membuat backend menolak start, supaya salah ketik tidak diam-diam menyalakan atau mematikan pengingat.
-
+- 2026-12-09, sesudah N4 (diputuskan Rifky): produksi dirilis dengan `NOTIF_REMINDER=off`. Pengingat dinyalakan (`on`) setelah tim dikabari dan task lama dirapikan, supaya rilis pertama tidak mengirim pengingat ke semua task lama sekaligus. Langkahnya, termasuk perkiraan jumlah task yang akan diingatkan, ada di runbook bagian 12 "Rilis pertama revisi 64".
+- 2026-12-09, N5: uji E2E dipecah per tahap (`uji-r64-n1.mjs` sampai `uji-r64-n4.mjs`) ditambah `uji-r64-csp.mjs`, bukan satu `uji-r64.mjs` seperti rencana bagian 10. Isi rencana tercakup.
+- 2026-12-09, N5: cek CSP di N3 berjalan di dev Vite yang tidak memasang header CSP, jadi belum membuktikan apa pun. `uji-r64-csp.mjs` menyajikan build produksi dengan header yang dibaca langsung dari `frontend/nginx-security-headers.conf`, meneruskan `/api` dan WebSocket ke backend uji dengan Host asli, dan menyuntik satu script inline sebagai kontrol positif sebelum menghitung pelanggaran. Hasilnya nol pelanggaran, sesuai bagian 5: tidak ada direktif yang perlu dibuka.
+- 2026-12-09, N5: uji manual di perangkat nyata baru sebagian. Rifky sudah melihat notifikasi di Notification Center Windows (N3). Klik notifikasi membuka task, "Matikan" menghentikan notifikasi, dan Chrome serta Firefox tetap diuji Rifky di produksi setelah rilis.

@@ -799,3 +799,38 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml logs backend 
 
 Mematikan untuk semua orang: tambahkan `NOTIF_REMINDER=off` ke `deploy/.env`, lalu buat ulang backend di sesi SSH baru seperti langkah VAPID di atas. Nilai selain `on` dan `off` membuat backend menolak start. Setiap orang juga bisa mematikannya sendiri di Profil.
 
+**Rilis pertama revisi 64: pengingat mati dulu.** Bawaan `NOTIF_REMINDER` adalah `on`, dan run pertama mengingatkan semua task On Progress dan Ready yang sudah lama diam sekaligus. Karena itu produksi dirilis dengan pengingat mati, lalu dinyalakan setelah tim dikabari dan task lama dirapikan.
+
+1. Sebelum `./deploy/rilis.sh`:
+
+   ```bash
+   cd /srv/nvm-internal
+   grep -q '^NOTIF_REMINDER=' deploy/.env || echo 'NOTIF_REMINDER=off' >> deploy/.env
+   grep '^NOTIF_REMINDER=' deploy/.env   # harus NOTIF_REMINDER=off, tepat satu baris
+   ```
+
+2. Sesudah rilis, di sesi SSH baru:
+
+   ```bash
+   docker compose --env-file deploy/.env -f deploy/docker-compose.yml logs backend | grep 'pengingat task terbengkalai mati'
+   ```
+
+   Baris itu harus ada. Bila tidak ada, backend masih memakai `on`: ubah `deploy/.env` dan buat ulang backend sebelum pukul 08.00 hari kerja berikutnya.
+
+3. Kabari tim (isi pengingat, ambang 3 dan 2 hari kerja, jam kirim, cara mematikannya di Profil), lalu rapikan task lama: pindahkan, selesaikan, atau hapus task On Progress dan Ready yang memang sudah tidak dikerjakan.
+
+4. Perkiraan jumlah task yang akan diingatkan pada run pertama, hanya baca. Ambangnya dihitung hari kalender, jadi hasilnya perkiraan atas (lebih banyak atau sama dengan yang sebenarnya):
+
+   ```bash
+   docker exec -i -e PGOPTIONS="-c default_transaction_read_only=on" nvm-internal-postgres      psql -U nvm_internal_migrator -d nvm_internal_prod <<'SQL'
+   SELECT t.status, count(*) AS task
+   FROM tasks t
+   WHERE NOT t.is_deleted AND t.status IN ('on_progress', 'ready')
+     AND coalesce((SELECT max(a.occurred_at) FROM audit_logs a WHERE a.entity = 'task' AND a.entity_id = t.id), t.created_at)
+         < now() - CASE t.status WHEN 'on_progress' THEN interval '3 days' ELSE interval '2 days' END
+   GROUP BY t.status;
+   SQL
+   ```
+
+5. Bila jumlahnya sudah wajar, nyalakan: ubah barisnya menjadi `NOTIF_REMINDER=on` (`sed -i 's/^NOTIF_REMINDER=.*/NOTIF_REMINDER=on/' deploy/.env`), buat ulang backend di sesi SSH baru, lalu pastikan log tidak lagi memuat `pengingat task terbengkalai mati`. Pengingat pertama terkirim pada hari kerja itu juga bila sudah lewat pukul 08.00, atau pukul 08.00 hari kerja berikutnya.
+
