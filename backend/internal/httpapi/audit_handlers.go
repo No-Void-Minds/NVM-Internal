@@ -58,6 +58,18 @@ func (s *Server) listAuditLogs(c *gin.Context) {
 		}
 		f.ActorID = &id
 	}
+	switch v := c.Query("division"); v {
+	case "":
+	case "none":
+		f.NoDivision = true
+	default:
+		id, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			writeError(c, http.StatusBadRequest, CodeBadRequest, "Filter divisi tidak dikenal.")
+			return
+		}
+		f.Division = &id
+	}
 	if v := c.Query("page"); v != "" {
 		if f.Page, err = strconv.Atoi(v); err != nil || f.Page < 1 {
 			writeError(c, http.StatusBadRequest, CodeBadRequest, "Nomor halaman tidak dikenal.")

@@ -2139,7 +2139,6 @@ Yang diuji Sprint 13 dari O5 (rinciannya di `docs/organisasi.md` "Riwayat keputu
 - Manajer memberi akses Timeline dan Notes ke Staf divisi mana pun; SPV dan Staf tidak.
 
 **Menunggu jawaban Manajer (dipakai pilihan paling aman):**
-- O5: divisi yang masih punya akun aktif tidak bisa dinonaktifkan (dulu boleh, anggotanya tetap di divisi nonaktif). Dipilih karena sejak O4 divisi nonaktif tidak punya papan divisi baru dan tidak bisa dipilih di form; bila Manajer ingin perilaku lama, cukup buang pemeriksaan di `SetDivisionActive` dan dialognya.
 - Hak ubah Aktivitas mengikuti divisi orangnya saat ini, bukan divisi saat baris ditulis: Manajer divisi lama tidak lagi mengubah riwayat orang yang sudah pindah. Pilihan ini paling sempit; bila Manajer ingin riwayat tetap di divisi lama, `daily_activities.division_id` sudah tersedia.
 
 ## Sprint 12t: Pembuat task menyetujui task buatannya (revisi 62)
