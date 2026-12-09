@@ -14,12 +14,15 @@ import (
 )
 
 const bumpTokenVersion = `-- name: BumpTokenVersion :one
+WITH push_gone AS (DELETE FROM push_subscriptions WHERE user_id = $1)
 UPDATE users
 SET token_version = token_version + 1
-WHERE id = $1
+WHERE users.id = $1
 RETURNING token_version
 `
 
+// Sesi berakhir di semua perangkat, jadi langganan push akun ini ikut dihapus (revisi 64): perangkat yang
+// tidak login lagi tidak boleh terus menerima notifikasinya. Login ulang dengan akun yang sama mendaftarkannya lagi.
 func (q *Queries) BumpTokenVersion(ctx context.Context, id int64) (int32, error) {
 	row := q.db.QueryRow(ctx, bumpTokenVersion, id)
 	var token_version int32
@@ -28,11 +31,12 @@ func (q *Queries) BumpTokenVersion(ctx context.Context, id int64) (int32, error)
 }
 
 const changePassword = `-- name: ChangePassword :one
+WITH push_gone AS (DELETE FROM push_subscriptions WHERE user_id = $2)
 UPDATE users
 SET password_hash        = $1,
     must_change_password = false,
     token_version        = token_version + 1
-WHERE id = $2
+WHERE users.id = $2
 RETURNING token_version
 `
 
@@ -42,6 +46,8 @@ type ChangePasswordParams struct {
 }
 
 // token_version ikut naik supaya sesi di perangkat lain berakhir setelah password diganti.
+// Sesi berakhir di semua perangkat, jadi langganan push akun ini ikut dihapus (revisi 64): perangkat yang
+// tidak login lagi tidak boleh terus menerima notifikasinya. Login ulang dengan akun yang sama mendaftarkannya lagi.
 func (q *Queries) ChangePassword(ctx context.Context, arg ChangePasswordParams) (int32, error) {
 	row := q.db.QueryRow(ctx, changePassword, arg.PasswordHash, arg.ID)
 	var token_version int32

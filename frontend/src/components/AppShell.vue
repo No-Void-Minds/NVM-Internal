@@ -8,6 +8,7 @@ import NotificationBell from './NotificationBell.vue'
 import { useSessionStore } from '../stores/session'
 import { useLogout } from '../composables/useLogout'
 import { roleLabel, type Role } from '../utils/roles'
+import { refreshPush } from '../utils/pushDevice'
 
 type NavItem = { to: string; label: string; iconPath: string; roles?: Role[]; primary?: boolean }
 
@@ -72,6 +73,15 @@ const navItems: NavItem[] = [
 ]
 
 const session = useSessionStore()
+// Revisi 64 N3: sekali per akun yang login di tab ini. Memperbarui last_seen_at perangkat dan mendaftarkannya ulang
+// setelah sesi berakhir di server. Galat diabaikan: push hanya pelengkap lonceng.
+watch(
+  () => session.user?.id,
+  (id) => {
+    if (id) refreshPush(id).catch(() => {})
+  },
+  { immediate: true },
+)
 const route = useRoute()
 const { logout, loggingOut, logoutError } = useLogout()
 

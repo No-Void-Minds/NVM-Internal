@@ -3,6 +3,7 @@ import PageHeader from '../components/PageHeader.vue'
 import { ref } from 'vue'
 import { ApiError } from '../api/client'
 import ProfileForm from '../components/ProfileForm.vue'
+import PushDevices from '../components/PushDevices.vue'
 import { useSessionStore } from '../stores/session'
 import { useLogout } from '../composables/useLogout'
 import { MIN_PASSWORD_LENGTH, validateNewPassword } from '../utils/password'
@@ -16,6 +17,7 @@ const confirm = ref('')
 const submitting = ref(false)
 const error = ref<string | null>(null)
 const saved = ref(false)
+const pushDevices = ref<InstanceType<typeof PushDevices> | null>(null)
 
 async function submit() {
   if (submitting.value) return
@@ -30,6 +32,9 @@ async function submit() {
     next.value = ''
     confirm.value = ''
     saved.value = true
+    // Ganti password mengakhiri sesi di semua perangkat dan ikut menghapus langganan push akun ini (revisi 64), jadi
+    // perangkat ini didaftarkan ulang.
+    pushDevices.value?.reload()
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : 'Terjadi kesalahan yang tidak terduga. Coba lagi.'
   } finally {
@@ -102,6 +107,10 @@ async function submit() {
         {{ submitting ? 'Menyimpan...' : 'Simpan password' }}
       </button>
     </form>
+
+    <div class="mt-10 border-t border-line pt-6">
+      <PushDevices ref="pushDevices" />
+    </div>
 
     <!-- Di layar lebar tombol Keluar ada di header; di ponsel header tidak memuatnya. -->
     <div class="mt-10 border-t border-line pt-6 md:hidden">

@@ -35,9 +35,12 @@ WHERE u.id = @id;
 SELECT id FROM users WHERE is_service ORDER BY id;
 
 -- name: BumpTokenVersion :one
+-- Sesi berakhir di semua perangkat, jadi langganan push akun ini ikut dihapus (revisi 64): perangkat yang
+-- tidak login lagi tidak boleh terus menerima notifikasinya. Login ulang dengan akun yang sama mendaftarkannya lagi.
+WITH push_gone AS (DELETE FROM push_subscriptions WHERE user_id = @id)
 UPDATE users
 SET token_version = token_version + 1
-WHERE id = @id
+WHERE users.id = @id
 RETURNING token_version;
 
 -- name: GetPasswordHash :one
@@ -45,11 +48,14 @@ SELECT password_hash FROM users WHERE id = @id;
 
 -- name: ChangePassword :one
 -- token_version ikut naik supaya sesi di perangkat lain berakhir setelah password diganti.
+-- Sesi berakhir di semua perangkat, jadi langganan push akun ini ikut dihapus (revisi 64): perangkat yang
+-- tidak login lagi tidak boleh terus menerima notifikasinya. Login ulang dengan akun yang sama mendaftarkannya lagi.
+WITH push_gone AS (DELETE FROM push_subscriptions WHERE user_id = @id)
 UPDATE users
 SET password_hash        = @password_hash,
     must_change_password = false,
     token_version        = token_version + 1
-WHERE id = @id
+WHERE users.id = @id
 RETURNING token_version;
 
 -- name: InsertAuditLog :exec

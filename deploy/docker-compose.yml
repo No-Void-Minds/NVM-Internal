@@ -36,6 +36,11 @@ services:
       # Kunci publik age; kosong berarti dump database tidak diunggah ke Drive.
       DRIVE_BACKUP_AGE_RECIPIENT: ${DRIVE_BACKUP_AGE_RECIPIENT:-}
       DRIVE_STAGING_DIR: /data/drive-staging
+      # Web Push (revisi 64). Dibuat dengan `backend vapid` langsung ke deploy/.env; kosong berarti push mati dan
+      # lonceng tetap jalan. PUSH_TEST_HOSTS sengaja tidak diteruskan: server menolak start bila diisi di produksi.
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
     # Dimiliki UID 65532 (user nonroot di image distroless), lihat docs/runbook-deploy.md.
     volumes:
       - /srv/nvm-internal/storage:/data/storage

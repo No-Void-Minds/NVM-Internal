@@ -159,8 +159,8 @@ Semua rute ada di grup `app` (sesi aktif, password sudah diganti). POST, PUT, da
 | `POST /api/tasks/:id/requests/:rid/reject` | `{reason}` |
 | `GET /api/tasks/:id` | Ditambah `requests` (yang terbuka dan riwayat singkat), `can.request_check`, `can.request_delete` |
 | `GET /api/push/key` | Kunci publik VAPID. 404 bila VAPID belum dipasang, dan Profil lalu menampilkan "Notifikasi perangkat belum diaktifkan di server." |
-| `GET /api/push/subscriptions` | Perangkat milik sendiri: id, label, dibuat, terakhir dilihat, dan `current` bila endpoint-nya cocok dengan yang dikirim klien |
-| `PUT /api/push/subscriptions` | `{endpoint, keys: {p256dh, auth}}`. Membuat atau memperbarui langganan, juga `last_seen_at`. Endpoint divalidasi (bagian 5) |
+| `GET /api/push/subscriptions` | Perangkat milik sendiri: id, label, dibuat, terakhir dilihat. Endpoint tidak pernah dikirim balik; klien mengenali perangkatnya dari id yang dijawab `PUT` (N3) |
+| `PUT /api/push/subscriptions` | `{endpoint, keys: {p256dh, auth}}`. Membuat atau memperbarui langganan, juga `last_seen_at`. Endpoint dan kunci divalidasi (bagian 5). Jawaban `{id}` |
 | `DELETE /api/push/subscriptions/:id` | Hanya milik sendiri |
 
 Realtime: koneksi `/api/tasks/ws` yang sudah ada mendapat pesan kedua, `{t: "notif", unread: <n>}`. Pesan ini dikirim hanya ke koneksi yang `userID`-nya sama dengan penerima (fungsi baru `publishTo(userID)` di `taskLive`). Pesan itu tidak membawa isi notifikasi. Klien mengambil daftar lewat REST bila panel lonceng sedang terbuka. Karena lonceng ada di navbar, `taskLive.ts` sekarang membuka koneksi untuk setiap pengguna yang login, bukan hanya di papan. Batas 32 koneksi per pengguna tetap berlaku.
@@ -174,7 +174,7 @@ Realtime: koneksi `/api/tasks/ws` yang sudah ada mendapat pesan kedua, `{t: "not
   Kunci privat tidak pernah tampil di layar.
 - Variabelnya `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, dan `VAPID_SUBJECT`. Subjeknya `mailto:` alamat admin, diisi Rifky.
 - Ketiganya tidak ada di repo, tidak dicetak `config.Load`, dan tidak masuk log. Bila kosong, fitur push mati dan lonceng tetap jalan.
-- Mengganti kunci memutus semua langganan. Setiap orang harus mengaktifkan ulang di Profil. Hal ini ditulis di runbook.
+- Mengganti kunci memutus semua langganan. Browser yang membuka aplikasi lagi mendaftar ulang sendiri dengan kunci baru (N3); hal ini ditulis di runbook bagian 12.
 
 ### Mendaftar dari Profil
 
@@ -202,7 +202,7 @@ Realtime: koneksi `/api/tasks/ws` yang sudah ada mendapat pesan kedua, `{t: "not
 - Judul berisi kode dan judul task, judul task dipotong 80 karakter. Contoh: "T-0123 Video launching Q1".
 - Badannya hanya jenis kejadian, mis. "Minta dicek", "Masuk Ready, menunggu persetujuan", "Dikembalikan untuk revisi".
 - Tidak ada deskripsi, alasan permintaan, atau nama pelaku (pertanyaan 4).
-- Data push juga membawa `url` ke `/tasks/<id>` dan `tag` = id notifikasi.
+- Data push juga membawa `url` ke `/task/<id>` (rute detail task), `tag` = `notif-<id notifikasi>`, dan id notifikasi untuk ditandai dibaca.
 
 ### Service worker `frontend/public/sw.js`
 
@@ -407,3 +407,10 @@ Pilihan bawaan ada di kurung. Rifky memilih semua pilihan bawaan (lihat Riwayat 
 - 2026-12-09, N2: penolakan bisa dilakukan langsung dari lonceng (tombol "Tolak permintaan" hanya bila server mengirim `can_resolve`), selain dari detail task. Dialognya ada di dalam panel, jadi Escape di dialog hanya menutup dialog.
 - 2026-12-09, N2: Audit log global hanya menulis jenis permintaan, tanpa alasan. Alasan tampil di riwayat task, yang memang hanya bisa dibuka orang yang boleh melihat task itu.
 - 2026-12-09, N0: kunci VAPID hanya di `deploy/.env` di VM. Berkas itu diabaikan git lewat pola `.env` di `.gitignore` dan tidak pernah ter-track; izinnya 600 sejak pemasangan awal (runbook bagian 2). Langkah pembuatan kunci di runbook (N3) tidak mencetak kunci.
+- 2026-12-09, N3: `github.com/SherClockHolmes/webpush-go` v1.4.0 (versi terbaru saat ditambahkan), lisensi MIT (dicek dari berkas LICENSE di modul). Versinya terkunci di `backend/go.mod` dan `go.sum`. Dependensinya (`golang-jwt/jwt/v5`, `golang.org/x/crypto`) sudah dipakai backend, jadi tidak ada dependensi tidak langsung baru.
+- 2026-12-09, N3: logout di sistem ini menaikkan `token_version`, jadi sesi di semua perangkat berakhir. Karena itu setiap kenaikan `token_version` (logout, ganti password, reset password, Cabut semua sesi, nonaktif) menghapus semua langganan push akun itu di query yang sama, bukan hanya perangkat yang dipakai keluar. Perangkat yang login lagi dengan akun yang sama mendaftar ulang sendiri saat aplikasi dibuka; akun lain di PC yang sama tidak ikut terdaftar, karena klien mencatat akun yang mengaktifkan push di perangkat itu. Keluar akun juga mencabut langganan di browser.
+- 2026-12-09, N3: endpoint tidak pernah dikirim balik ke klien maupun lewat query string (query string masuk log Nginx, Caddy, dan Cloudflare). Perangkat ini dikenali dari id yang dijawab `PUT`.
+- 2026-12-09, N3: klien HTTP pengirim tidak mengikuti redirect dan berbatas waktu 15 detik. Endpoint diperiksa lagi saat kirim; baris yang host-nya di luar daftar dihapus tanpa POST. Galat jaringan dicatat tanpa URL (path endpoint adalah rahasia langganan).
+- 2026-12-09, N3: host uji `PUSH_TEST_HOSTS` dicocokkan persis sebagai host:port dan tetap wajib https (CHECK di tabel). Bila variabel itu terisi, verifikasi sertifikat dimatikan untuk layanan tiruan; server menolak start bila variabel itu terisi di produksi, dan compose produksi tidak meneruskannya.
+- 2026-12-09, N3: subperintah `vapid` menolak menulis ke terminal, jadi kunci privat hanya bisa diarahkan ke berkas. `config.Load` menyimpan kunci privat dalam tipe yang tersamar saat dicetak lewat fmt, slog teks, maupun slog JSON. Backend menolak start bila hanya sebagian dari tiga variabel VAPID terisi.
+- 2026-12-09, N3: penyaring jenis yang dimatikan (`notification_settings.push_muted_kinds`) sudah dipakai pengirim; API dan UI pengaturannya di N4. Notifikasi yang sudah dibaca sebelum push dikirim tidak dikirim. Task terhapus tetap dikirim, karena `request_done` untuk "Minta dihapus" terjadi justru karena task-nya dihapus.

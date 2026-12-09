@@ -1,0 +1,279 @@
+// Uji browser revisi 64 tahap N3 (docs/notifikasi.md bagian 5 dan 10): Web Push di 1280 dan 360 px, tanpa layanan
+// push sungguhan.
+//   - Layanan push tiruan HTTPS di proses ini (127.0.0.1:9443, diizinkan backend lewat PUSH_TEST_HOSTS). Isi yang
+//     diterima didekripsi dengan kunci langganan uji, jadi enkripsi RFC 8291 dibuktikan bolak-balik.
+//   - PushManager.subscribe dan getSubscription diganti lewat addInitScript; service worker /sw.js tetap didaftarkan
+//     sungguhan.
+//   - Profil: aktifkan, "Perangkat ini", push sampai saat jadi PIC, isi tanpa nama pelaku, Matikan menghentikan push,
+//     state memuat, kosong, galat, server mati, izin diblokir, tata letak, kontras, keyboard.
+//   - Keluar akun mencabut langganan di browser (logout dicegat supaya sesi tersimpan Staf tetap sah).
+//
+// Backend uji harus dijalankan dengan VAPID_* dan PUSH_TEST_HOSTS=127.0.0.1:9443. Sertifikat tiruan:
+//   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=127.0.0.1 \
+//     -keyout $PUSH_MOCK_DIR/key.pem -out $PUSH_MOCK_DIR/cert.pem
+// Cara menjalankan (dari scripts/e2e):
+//   PUSH_MOCK_DIR=<folder sertifikat> E2E_BASE=http://localhost:5175 node uji-r64-n3.mjs
+import crypto from "node:crypto";
+import fs from "node:fs";
+import https from "node:https";
+import path from "node:path";
+import { chromium } from "playwright-core";
+import { api, contrastOf, layout, realLogins, session } from "./sesi.mjs";
+
+const BASE = process.env.E2E_BASE || "http://localhost:5173";
+const MOCK = "127.0.0.1:9443";
+const certDir = process.env.PUSH_MOCK_DIR;
+if (!certDir) {
+  console.error("PUSH_MOCK_DIR kosong.");
+  process.exit(2);
+}
+
+let checks = 0;
+const fails = [];
+const expect = (ok, where, msg) => {
+  checks++;
+  if (!ok) fails.push(`${where}: ${msg}`);
+};
+
+// Layanan push tiruan.
+const received = [];
+const mock = https.createServer(
+  { key: fs.readFileSync(path.join(certDir, "key.pem")), cert: fs.readFileSync(path.join(certDir, "cert.pem")) },
+  (req, res) => {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      received.push({ path: req.url, headers: req.headers, body: Buffer.concat(chunks) });
+      res.writeHead(201).end();
+    });
+  },
+);
+await new Promise((r) => mock.listen(9443, "127.0.0.1", r));
+const waitPush = async (pathPart, ms) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const hit = received.find((r) => r.path.includes(pathPart));
+    if (hit) return hit;
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  return null;
+};
+
+// Kunci langganan uji dan dekripsi aes128gcm (RFC 8188 dan 8291), seperti yang dilakukan browser.
+const ua = crypto.createECDH("prime256v1");
+ua.generateKeys();
+const authSecret = crypto.randomBytes(16);
+const b64u = (b) => Buffer.from(b).toString("base64url");
+function decrypt(body) {
+  const salt = body.subarray(0, 16);
+  const idlen = body[20];
+  const asPub = body.subarray(21, 21 + idlen);
+  const ct = body.subarray(21 + idlen);
+  const shared = ua.computeSecret(asPub);
+  const info = Buffer.concat([Buffer.from("WebPush: info\0"), ua.getPublicKey(), asPub]);
+  const ikm = Buffer.from(crypto.hkdfSync("sha256", shared, authSecret, info, 32));
+  const cek = Buffer.from(crypto.hkdfSync("sha256", ikm, salt, Buffer.from("Content-Encoding: aes128gcm\0"), 16));
+  const nonce = Buffer.from(crypto.hkdfSync("sha256", ikm, salt, Buffer.from("Content-Encoding: nonce\0"), 12));
+  const d = crypto.createDecipheriv("aes-128-gcm", cek, nonce);
+  d.setAuthTag(ct.subarray(ct.length - 16));
+  let plain = Buffer.concat([d.update(ct.subarray(0, ct.length - 16)), d.final()]);
+  let end = plain.length;
+  while (end > 0 && plain[end - 1] === 0) end--;
+  return JSON.parse(plain.subarray(0, end - 1).toString("utf8"));
+}
+
+// Pengganti PushManager. Langganan disimpan di localStorage supaya tetap ada setelah muat ulang, seperti aslinya.
+function fakePush({ endpoint, p256dh, auth }) {
+  const make = (key) => ({
+    endpoint,
+    options: { applicationServerKey: Uint8Array.from(atob(key), (c) => c.charCodeAt(0)).buffer },
+    toJSON: () => ({ endpoint, expirationTime: null, keys: { p256dh, auth } }),
+    unsubscribe: async () => {
+      localStorage.removeItem("e2e-push-sub");
+      return true;
+    },
+  });
+  PushManager.prototype.getSubscription = async function () {
+    const key = localStorage.getItem("e2e-push-sub");
+    return key ? make(key) : null;
+  };
+  PushManager.prototype.subscribe = async function (opts) {
+    const key = btoa(String.fromCharCode(...new Uint8Array(opts.applicationServerKey)));
+    localStorage.setItem("e2e-push-sub", key);
+    return make(key);
+  };
+}
+
+const browser = await chromium.launch({ channel: "msedge", headless: true });
+const staf = await session(browser, BASE, "staf");
+const mgr = await session(browser, BASE, "manajer");
+const mApi = await api(browser, BASE, mgr.state);
+const sApi = await api(browser, BASE, staf.state);
+const made = [];
+const stamp = Date.now();
+const errors = [];
+const taskOf = async (id) => (await mApi.call("GET", `/tasks/${id}`)).body?.task;
+const newTask = async (label) => {
+  const r = await mApi.call("POST", "/tasks", { title: `E2E r64 N3 ${stamp} ${label}`, urgency: "low", pic_ids: [staf.user.id] });
+  made.push(r.body.id);
+  return r.body.id;
+};
+
+async function stafPage(width, { denied = false } = {}) {
+  const ctx = await browser.newContext({ storageState: staf.state, viewport: { width, height: 900 } });
+  if (!denied) await ctx.grantPermissions(["notifications"], { origin: BASE });
+  const device = `e2e-${stamp}-${width}${denied ? "-tolak" : ""}`;
+  await ctx.addInitScript(fakePush, {
+    endpoint: `https://${MOCK}/push/${device}`,
+    p256dh: b64u(ua.getPublicKey()),
+    auth: b64u(authSecret),
+  });
+  if (denied) {
+    await ctx.addInitScript(() => {
+      Object.defineProperty(Notification, "permission", { get: () => "denied" });
+    });
+  }
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => errors.push(`${width} ${e}`));
+  page.on("console", (m) => {
+    if (m.type() === "error" && /Content Security Policy|Refused to/.test(m.text())) errors.push(`${width} CSP ${m.text()}`);
+  });
+  return { ctx, page, device };
+}
+
+try {
+  for (const width of [1280, 360]) {
+    const W = `${width}px`;
+    const { ctx, page, device } = await stafPage(width);
+    const section = page.getByTestId("push-devices");
+
+    // State memuat dan galat daftar perangkat (rute dicegat), lalu Coba lagi.
+    let failList = true;
+    await page.route(
+      (u) => new URL(u).pathname === "/api/push/subscriptions",
+      async (route) => {
+        if (route.request().method() === "GET" && failList) {
+          await new Promise((r) => setTimeout(r, 600));
+          return route.fulfill({ status: 500, contentType: "application/json", body: '{"error":{"code":"internal","message":"Daftar perangkat tidak bisa dimuat."}}' });
+        }
+        return route.fallback();
+      },
+    );
+    await page.goto(`${BASE}/profil`);
+    await section.waitFor({ timeout: 8000 });
+    expect(await section.getByRole("status").filter({ hasText: "Memuat perangkat" }).isVisible(), W, "state memuat");
+    const retry = section.getByRole("button", { name: "Coba lagi" });
+    await retry.waitFor({ timeout: 5000 }).catch(() => {});
+    expect(await retry.isVisible(), W, "state galat dengan Coba lagi");
+    failList = false;
+    await retry.click();
+    await section.getByText("Belum ada perangkat yang menerima notifikasi.").waitFor({ timeout: 5000 }).catch(() => {});
+    expect(await section.getByText("Belum ada perangkat yang menerima notifikasi.").isVisible(), W, "state kosong");
+    await page.unroute((u) => new URL(u).pathname === "/api/push/subscriptions");
+
+    // Aktifkan dengan keyboard.
+    const enable = section.getByRole("button", { name: "Aktifkan notifikasi di perangkat ini" });
+    expect(await enable.isVisible(), W, "tombol aktifkan");
+    const lay = await layout(page);
+    expect(!lay.overflow && lay.small.length === 0, W, `tata letak Profil ${JSON.stringify(lay)}`);
+    await enable.focus();
+    await page.keyboard.press("Enter");
+    await section.getByRole("status").filter({ hasText: "Notifikasi aktif di perangkat ini." }).waitFor({ timeout: 8000 }).catch(() => {});
+    expect(await section.getByText("Notifikasi aktif di perangkat ini.").isVisible(), W, "status aktif");
+    const items = section.getByTestId("push-device");
+    expect((await items.count()) === 1 && ((await items.first().textContent()) ?? "").includes("Perangkat ini"), W, "perangkat ini di daftar");
+    expect((await enable.count()) === 0, W, "tombol aktifkan masih ada");
+    const reg = await page.evaluate(async () => (await navigator.serviceWorker.getRegistration("/"))?.active?.scriptURL ?? null);
+    expect(reg?.endsWith("/sw.js"), W, `service worker: ${reg}`);
+    const c = await contrastOf(items.first().locator("p.text-ink-muted"));
+    expect(c >= 4.5, W, `kontras teks perangkat ${c.toFixed(2)}`);
+    const lay2 = await layout(page);
+    expect(!lay2.overflow && lay2.small.length === 0, W, `tata letak daftar ${JSON.stringify(lay2)}`);
+
+    // Push sampai ke layanan tiruan saat Staf dijadikan PIC.
+    const id = await newTask(`${width} pic`);
+    const hit = await waitPush(device, 8000);
+    expect(!!hit, W, "push tidak sampai ke layanan tiruan");
+    if (hit) {
+      expect(hit.headers["content-encoding"] === "aes128gcm" && hit.headers.ttl === "86400" && hit.headers.urgency === "normal", W, `header ${JSON.stringify(hit.headers)}`);
+      expect(/^vapid t=.+, k=.+/.test(hit.headers.authorization ?? ""), W, "header VAPID");
+      let msg = null;
+      try {
+        msg = decrypt(hit.body);
+      } catch (e) {
+        expect(false, W, `dekripsi gagal: ${e}`);
+      }
+      if (msg) {
+        expect(msg.title.startsWith(`${id} E2E r64 N3`) && msg.body === "Kamu jadi PIC task ini" && msg.url === `/task/${id}`, W, `isi push ${JSON.stringify(msg)}`);
+        expect(!JSON.stringify(msg).includes(mgr.user.name), W, "isi push memuat nama pelaku");
+      }
+    }
+
+    // Muat ulang: aplikasi memperbarui langganan, perangkat tetap dikenali.
+    await page.reload();
+    await items.first().waitFor({ timeout: 8000 });
+    expect(((await items.first().textContent()) ?? "").includes("Perangkat ini"), W, "perangkat ini setelah muat ulang");
+
+    // Matikan: baris hilang, focus ke judul, push berikutnya tidak dikirim, langganan browser dicabut.
+    await section.getByRole("button", { name: /Matikan notifikasi di .*\(perangkat ini\)/ }).click();
+    await section.getByText("Belum ada perangkat yang menerima notifikasi.").waitFor({ timeout: 5000 }).catch(() => {});
+    expect((await items.count()) === 0, W, "perangkat masih di daftar");
+    expect(await page.evaluate(() => document.activeElement?.id === "push-title"), W, "focus tidak ke judul bagian");
+    expect(await page.evaluate(() => localStorage.getItem("e2e-push-sub") === null), W, "langganan browser tidak dicabut");
+    received.length = 0;
+    await newTask(`${width} mati`);
+    expect(!(await waitPush(device, 2500)), W, "push tetap dikirim setelah Matikan");
+
+    // Server tanpa VAPID dan izin diblokir.
+    await page.route("**/api/push/key", (route) =>
+      route.fulfill({ status: 404, contentType: "application/json", body: '{"error":{"code":"not_found","message":"Notifikasi perangkat belum diaktifkan di server."}}' }),
+    );
+    await page.reload();
+    await section.getByText("Notifikasi perangkat belum diaktifkan di server.").waitFor({ timeout: 5000 }).catch(() => {});
+    expect(await section.getByText("Notifikasi perangkat belum diaktifkan di server.").isVisible(), W, "pesan server mati");
+    await ctx.close();
+    const blocked = await stafPage(width, { denied: true });
+    await blocked.page.goto(`${BASE}/profil`);
+    const denied = blocked.page.getByTestId("push-denied");
+    await denied.waitFor({ timeout: 8000 }).catch(() => {});
+    expect(await denied.isVisible(), W, "petunjuk izin diblokir");
+    expect((await blocked.page.getByRole("button", { name: "Aktifkan notifikasi di perangkat ini" }).count()) === 0, W, "tombol aktifkan saat diblokir");
+    await blocked.ctx.close();
+
+    // Keluar akun mencabut langganan di browser. Logout dicegat (204): logout sungguhan mengakhiri sesi Staf di semua
+    // perangkat, termasuk sesi tersimpan uji lain. Penghapusan di server saat logout diuji TestLanggananPush.
+    const out = await stafPage(width);
+    await out.page.route("**/api/auth/logout", (route) => route.fulfill({ status: 204 }));
+    await out.page.goto(`${BASE}/profil`);
+    const sec = out.page.getByTestId("push-devices");
+    await sec.getByRole("button", { name: "Aktifkan notifikasi di perangkat ini" }).click();
+    await sec.getByTestId("push-device").first().waitFor({ timeout: 8000 });
+    const logoutBtn =
+      width === 360
+        ? out.page.locator("main").getByRole("button", { name: "Keluar", exact: true })
+        : out.page.locator("header").getByRole("button", { name: "Keluar", exact: true });
+    await logoutBtn.click();
+    await out.page.waitForURL(/\/login/, { timeout: 8000 }).catch(() => {});
+    const left = await out.page.evaluate(() => [localStorage.getItem("e2e-push-sub"), localStorage.getItem("nvm-push-user")]);
+    expect(left[0] === null && left[1] === null, W, `langganan browser setelah keluar: ${left}`);
+    await out.ctx.close();
+    for (const d of (await sApi.call("GET", "/push/subscriptions")).body.items) {
+      await sApi.call("DELETE", `/push/subscriptions/${d.id}`);
+    }
+  }
+  expect(errors.length === 0, "galat halaman", errors.join(" | "));
+} finally {
+  for (const f of fails) console.log("GAGAL", f);
+  for (const id of made) {
+    const t = await taskOf(id);
+    if (t) await mApi.call("DELETE", `/tasks/${id}?version=${t.version}`);
+  }
+  await mApi.call("POST", "/notifications/read-all");
+  await mApi.ctx.close();
+  await sApi.ctx.close();
+  await browser.close();
+  mock.close();
+}
+
+console.log(`pemeriksaan: ${checks}, gagal: ${fails.length}, login sungguhan: ${realLogins}`);
+process.exit(fails.length ? 1 : 0);

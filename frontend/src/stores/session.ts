@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { ApiError, apiGet, apiPost } from '../api/client'
 import type { Role } from '../utils/roles'
+import { forgetPushHere } from '../utils/pushDevice'
 
 export type SessionUser = {
   id: number
@@ -80,6 +81,9 @@ export const useSessionStore = defineStore('session', () => {
       // Sesi yang sudah berakhir di server tetap dianggap berhasil keluar.
       if (!(err instanceof ApiError && err.status === 401)) throw err
     }
+    // Server sudah menghapus langganan push akun ini; langganan di browser dicabut supaya PC bersama tidak lagi
+    // menerima notifikasi orang yang sudah keluar (jawaban N0 nomor 6).
+    await forgetPushHere()
     clear()
   }
 

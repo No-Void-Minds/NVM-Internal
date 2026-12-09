@@ -52,11 +52,17 @@ WHERE id = @id;
 
 -- name: SetUserActive :exec
 -- token_version naik supaya sesi akun yang dinonaktifkan langsung berakhir (FR-AUTH-08).
+-- Sesi berakhir di semua perangkat, jadi langganan push akun ini ikut dihapus (revisi 64): perangkat yang
+-- tidak login lagi tidak boleh terus menerima notifikasinya. Login ulang dengan akun yang sama mendaftarkannya lagi.
+WITH push_gone AS (DELETE FROM push_subscriptions WHERE user_id = @id)
 UPDATE users
 SET is_active = @is_active, token_version = token_version + 1
-WHERE id = @id;
+WHERE users.id = @id;
 
 -- name: ResetUserPassword :exec
+-- Sesi berakhir di semua perangkat, jadi langganan push akun ini ikut dihapus (revisi 64): perangkat yang
+-- tidak login lagi tidak boleh terus menerima notifikasinya. Login ulang dengan akun yang sama mendaftarkannya lagi.
+WITH push_gone AS (DELETE FROM push_subscriptions WHERE user_id = @id)
 UPDATE users
 SET password_hash        = @password_hash,
     must_change_password = true,
@@ -64,7 +70,7 @@ SET password_hash        = @password_hash,
     failed_login_count   = 0,
     lockout_level        = 0,
     locked_until         = NULL
-WHERE id = @id;
+WHERE users.id = @id;
 
 -- name: UnlockUser :exec
 UPDATE users

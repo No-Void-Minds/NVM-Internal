@@ -14,6 +14,7 @@ import (
 	"nvm-internal/internal/auth"
 	"nvm-internal/internal/config"
 	"nvm-internal/internal/label"
+	"nvm-internal/internal/push"
 	"nvm-internal/internal/storage"
 	"nvm-internal/internal/task"
 	"nvm-internal/internal/timeline"
@@ -48,6 +49,8 @@ type Server struct {
 	now func() time.Time
 	// sockets: koneksi WebSocket (task dan Whiteboard) per pengguna, untuk ditutup seketika saat sesinya dicabut.
 	sockets *userSockets
+	// push mengirim Web Push (revisi 64); nil bila VAPID belum dipasang.
+	push *push.Sender
 }
 
 // wsRecheckEvery: jeda pemeriksaan ulang sesi koneksi WebSocket Whiteboard. Variabel supaya test bisa
@@ -98,8 +101,17 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 		avatars:      account.NewAvatars(pool, files, log),
 		live:         newTaskLive(),
 		sockets:      newUserSockets(),
+		push: push.NewSender(pool, log, push.Config{
+			PublicKey: cfg.VAPIDPublicKey, PrivateKey: cfg.VAPIDPrivateKey.Reveal(), Subject: cfg.VAPIDSubject,
+			TestHosts: cfg.PushTestHosts,
+		}),
 	}
 
+	if s.push == nil {
+		log.Info("Web Push mati: VAPID belum diisi, lonceng tetap jalan")
+	} else {
+		log.Info("Web Push aktif")
+	}
 	s.whiteboard.UseStorage(files)
 	s.hub = whiteboard.NewHub(s.whiteboard)
 	// Hub hidup selama proses; Sweep melepas kunci kartu yang kehilangan detak.
@@ -167,6 +179,11 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 	app.GET("/notifications", s.listNotifications)
 	app.POST("/notifications/read-all", s.readAllNotifications)
 	app.POST("/notifications/:id/read", s.readNotification)
+	// Web Push per perangkat (revisi 64 N3).
+	app.GET("/push/key", s.pushKey)
+	app.GET("/push/subscriptions", s.listPushSubscriptions)
+	app.PUT("/push/subscriptions", s.savePushSubscription)
+	app.DELETE("/push/subscriptions/:id", s.deletePushSubscription)
 	// Revisi 47: koneksi realtime papan task. Event disiarkan middleware taskEvent di rute yang mengubah task.
 	app.GET("/tasks/ws", s.taskSocket)
 	app.GET("/board", s.board)

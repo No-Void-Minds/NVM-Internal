@@ -152,6 +152,9 @@ func (s *Server) sendUnread(ctx context.Context, userID int64) {
 	s.live.publishTo(userID, b)
 }
 
+// RunPush menjalankan worker pengirim Web Push. Tanpa VAPID tidak melakukan apa pun.
+func (s *Server) RunPush(ctx context.Context) { s.push.Run(ctx, 4) }
+
 // RunNotifyListener mendengarkan kanal pg_notify dari trigger notifications_announce dan meneruskan jumlah belum
 // dibaca ke penerimanya. Koneksi yang putus disambung ulang; notifikasi yang terlewat selama putus tetap ada di
 // database, dan klien mengambil ulang jumlahnya setiap kali WebSocket tersambung lagi.
@@ -183,9 +186,13 @@ func (s *Server) listenNotifications(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		uid, _, _ := strings.Cut(n.Payload, " ")
+		uid, nid, _ := strings.Cut(n.Payload, " ")
 		if id, err := strconv.ParseInt(uid, 10, 64); err == nil {
 			s.sendUnread(ctx, id)
+		}
+		// pg_notify baru terkirim saat commit, jadi push juga selalu sesudah commit (bagian 5 "Mengirim").
+		if id, err := strconv.ParseInt(nid, 10, 64); err == nil {
+			s.push.Enqueue(id)
 		}
 	}
 }

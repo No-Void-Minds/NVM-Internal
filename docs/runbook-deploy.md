@@ -107,7 +107,7 @@ docker exec "$PG_CONTAINER" psql -U nvm_internal_migrator -d nvm_internal_prod -
 docker exec "$PG_CONTAINER" rm /tmp/10-grants.sql
 ```
 
-Hasil query terakhir di `10-grants.sql` harus tepat empat belas tabel: `activity_attachments`, `audit_logs`, `notifications` (sejak migrasi 000036, revisi 64), `subtask_assignees`, `task_assignees`, `task_labels`, `task_subtasks`, `user_sessions`, `user_todos`, `wb_boards`, `wb_cards` (sejak migrasi 000023, Whiteboard W1), `wb_connectors`, `wb_files`, `wb_link_previews` (sejak migrasi 000024, Whiteboard W3).
+Hasil query terakhir di `10-grants.sql` harus tepat lima belas tabel: `activity_attachments`, `audit_logs`, `notifications` dan `push_subscriptions` (sejak migrasi 000036, revisi 64), `subtask_assignees`, `task_assignees`, `task_labels`, `task_subtasks`, `user_sessions`, `user_todos`, `wb_boards`, `wb_cards` (sejak migrasi 000023, Whiteboard W1), `wb_connectors`, `wb_files`, `wb_link_previews` (sejak migrasi 000024, Whiteboard W3).
 
 Cek bahwa role aplikasi tidak bisa mengubah skema (harus `permission denied`):
 
@@ -598,7 +598,7 @@ Urutan `rilis.sh` tanpa opsi:
 5. `./deploy/backup.sh`; baris terakhir `backup.log` harus `OK`.
 6. Tag `nvm-internal-backend` dan `nvm-internal-frontend` `:latest` menjadi `:sebelum`.
 7. `git merge --ff-only <commit target>`. Bukan `git pull`, supaya yang naik tepat commit yang CI-nya sudah dicek.
-8. Bila ada migrasi baru: `migrate up` (image `migrate/migrate:v4.18.3` di `PG_NETWORK` dengan `MIGRATOR_URL`), lalu versi harus sama dengan migrasi terbaru dan tidak dirty. Bila ada migrasi baru atau `deploy/sql` berubah: `10-grants.sql` dijalankan sebagai `nvm_internal_migrator`. Berkas itu aman diulang, dan migrasi yang menambah tabel selalu butuh grants ulang walaupun `deploy/sql` tidak berubah. Cek keluarannya sama dengan daftar DELETE di langkah 3 (empat belas tabel sejak migrasi 000036).
+8. Bila ada migrasi baru: `migrate up` (image `migrate/migrate:v4.18.3` di `PG_NETWORK` dengan `MIGRATOR_URL`), lalu versi harus sama dengan migrasi terbaru dan tidak dirty. Bila ada migrasi baru atau `deploy/sql` berubah: `10-grants.sql` dijalankan sebagai `nvm_internal_migrator`. Berkas itu aman diulang, dan migrasi yang menambah tabel selalu butuh grants ulang walaupun `deploy/sql` tidak berubah. Cek keluarannya sama dengan daftar DELETE di langkah 3 (lima belas tabel sejak migrasi 000036).
 9. `docker compose up -d --build`.
 10. Health check `http://127.0.0.1:8094/api/health` berulang sampai 60 detik.
 11. Bila build atau health gagal:
@@ -649,8 +649,8 @@ docker run --rm --network "$PG_NETWORK" -v "$PWD/backend/migrations:/migrations:
 # WAJIB dijalankan ulang, dan daftar DELETE jadi tiga belas tabel (wb_comments tidak, karena hapus memakai
 # deleted_at dan barisnya ikut hilang lewat ON DELETE CASCADE).
 # Migrasi 000036 (revisi 64, notifikasi) menambah notifications, task_requests, push_subscriptions, dan
-# notification_settings: 10-grants.sql WAJIB dijalankan ulang, dan daftar DELETE jadi empat belas tabel (notifications
-# untuk pembersihan 90 hari oleh job maintenance).
+# notification_settings: 10-grants.sql WAJIB dijalankan ulang, dan daftar DELETE jadi lima belas tabel (notifications
+# untuk pembersihan 90 hari oleh job maintenance, push_subscriptions untuk matikan perangkat dan pembersihannya).
 # Migrasi 000031 (revisi 60, akun layanan) hanya menambah kolom is_service di users: 10-grants.sql TIDAK perlu
 # dijalankan ulang (hak pada users berlaku per tabel). Akun cocom dibuat Admin lewat halaman Pengguna sesudah rilis,
 # lalu "Jadikan akun layanan (AI)"; tidak ada akun di seed atau migrasi.
@@ -703,3 +703,88 @@ Cek di browser: buka `https://novoidminds.xyz`, DevTools, tab Network, filter `d
 Mengganti berkas: pasang berkas baru dengan langkah yang sama, lalu naikkan `?v=1` menjadi `?v=2` di `frontend/src/style.css` dan `frontend/index.html` dan rilis seperti biasa, karena browser menyimpan berkas lama setahun.
 
 Mencabut (mis. lisensi berakhir): `sudo rm /srv/nvm-internal-private/fonts/din/DIN-*.ttf`. Kontainer tidak perlu dibuat ulang; browser yang sudah menyimpan berkas di cache tetap memakainya sampai cache-nya habis, jadi naikkan `?v` di rilis berikutnya.
+
+## 12. Web Push (revisi 64)
+
+Notifikasi perangkat (Notification Center Windows) memakai Web Push dengan kunci VAPID. Kunci privat hanya ada di `deploy/.env` di VM: tidak di repo, tidak di image, tidak dicetak ke layar atau log (`config.Load` menyembunyikannya, dan subperintah `vapid` menolak menulis ke terminal). Tanpa kunci, push mati dan lonceng tetap jalan. Rancangan lengkap: `docs/notifikasi.md` bagian 5.
+
+`deploy/.env` sudah diabaikan git (pola `.env` di `.gitignore`) dan izinnya 600 (bagian 2). Cek sekali:
+
+```bash
+cd /srv/nvm-internal
+git check-ignore -v deploy/.env          # harus menyebut .gitignore
+git log --all --oneline -- deploy/.env   # harus kosong: berkas ini tidak pernah ter-track
+stat -c '%a %U' deploy/.env              # 600 dan pemiliknya user deploy
+```
+
+### Membuat kunci (sekali, sesudah rilis yang memuat N3)
+
+Subperintah `vapid` baru ada di image rilis N3, jadi jalankan sesudah `./deploy/rilis.sh`. Keluaran langsung ditambahkan ke `deploy/.env`; kunci tidak pernah tampil.
+
+```bash
+cd /srv/nvm-internal
+grep -c '^VAPID_' deploy/.env   # harus 0. Bila bukan 0, kunci sudah ada: jangan buat lagi, lihat "Mengganti kunci"
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml run --rm -T --no-deps backend vapid >> deploy/.env
+echo 'VAPID_SUBJECT=mailto:<alamat admin>' >> deploy/.env   # ganti dengan alamat yang dibaca layanan push bila ada masalah
+chmod 600 deploy/.env
+grep -o '^VAPID_[A-Z_]*' deploy/.env   # hanya nama: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT, masing-masing sekali
+```
+
+Lalu buat ulang backend di sesi SSH baru (variabel yang sudah di-export mengalahkan `--env-file`, bagian 2):
+
+```bash
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d --no-build --force-recreate backend
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml logs backend | grep 'Web Push'   # "Web Push aktif"
+```
+
+Backend menolak start bila hanya sebagian dari ketiga variabel terisi, atau bila `PUSH_TEST_HOSTS` terisi di produksi (variabel itu hanya untuk uji dan tidak diteruskan compose).
+
+### Cek jaringan keluar dan service worker
+
+Backend mengirim push langsung dari VM (bukan lewat Cloudflare Tunnel) ke layanan push browser. Image backend tidak punya `curl`, jadi cek memakai kontainer sementara:
+
+```bash
+for h in fcm.googleapis.com updates.push.services.mozilla.com wns2-sg2p.notify.windows.com; do
+  docker run --rm curlimages/curl:8.11.1 -s -o /dev/null -w "$h %{http_code}\n" --max-time 10 "https://$h/"
+done
+# Setiap baris harus berisi kode HTTP (berapa pun, mis. 404 atau 405). 000 berarti koneksi keluar diblokir.
+
+curl -sI http://127.0.0.1:8094/sw.js | grep -iE '^(HTTP|content-type|cache-control)'
+# Harus: HTTP/1.1 200, content-type: application/javascript, cache-control: no-cache.
+
+# Lewat Cloudflare: sw.js tidak boleh tersimpan di cache tepi (.js termasuk ekstensi yang di-cache Cloudflare secara
+# bawaan, tetapi Cloudflare mengikuti Cache-Control no-cache dari origin).
+curl -sI https://novoidminds.xyz/sw.js | grep -iE '^(cache-control|cf-cache-status)'
+# Harus: cache-control: no-cache, cf-cache-status bukan HIT (DYNAMIC, BYPASS, MISS, atau EXPIRED).
+
+# Header aset lain tidak berubah oleh rilis N3:
+asset=$(curl -s http://127.0.0.1:8094/ | grep -oE '/assets/[^"]+\.js' | head -n 1)
+curl -sI "http://127.0.0.1:8094$asset" | grep -i '^cache-control'   # public, max-age=31536000, immutable
+curl -sI http://127.0.0.1:8094/ | grep -i '^cache-control'          # no-cache
+curl -sI http://127.0.0.1:8094/favicon-32.png | grep -i '^cache-control'   # no-cache (location /, sama seperti sebelumnya)
+```
+
+### Uji di perangkat nyata (Rifky)
+
+Di Chrome, Edge, dan Firefox di Windows, lewat `https://novoidminds.xyz`:
+
+1. Profil, "Aktifkan notifikasi di perangkat ini", izinkan. Perangkat tampil dengan tanda "Perangkat ini".
+2. Tutup tab aplikasi (browser tetap berjalan). Dari akun lain, jadikan akun ini PIC sebuah task. Notifikasi "T-xxxx Judul" dengan isi "Kamu jadi PIC task ini" muncul di Notification Center.
+3. Klik notifikasinya: aplikasi terbuka di detail task, dan item di lonceng sudah terbaca.
+4. "Matikan" di Profil: notifikasi berikutnya tidak muncul lagi di perangkat itu.
+
+### Mengganti kunci atau mematikan push
+
+- Mematikan: hapus ketiga baris `VAPID_` dari `deploy/.env`, lalu buat ulang backend seperti di atas. Lonceng tetap jalan, dan langganan yang tersimpan tidak dikirimi apa pun.
+- Mengganti kunci (mis. kunci privat diduga bocor): hapus baris `VAPID_PUBLIC_KEY` dan `VAPID_PRIVATE_KEY`, buat lagi dengan perintah di atas, lalu buat ulang backend. Langganan lama tidak bisa dipakai dengan kunci baru. Browser yang membuka aplikasi lagi mendaftar ulang sendiri dengan kunci baru tanpa meminta izin lagi; perangkat yang tidak pernah membuka aplikasi lagi terhapus oleh job maintenance setelah 90 hari.
+
+```bash
+sed -i '/^VAPID_PUBLIC_KEY=/d; /^VAPID_PRIVATE_KEY=/d' deploy/.env
+```
+
+### Yang menghapus langganan
+
+- "Matikan" di Profil (per perangkat).
+- Keluar akun, ganti password, reset password, Cabut semua sesi, dan menonaktifkan akun: semua langganan akun itu, karena sesi di semua perangkat berakhir. Perangkat yang login lagi dengan akun yang sama mendaftar ulang sendiri; akun lain di PC yang sama tidak ikut terdaftar.
+- Jawaban 404 atau 410 dari layanan push.
+- Job maintenance harian: perangkat yang tidak membuka aplikasi lebih dari 90 hari (`perangkat_push_lama` di laporan).

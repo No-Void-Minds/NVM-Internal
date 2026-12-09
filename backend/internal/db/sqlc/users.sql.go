@@ -265,6 +265,7 @@ func (q *Queries) LockActiveKeepers(ctx context.Context) ([]int64, error) {
 }
 
 const resetUserPassword = `-- name: ResetUserPassword :exec
+WITH push_gone AS (DELETE FROM push_subscriptions WHERE user_id = $2)
 UPDATE users
 SET password_hash        = $1,
     must_change_password = true,
@@ -272,7 +273,7 @@ SET password_hash        = $1,
     failed_login_count   = 0,
     lockout_level        = 0,
     locked_until         = NULL
-WHERE id = $2
+WHERE users.id = $2
 `
 
 type ResetUserPasswordParams struct {
@@ -280,15 +281,18 @@ type ResetUserPasswordParams struct {
 	ID           int64
 }
 
+// Sesi berakhir di semua perangkat, jadi langganan push akun ini ikut dihapus (revisi 64): perangkat yang
+// tidak login lagi tidak boleh terus menerima notifikasinya. Login ulang dengan akun yang sama mendaftarkannya lagi.
 func (q *Queries) ResetUserPassword(ctx context.Context, arg ResetUserPasswordParams) error {
 	_, err := q.db.Exec(ctx, resetUserPassword, arg.PasswordHash, arg.ID)
 	return err
 }
 
 const setUserActive = `-- name: SetUserActive :exec
+WITH push_gone AS (DELETE FROM push_subscriptions WHERE user_id = $2)
 UPDATE users
 SET is_active = $1, token_version = token_version + 1
-WHERE id = $2
+WHERE users.id = $2
 `
 
 type SetUserActiveParams struct {
@@ -297,6 +301,8 @@ type SetUserActiveParams struct {
 }
 
 // token_version naik supaya sesi akun yang dinonaktifkan langsung berakhir (FR-AUTH-08).
+// Sesi berakhir di semua perangkat, jadi langganan push akun ini ikut dihapus (revisi 64): perangkat yang
+// tidak login lagi tidak boleh terus menerima notifikasinya. Login ulang dengan akun yang sama mendaftarkannya lagi.
 func (q *Queries) SetUserActive(ctx context.Context, arg SetUserActiveParams) error {
 	_, err := q.db.Exec(ctx, setUserActive, arg.IsActive, arg.ID)
 	return err

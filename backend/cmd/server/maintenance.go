@@ -38,6 +38,7 @@ func runMaintenance(cfg config.Config, log *slog.Logger, args []string) error {
 		"sesi_kedaluwarsa", r.ExpiredSessions,
 		"audit_login_lama", r.OldLoginAuditLogs,
 		"notifikasi_lama", r.OldNotifications,
+		"perangkat_push_lama", r.OldPushDevices,
 		"whiteboard_hapus_permanen", r.WhiteboardBatches,
 		"lampiran_yatim", len(r.OrphanAttachments),
 		"foto_yatim", len(r.OrphanAvatars),

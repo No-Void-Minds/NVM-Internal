@@ -30,6 +30,8 @@ const (
 	// NotificationRetention: notifikasi lonceng lebih tua dari ini dihapus, sudah dibaca atau belum (revisi 64).
 	// Notifikasi hanya penunjuk; riwayat lengkapnya ada di riwayat task dan audit log.
 	NotificationRetention = 90 * 24 * time.Hour
+	// PushSubscriptionRetention: perangkat yang tidak membuka aplikasi selama ini tidak dikirimi push lagi.
+	PushSubscriptionRetention = 90 * 24 * time.Hour
 )
 
 // loginActions adalah jejak login yang boleh dihapus setelah 1 tahun. Ganti password dan perubahan akun tidak
@@ -41,6 +43,7 @@ type Report struct {
 	ExpiredSessions   int64
 	OldLoginAuditLogs int64
 	OldNotifications  int64
+	OldPushDevices    int64
 	// WhiteboardBatches: jumlah batch Tempat sampah Whiteboard yang dihapus permanen (atau akan, saat dry run).
 	WhiteboardBatches int
 	OrphanAttachments []string
@@ -84,6 +87,16 @@ func Run(ctx context.Context, pool *pgxpool.Pool, store *storage.Store, now time
 	}
 	if err != nil {
 		return r, fmt.Errorf("notifikasi lama: %w", err)
+	}
+
+	pushBefore := ts(now.Add(-PushSubscriptionRetention))
+	if dryRun {
+		r.OldPushDevices, err = q.CountOldPushSubscriptions(ctx, pushBefore)
+	} else {
+		r.OldPushDevices, err = q.DeleteOldPushSubscriptions(ctx, pushBefore)
+	}
+	if err != nil {
+		return r, fmt.Errorf("langganan push lama: %w", err)
 	}
 
 	// Sebelum pembersih berkas yatim: berkas Whiteboard (W3) yang barisnya terhapus di sini ikut dibersihkan

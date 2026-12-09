@@ -16,6 +16,10 @@ import (
 )
 
 func main() {
+	// `server vapid >> deploy/.env`: kunci Web Push (revisi 64). Sebelum config.Load karena tidak butuh database.
+	if len(os.Args) > 1 && os.Args[1] == "vapid" {
+		os.Exit(runVapid(os.Stdout, os.Stderr))
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		slog.Error("config tidak valid", "err", err)
@@ -94,6 +98,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 	// Revisi 47: ticker berjalan lewat Server supaya kemunculan baru ikut disiarkan ke papan yang terbuka.
 	go server.RunOccurrences(ctx, log, 5*time.Minute)
 	go server.RunNotifyListener(ctx, log)
+	go server.RunPush(ctx)
 
 	serveErr := make(chan error, 1)
 	go func() {
