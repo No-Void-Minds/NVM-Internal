@@ -28,6 +28,7 @@ import type { LabelItem } from '../api/labels'
 import { formatBytes, precheck } from '../utils/attachment'
 import { urgencies, urgencyLabel, type Urgency } from '../utils/task'
 import { useSessionStore } from '../stores/session'
+import { listDivisions, type DivisionItem } from '../api/divisions'
 
 const props = defineProps<{
   // Isian diisi ulang setiap kali open menjadi true. Halaman penuh memberi true sejak awal.
@@ -48,7 +49,7 @@ const canBrief = computed(() =>
 
 const title = ref('')
 const urgency = ref<Urgency>('medium')
-// Urutan baris menentukan PIC pertama, dan PIC pertama menentukan divisi task (keputusan Sprint 3 dan 7).
+// Urutan baris menentukan PIC pertama (tampilan dan urutan pemasangan). Divisi task tidak lagi mengikutinya (revisi 63 O2).
 const subtasks = ref<SubtaskDraft[]>([])
 const picIds = ref<number[]>([])
 const labelIds = ref<number[]>([])
@@ -79,21 +80,51 @@ function onDetailsToggle(e: Event) {
 const progress = ref<{ index: number; total: number; fraction: number } | null>(null)
 const existingBriefs = computed(() => props.task?.attachments.filter((a) => a.kind === 'brief').length ?? 0)
 
+// Revisi 63 O2: divisi task tetap sejak dibuat. Akun berdivisi membuat task di divisinya; Direksi dan AI memilih.
+const ownDivision = computed(() => session.user?.division_id ?? null)
+const chosenDivision = ref<number | null>(null)
+const needsDivision = computed(() => !isEdit.value && ownDivision.value === null)
+const taskDivision = computed(() => props.task?.division.id ?? ownDivision.value ?? chosenDivision.value)
+const divisions = ref<DivisionItem[]>([])
+const divisionsError = ref(false)
+async function loadDivisions() {
+  divisionsError.value = false
+  try {
+    divisions.value = (await listDivisions()).filter((d) => d.is_active)
+  } catch {
+    divisionsError.value = true
+  }
+}
+const divisionName = computed(
+  () =>
+    props.task?.division.name ??
+    (ownDivision.value ? session.user?.division_name : undefined) ??
+    divisions.value.find((d) => d.id === taskDivision.value)?.name ??
+    null,
+)
+
 // Hanya akun aktif dengan peran Staf, SPV, atau Manajer yang bisa jadi PIC; Direksi dan Admin tidak (revisi 63).
-const picCandidates = computed(() =>
+// Calon baru dari divisi task atau akun AI; PIC lama dari divisi lain tetap tampil supaya bisa dilepas.
+const eligible = computed(() =>
   props.users.filter((u) => u.status !== 'nonaktif' && ['staff', 'spv', 'manager'].includes(u.role)),
 )
-// Calon PIC sub task: aturan revisi 13 (Staf dan Manajer aktif), PIC task yang dipilih di urutan atas.
+const inDivision = (u: PicCandidate) => u.is_service || u.division_id === taskDivision.value
+const picCandidates = computed(() =>
+  eligible.value.filter((u) => inDivision(u) || picIds.value.includes(u.id)),
+)
+// Calon PIC sub task: aturan revisi 13 (Staf dan Manajer aktif) di divisi task, PIC task yang dipilih di atas.
 const subtaskPicOptions = computed(() => {
   const chosen = new Set(picIds.value)
-  const all = picCandidates.value.map((u) => ({ id: u.id, name: u.name }))
+  const all = eligible.value.filter(inDivision).map((u) => ({ id: u.id, name: u.name }))
   return [...all.filter((p) => chosen.has(p.id)), ...all.filter((p) => !chosen.has(p.id))]
 })
+// Label divisi task atau label semua divisi; label lain yang sudah menempel tetap tampil (revisi 63 O2).
 const labelOptions = computed(() =>
-  props.labels.filter((l) => l.is_active || props.task?.labels.some((t) => t.id === l.id)),
-)
-const firstPicDivision = computed(
-  () => props.users.find((u) => u.id === picIds.value[0])?.division_name ?? null,
+  props.labels.filter(
+    (l) =>
+      props.task?.labels.some((t) => t.id === l.id) ||
+      (l.is_active && (l.division_id === null || l.division_id === taskDivision.value)),
+  ),
 )
 // PIC lama yang kini nonaktif tidak ada di daftar akun, jadi namanya diambil juga dari detail task.
 const nameById = computed(() => {
@@ -129,6 +160,8 @@ watch(
         }
       : emptySchedule()
     applySeries.value = true
+    chosenDivision.value = null
+    if (needsDivision.value && divisions.value.length === 0) void loadDivisions()
     pending.value = []
     pendingError.value = null
     detailsOpen.value = isEdit.value
@@ -221,6 +254,7 @@ const submitLabel = computed(() => {
 
 function validate(): string | null {
   if (!title.value.trim()) return 'Judul wajib diisi.'
+  if (needsDivision.value && !chosenDivision.value) return 'Pilih divisi task.'
   if (picIds.value.length === 0) return 'Pilih minimal satu PIC task.'
   const blank = subtasks.value.findIndex((s) => !s.title.trim())
   if (blank !== -1) return `Nama sub task nomor ${blank + 1} wajib diisi.`
@@ -316,6 +350,7 @@ async function submit() {
         label_ids: labelIds.value,
         subtasks: toCreatePayload(subtasks.value),
         schedule: schedule.value.freq === 'none' ? undefined : scheduleBody(),
+        division_id: chosenDivision.value ?? undefined,
       })
       id = created.id
       subtaskIds = created.subtask_ids
@@ -378,20 +413,42 @@ const optionClass =
       </div>
     </fieldset>
 
+    <div v-if="needsDivision">
+      <label for="task-division" class="text-sm font-medium">Divisi task (wajib)</label>
+      <select
+        id="task-division"
+        v-model="chosenDivision"
+        class="mt-1 block min-h-11 w-full rounded-card border border-line bg-surface px-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mark"
+        aria-describedby="task-division-hint"
+        @change="picIds = []"
+      >
+        <option :value="null" disabled>Pilih divisi</option>
+        <option v-for="d in divisions" :key="d.id" :value="d.id">{{ d.name }}</option>
+      </select>
+      <p id="task-division-hint" class="mt-1 text-sm text-ink-muted">
+        Divisi tidak bisa diubah setelah task dibuat. PIC dipilih dari divisi ini atau akun AI.
+      </p>
+      <p v-if="divisionsError" class="mt-1 text-sm text-danger" role="alert">
+        Daftar divisi gagal dimuat.
+        <button type="button" class="min-h-11 underline" @click="loadDivisions">Coba lagi</button>
+      </p>
+    </div>
+
     <div>
       <p class="text-sm font-medium">PIC task (wajib)</p>
       <PicPicker
         v-model="picIds"
         :candidates="picCandidates"
         :names="nameById"
+        :division="taskDivision"
         subject="task ini"
         class="mt-1"
       />
       <p class="mt-2 text-sm text-ink-muted" aria-live="polite">
         {{
-          firstPicDivision
-            ? `Divisi task: ${firstPicDivision} (mengikuti PIC pertama).`
-            : 'Divisi task mengikuti PIC pertama yang dipilih.'
+          divisionName
+            ? `Divisi task: ${divisionName}. PIC baru dari divisi ini atau akun AI.`
+            : 'Pilih divisi task dulu untuk melihat calon PIC.'
         }}
       </p>
     </div>

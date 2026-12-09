@@ -38,13 +38,15 @@ const tabHeader = "X-Tab-Id"
 var tabPattern = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 
 type taskEvent struct {
-	T        string `json:"t"`
-	TaskID   string `json:"task_id"`
-	Version  int32  `json:"version"`
-	Aksi     string `json:"aksi"`
-	Pelaku   string `json:"pelaku"`
-	PelakuID int64  `json:"pelaku_id,omitempty"`
-	Tab      string `json:"tab,omitempty"`
+	T       string `json:"t"`
+	TaskID  string `json:"task_id"`
+	Version int32  `json:"version"`
+	// DivisionID: divisi task (revisi 63 O2). 0 bila task tidak terbaca; klien lalu tetap memuat ulang.
+	DivisionID int64  `json:"division_id"`
+	Aksi       string `json:"aksi"`
+	Pelaku     string `json:"pelaku"`
+	PelakuID   int64  `json:"pelaku_id,omitempty"`
+	Tab        string `json:"tab,omitempty"`
 }
 
 type taskLiveClient struct {
@@ -154,7 +156,7 @@ func (s *Server) publishTask(ctx context.Context, id, aksi string, actorID int64
 	ev := taskEvent{TaskID: id, Aksi: aksi, Pelaku: actorName, PelakuID: actorID, Tab: tab}
 	// Versi hanya membantu klien membandingkan dengan yang dipegangnya; event tetap dikirim bila gagal dibaca.
 	if st, err := sqlc.New(s.pool).TaskLiveState(ctx, id); err == nil {
-		ev.Version = st.Version
+		ev.Version, ev.DivisionID = st.Version, st.DivisionID
 	}
 	s.live.publish(ev)
 }

@@ -14,7 +14,13 @@ import (
 )
 
 // ErrLabelOutOfScope berarti Staf mencoba memasang label milik divisi lain (FR-TASK-21).
-var ErrLabelOutOfScope = errors.New("label bukan untuk divisi pelaku")
+var ErrLabelOutOfScope = errors.New("label bukan untuk divisi task")
+
+// msgLabelOtherDivision dipakai juga handler untuk ErrLabelOutOfScope, supaya pesan di form dan detail sama.
+const msgLabelOtherDivision = "Label ini milik divisi lain. Pasang label divisi task ini atau label untuk semua divisi."
+
+// MsgLabelOtherDivision untuk handler.
+const MsgLabelOtherDivision = msgLabelOtherDivision
 
 type UpdateInput struct {
 	Version        int32
@@ -46,16 +52,29 @@ func lockTask(ctx context.Context, q *sqlc.Queries, id string, version int32) (s
 	return t, nil
 }
 
-// canContribute: Manajer atau Staf yang menjadi PIC. Dipakai untuk label dan deliverable (BR-02).
-func canContribute(ctx context.Context, q *sqlc.Queries, actor Actor, id string) (bool, error) {
-	switch actor.Role {
-	case RoleManager:
-		return true, nil
-	case RoleStaff:
-		return q.IsTaskAssignee(ctx, sqlc.IsTaskAssigneeParams{TaskID: id, UserID: actor.ID})
-	default:
-		return false, nil
+// onTask menurunkan peran pelaku terhadap task id (Actor.On) dan mengembalikan status PIC task-nya.
+func onTask(ctx context.Context, q *sqlc.Queries, actor Actor, id string) (Actor, bool, error) {
+	division, err := q.GetTaskDivision(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return actor, false, ErrNotFound
 	}
+	if err != nil {
+		return actor, false, err
+	}
+	isPIC, err := q.IsTaskAssignee(ctx, sqlc.IsTaskAssigneeParams{TaskID: id, UserID: actor.ID})
+	if err != nil {
+		return actor, false, err
+	}
+	return actor.On(division, isPIC), isPIC, nil
+}
+
+// canContribute: pemimpin divisi task, atau PIC task. Dipakai untuk label, deliverable, dan sub task (BR-02).
+func canContribute(ctx context.Context, q *sqlc.Queries, actor Actor, id string) (bool, error) {
+	a, isPIC, err := onTask(ctx, q, actor, id)
+	if err != nil {
+		return false, err
+	}
+	return a.Role == RoleManager || (a.Role == RoleStaff && isPIC), nil
 }
 
 // Update mengubah atribut task, daftar PIC, dan daftar sub task sekaligus. Manajer selalu boleh; pembuat task
@@ -92,14 +111,15 @@ func (s *Service) Update(ctx context.Context, actor Actor, id string, in UpdateI
 			}
 			// Status dan pembuat dibaca dari baris yang sudah dikunci, bukan dari permintaan, jadi task yang
 			// baru saja pindah status tidak bisa diubah pembuatnya lewat permintaan yang menyusul.
-			if actor.Role != RoleManager && !CanEditOwn(cur.RequestedBy == actor.ID, Status(cur.Status)) {
+			actor = actor.On(cur.DivisionID, false)
+			if actor.Role != RoleManager && !CanEditOwn(actor.Creator(cur.RequestedBy), Status(cur.Status)) {
 				return errUpdateForbidden
-			}
-			if _, err := eligiblePICs(ctx, q, picIDs); err != nil {
-				return err
 			}
 			oldPICs, err := q.ListAssigneeIDs(ctx, id)
 			if err != nil {
+				return err
+			}
+			if err := checkPICs(ctx, q, picIDs, without(picIDs, oldPICs), cur.DivisionID); err != nil {
 				return err
 			}
 			oldSubs, err := loadSubtasks(ctx, q, id)
@@ -107,9 +127,7 @@ func (s *Service) Update(ctx context.Context, actor Actor, id string, in UpdateI
 				return err
 			}
 
-			// Divisi dibaca dari database setelah PIC ditulis, bukan dari urutan form, supaya
-			// "PIC pertama" selalu sama dengan urutan pemasangan yang tersimpan.
-			division := cur.DivisionID
+			// Divisi task tetap sejak dibuat (revisi 63 O2), tidak lagi ikut PIC pertama.
 			picChanged := len(without(picIDs, oldPICs)) > 0 || len(without(oldPICs, picIDs)) > 0
 			if picChanged {
 				if removed := without(oldPICs, picIDs); len(removed) > 0 {
@@ -125,11 +143,6 @@ func (s *Service) Update(ctx context.Context, actor Actor, id string, in UpdateI
 					}
 				}
 				if err := addTaskPICs(ctx, q, actor.ID, id, without(picIDs, oldPICs)); err != nil {
-					return err
-				}
-				if d, err := q.FirstPICDivision(ctx, id); err == nil {
-					division = d
-				} else if !errors.Is(err, pgx.ErrNoRows) {
 					return err
 				}
 			}
@@ -153,7 +166,6 @@ func (s *Service) Update(ctx context.Context, actor Actor, id string, in UpdateI
 			diff("start_date", dateOf(cur.StartDate), dateOf(f.startDate))
 			diff("due_date", dateOf(cur.DueDate), dateOf(f.dueDate))
 			diff("deliverable_url", cur.DeliverableUrl.String, f.deliverableURL.String)
-			diff("division_id", cur.DivisionID, division)
 
 			if len(after) == 0 && !subChanged && !picChanged {
 				return nil
@@ -164,7 +176,7 @@ func (s *Service) Update(ctx context.Context, actor Actor, id string, in UpdateI
 				Title:          f.title,
 				Description:    f.description,
 				Urgency:        f.urgency,
-				DivisionID:     division,
+				DivisionID:     cur.DivisionID,
 				StartDate:      f.startDate,
 				DueDate:        f.dueDate,
 				DeliverableUrl: f.deliverableURL,
@@ -202,15 +214,17 @@ func (s *Service) Update(ctx context.Context, actor Actor, id string, in UpdateI
 	return version, err
 }
 
-// SetLabels mengganti label task. Manajer bebas memilih label aktif. Staf yang menjadi PIC hanya boleh
-// mengatur label divisinya atau label semua divisi; label divisi lain yang sudah terpasang dibiarkan.
+// SetLabels mengganti label task. Label baru hanya label divisi task atau label semua divisi, untuk siapa pun
+// (revisi 63 O2; sebelumnya pembatasan ini hanya untuk Staf, menurut divisi Staf); label divisi lain yang sudah
+// terpasang dibiarkan.
 // Label yang sudah nonaktif boleh tetap menempel, tetapi tidak bisa dipasang baru (AC-14).
 func (s *Service) SetLabels(ctx context.Context, actor Actor, id string, version int32, labelIDs []int64) (int32, error) {
 	desired := uniqueIDs(labelIDs)
 	next := version
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
-		if _, err := lockTask(ctx, q, id, version); err != nil {
+		cur, err := lockTask(ctx, q, id, version)
+		if err != nil {
 			return err
 		}
 		ok, err := canContribute(ctx, q, actor, id)
@@ -239,7 +253,7 @@ func (s *Service) SetLabels(ctx context.Context, actor Actor, id string, version
 			info[l.ID] = l
 		}
 		inScope := func(division pgtype.Int8) bool {
-			return actor.Role == RoleManager || !division.Valid || division.Int64 == actor.DivisionID
+			return !division.Valid || division.Int64 == cur.DivisionID
 		}
 		final := make([]int64, 0, len(desired)+len(current))
 		for _, lid := range desired {
@@ -346,7 +360,8 @@ func (s *Service) deleteTask(ctx context.Context, actor Actor, id string, versio
 		if err != nil {
 			return err
 		}
-		if actor.Role != RoleManager && !CanEditOwn(cur.RequestedBy == actor.ID, Status(cur.Status)) {
+		actor = actor.On(cur.DivisionID, false)
+		if actor.Role != RoleManager && !CanEditOwn(actor.Creator(cur.RequestedBy), Status(cur.Status)) {
 			return errDeleteForbidden
 		}
 		// Rujukan seri dibaca sebelum soft delete: GetTaskSeriesRef memfilter NOT is_deleted, jadi sesudahnya task

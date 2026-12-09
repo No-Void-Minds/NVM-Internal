@@ -262,10 +262,15 @@ func (s *Service) startSeries(ctx context.Context, q *sqlc.Queries, actor Actor,
 	if err != nil {
 		return err
 	}
+	// Kemunculan baru memakai divisi seri, yaitu divisi task pertamanya (revisi 63 O2).
+	division, err := q.GetTaskDivision(ctx, taskID)
+	if err != nil {
+		return err
+	}
 	sid, err := q.CreateSeries(ctx, sqlc.CreateSeriesParams{
 		Freq: sqlc.RecurrenceFreq(r.Freq), SkipWeekend: r.Freq == FreqDaily && r.SkipWeekend,
 		Weekdays: weekdaysParam(r), MonthDay: monthDayParam(r), StartDate: pgDate(r.Start), EndDate: pgDate(r.End),
-		Template: raw, CreatedBy: actor.ID,
+		Template: raw, CreatedBy: actor.ID, DivisionID: division,
 	})
 	if err != nil {
 		return err
@@ -348,18 +353,17 @@ func (s *Service) StopSeries(ctx context.Context, actor Actor, taskID string) er
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
-		// Pembuat task boleh menghentikan pengulangan task buatannya selama belum Completed (revisi 58).
-		if actor.Role != RoleManager {
-			cur, err := q.GetTaskForUpdate(ctx, taskID)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrNotFound
-			}
-			if err != nil {
-				return err
-			}
-			if !CanEditOwn(cur.RequestedBy == actor.ID, Status(cur.Status)) {
-				return errStopSeriesForbidden
-			}
+		// Pembuat task boleh menghentikan pengulangan task buatannya selama belum Completed (revisi 58), dan
+		// selama masih anggota divisi task (revisi 63 O2).
+		cur, err := q.GetTaskForUpdate(ctx, taskID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if on := actor.On(cur.DivisionID, false); on.Role != RoleManager && !CanEditOwn(on.Creator(cur.RequestedBy), Status(cur.Status)) {
+			return errStopSeriesForbidden
 		}
 		ref, err := q.GetTaskSeriesRef(ctx, taskID)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -427,7 +431,7 @@ func (s *Service) createDueOccurrences(ctx context.Context, now time.Time) (crea
 		var id string
 		err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 			id, err = createOccurrence(ctx, sqlc.New(tx), sqlc.TaskSeries{
-				ID: row.ID, Template: row.Template, CreatedBy: row.CreatedBy,
+				ID: row.ID, Template: row.Template, CreatedBy: row.CreatedBy, DivisionID: row.DivisionID,
 			}, today)
 			return err
 		})
@@ -451,25 +455,25 @@ func createOccurrence(ctx context.Context, q *sqlc.Queries, series sqlc.TaskSeri
 	if err := json.Unmarshal(series.Template, &t); err != nil {
 		return "", err
 	}
-	// PIC yang sudah nonaktif dilewati; urutan templat dipertahankan karena PIC pertama menentukan divisi.
+	// PIC yang sudah nonaktif dilewati; urutan templat dipertahankan. Divisi dari seri (revisi 63 O2), bukan PIC.
 	eligible, err := q.GetEligiblePICs(ctx, t.PICIDs)
 	if err != nil {
 		return "", err
 	}
-	divisionOf := map[int64]pgtype.Int8{}
+	active := map[int64]bool{}
 	for _, e := range eligible {
-		divisionOf[e.ID] = e.DivisionID
+		active[e.ID] = true
 	}
 	var pics []int64
 	for _, id := range t.PICIDs {
-		if _, ok := divisionOf[id]; ok {
+		if active[id] {
 			pics = append(pics, id)
 		}
 	}
-	division, ok := firstDivision(divisionOf, pics, 0)
-	if len(pics) == 0 || !ok {
+	if len(pics) == 0 {
 		return "", errNoEligiblePIC
 	}
+	division := series.DivisionID
 	due := pgtype.Date{}
 	if t.DueOffsetDays != nil {
 		due = pgDate(day.AddDate(0, 0, *t.DueOffsetDays))

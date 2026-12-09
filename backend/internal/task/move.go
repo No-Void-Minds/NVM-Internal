@@ -32,20 +32,23 @@ func (s *Service) Move(ctx context.Context, actor Actor, id string, version int3
 		if err != nil {
 			return err
 		}
-		isPIC := false
-		mine := []sqlc.ListMySubtasksRow{}
-		if actor.Role == RoleStaff {
-			if isPIC, err = q.IsTaskAssignee(ctx, sqlc.IsTaskAssigneeParams{TaskID: id, UserID: actor.ID}); err != nil {
-				return err
-			}
-			// Revisi 17: dihitung dari subtask_assignees saat itu juga, bukan dari data yang dikirim frontend.
-			if mine, err = q.ListMySubtasks(ctx, sqlc.ListMySubtasksParams{TaskIds: []string{id}, UserID: actor.ID}); err != nil {
-				return err
-			}
+		isPIC, err := q.IsTaskAssignee(ctx, sqlc.IsTaskAssigneeParams{TaskID: id, UserID: actor.ID})
+		if err != nil {
+			return err
+		}
+		// Revisi 17: dihitung dari subtask_assignees saat itu juga, bukan dari data yang dikirim frontend.
+		mine, err := q.ListMySubtasks(ctx, sqlc.ListMySubtasksParams{TaskIds: []string{id}, UserID: actor.ID})
+		if err != nil {
+			return err
+		}
+		actor = actor.On(cur.DivisionID, isPIC || len(mine) > 0)
+		// Hubungan PIC hanya dipakai aturan Staf, sama seperti sebelum revisi 63.
+		if actor.Role != RoleStaff {
+			isPIC, mine = false, []sqlc.ListMySubtasksRow{}
 		}
 
 		from := Status(cur.Status)
-		isCreator := cur.RequestedBy == actor.ID
+		isCreator := actor.Creator(cur.RequestedBy)
 		subtaskRevision := IsSubtaskRevision(actor.Role, isPIC, len(mine) > 0, isCreator, from, to)
 		cleanNote, err := CheckTransition(actor.Role, isPIC, len(mine) > 0, isCreator, from, to, note)
 		switch {

@@ -75,11 +75,7 @@ func withMoveTo(actor task.Actor, r task.Summary, mine []sqlc.ListMySubtasksRow)
 			break
 		}
 	}
-	// Pembuat ikut dihitung karena boleh menyetujui task Ready (revisi 62); tombol Ubah dan Hapus tetap hanya di
-	// detail task.
-	isCreator := r.Task.RequestedBy == actor.ID
-	can, choices := task.MoveOptions(actor.Role, isPIC, isCreator, mine, task.Status(r.Task.Status))
-	// mine hanya terisi untuk Staf, jadi PIC sub task dicek dari daftar PIC sub task kartu ini.
+	// PIC sub task dicek dari daftar PIC sub task kartu ini, karena mine hanya memuat sub task yang dipegang.
 	subPIC := false
 	for _, p := range r.SubtaskPICs {
 		if p.ID == actor.ID {
@@ -87,6 +83,15 @@ func withMoveTo(actor task.Actor, r task.Summary, mine []sqlc.ListMySubtasksRow)
 			break
 		}
 	}
+	// Peran terhadap divisi task ini (revisi 63 O2). Hubungan PIC hanya dipakai aturan Staf, sama dengan Move.
+	actor = actor.On(r.Task.DivisionID, isPIC || subPIC || len(mine) > 0)
+	if actor.Role != task.RoleStaff {
+		isPIC, mine = false, nil
+	}
+	// Pembuat ikut dihitung karena boleh menyetujui task Ready (revisi 62); tombol Ubah dan Hapus tetap hanya di
+	// detail task.
+	isCreator := actor.Creator(r.Task.RequestedBy)
+	can, choices := task.MoveOptions(actor.Role, isPIC, isCreator, mine, task.Status(r.Task.Status))
 	return boardTask{
 		taskSummary: summaryOf(r), MoveTo: can.MoveTo, RevisionSubtasks: choices,
 		RevisionNoteRequired: task.RevisionNoteRequired(actor.Role, isPIC, len(mine) > 0, isCreator),
@@ -94,10 +99,10 @@ func withMoveTo(actor task.Actor, r task.Summary, mine []sqlc.ListMySubtasksRow)
 	}
 }
 
-// mySubtasks: hanya Staf yang butuh jawaban ini (Manajer sudah boleh semua, Admin tidak boleh apa pun),
-// jadi peran lain tidak membayar query tambahan.
+// mySubtasks: Admin tidak boleh apa pun, jadi tidak membayar query. Peran lain ikut dihitung karena Manajer atau
+// SPV divisi lain yang memegang sub task diperlakukan sebagai Staf di task itu (revisi 63 O2, Actor.On).
 func (s *Server) mySubtasks(c *gin.Context, actor task.Actor, list []task.Summary) (map[string][]sqlc.ListMySubtasksRow, error) {
-	if actor.Role != task.RoleStaff {
+	if actor.Role == task.RoleAdmin {
 		return map[string][]sqlc.ListMySubtasksRow{}, nil
 	}
 	ids := make([]string, len(list))

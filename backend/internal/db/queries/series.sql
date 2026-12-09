@@ -1,15 +1,15 @@
 -- name: CreateSeries :one
-INSERT INTO task_series (freq, skip_weekend, weekdays, month_day, start_date, end_date, template, created_by)
+INSERT INTO task_series (freq, skip_weekend, weekdays, month_day, start_date, end_date, template, created_by, division_id)
 VALUES (@freq, @skip_weekend, @weekdays::smallint[], sqlc.narg(month_day), @start_date, sqlc.narg(end_date),
-        @template, @created_by)
+        @template, @created_by, @division_id)
 RETURNING id;
 
 -- name: GetSeries :one
-SELECT id, freq, skip_weekend, weekdays, month_day, start_date, end_date, active, template, created_by
+SELECT id, freq, skip_weekend, weekdays, month_day, start_date, end_date, active, template, created_by, division_id
 FROM task_series WHERE id = @id;
 
 -- name: GetSeriesForUpdate :one
-SELECT id, freq, skip_weekend, weekdays, month_day, start_date, end_date, active, template, created_by
+SELECT id, freq, skip_weekend, weekdays, month_day, start_date, end_date, active, template, created_by, division_id
 FROM task_series WHERE id = @id
 FOR UPDATE;
 
@@ -27,7 +27,7 @@ UPDATE task_series SET active = false WHERE id = @id AND active;
 UPDATE task_series SET active = false WHERE active AND end_date < @today::date;
 
 -- name: ListActiveSeries :many
-SELECT id, freq, skip_weekend, weekdays, month_day, start_date, end_date, active, template, created_by
+SELECT id, freq, skip_weekend, weekdays, month_day, start_date, end_date, active, template, created_by, division_id
 FROM task_series
 WHERE active AND start_date <= @today::date AND (end_date IS NULL OR end_date >= @today::date)
 ORDER BY id;

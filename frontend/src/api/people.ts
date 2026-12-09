@@ -12,6 +12,9 @@ export type PicCandidate = {
   division_name: string
   avatar_id: string | null
   status?: string
+  // Revisi 63 O2: calon PIC disaring ke divisi task; akun layanan boleh di divisi mana pun.
+  division_id: number | null
+  is_service: boolean
 }
 
 // Isi kartu profil dari GET /api/people/:id. Sengaja tanpa username: endpoint ini terbuka untuk semua yang login.

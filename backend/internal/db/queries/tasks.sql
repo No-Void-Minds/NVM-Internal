@@ -1,6 +1,7 @@
 -- name: GetEligiblePICs :many
--- PIC hanya akun aktif dengan peran Staf atau Manajer (keputusan Sprint 3).
-SELECT id, division_id FROM users
+-- PIC hanya akun aktif dengan peran Staf, SPV, atau Manajer (keputusan Sprint 3, revisi 63). is_service: akun
+-- layanan boleh menjadi PIC di divisi mana pun (jawaban 3).
+SELECT id, division_id, is_service FROM users
 WHERE id = ANY(@ids::bigint[]) AND is_active AND role IN ('staff', 'spv', 'manager');
 
 -- name: GetLabelsByIDs :many
@@ -47,9 +48,12 @@ ORDER BY t.created_at DESC;
 
 -- name: ListTaskAssignees :many
 -- PIC dipilih Manajer di task (revisi 6). Urutan pemasangan dipertahankan: PIC pertama menentukan divisi task.
-SELECT tas.task_id, u.id, u.name, u.username, u.avatar_id
+-- other_division (revisi 63 O2): PIC lama dari divisi lain, ditandai "beda divisi" di frontend. Akun layanan tidak.
+SELECT tas.task_id, u.id, u.name, u.username, u.avatar_id,
+       (NOT u.is_service AND u.division_id IS DISTINCT FROM t.division_id)::bool AS other_division
 FROM task_assignees tas
 JOIN users u ON u.id = tas.user_id
+JOIN tasks t ON t.id = tas.task_id
 WHERE tas.task_id = ANY(@task_ids::text[])
 ORDER BY tas.task_id, tas.assigned_at, u.id;
 
@@ -122,8 +126,9 @@ ORDER BY CASE t.urgency WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' TH
          t.due_date NULLS LAST, t.created_at;
 
 -- name: ListPeople :many
--- Calon PIC untuk filter papan dan form task: aturannya sama dengan GetEligiblePICs.
-SELECT u.id, u.name, u.username, u.role, COALESCE(d.name, '')::text AS division_name, u.avatar_id
+-- Calon PIC untuk filter papan dan form task: aturannya sama dengan GetEligiblePICs. division_id dan is_service
+-- dipakai form task untuk menyaring calon PIC menurut divisi task (revisi 63 O2).
+SELECT u.id, u.name, u.username, u.role, u.division_id, u.is_service, COALESCE(d.name, '')::text AS division_name, u.avatar_id
 FROM users u
 LEFT JOIN divisions d ON d.id = u.division_id
 WHERE u.is_active AND u.role IN ('staff', 'spv', 'manager')
@@ -204,8 +209,9 @@ SELECT id, name FROM users WHERE id = ANY(@ids::bigint[]);
 
 -- name: TaskLiveState :one
 -- Revisi 47: versi terbaru dan nama orang terakhir yang mengubah task (baris audit terakhir), untuk event papan
--- realtime dan pesan 409. Task yang sudah dihapus tetap terbaca supaya event hapus membawa versinya.
-SELECT t.version, COALESCE(last.user_id, 0)::bigint AS last_actor_id, COALESCE(last.name, '')::text AS last_actor
+-- realtime dan pesan 409. Task yang sudah dihapus tetap terbaca supaya event hapus membawa versinya. division_id
+-- (revisi 63 O2) membuat papan yang tersaring ke divisi lain tidak memuat ulang.
+SELECT t.version, t.division_id, COALESCE(last.user_id, 0)::bigint AS last_actor_id, COALESCE(last.name, '')::text AS last_actor
 FROM tasks t
 LEFT JOIN LATERAL (SELECT a.user_id, u.name FROM audit_logs a JOIN users u ON u.id = a.user_id
                    WHERE a.entity = 'task' AND a.entity_id = t.id

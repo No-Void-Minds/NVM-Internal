@@ -69,8 +69,7 @@ func (s *Server) setTaskLabels(c *gin.Context) {
 	}
 	v, err := s.tasks.SetLabels(c.Request.Context(), taskActor(c), id, req.Version, req.LabelIDs)
 	if errors.Is(err, task.ErrLabelOutOfScope) {
-		writeError(c, http.StatusForbidden, CodeForbidden,
-			"Kamu hanya bisa memasang label divisimu sendiri atau label untuk semua divisi.")
+		writeError(c, http.StatusForbidden, CodeForbidden, task.MsgLabelOtherDivision)
 		return
 	}
 	if err != nil {

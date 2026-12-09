@@ -256,7 +256,7 @@ func (s *Service) stageActivityFiles(ctx context.Context, m *Manifest, taken *ta
 func (s *Service) stageMonthlyExport(ctx context.Context, m *Manifest) error {
 	for _, month := range ExportMonths(s.now()) {
 		first, last := month[0], month[1]
-		data, _, err := s.activities.Export(ctx, first, last)
+		data, _, err := s.activities.Export(ctx, first, last, nil)
 		if err != nil {
 			return fmt.Errorf("ekspor Excel bulanan %s: %w", first[:7], err)
 		}

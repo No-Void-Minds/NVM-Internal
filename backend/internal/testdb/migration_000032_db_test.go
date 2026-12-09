@@ -9,10 +9,11 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// downSQL membaca 000032 down tanpa BEGIN dan COMMIT-nya, supaya bisa dijalankan di transaksi test yang di-rollback.
-func downSQL(t *testing.T) string {
+// downSQL membaca migrasi turun tanpa BEGIN dan COMMIT-nya, supaya bisa dijalankan di transaksi test yang
+// di-rollback.
+func downSQL(t *testing.T, name string) string {
 	t.Helper()
-	b, err := os.ReadFile("../../migrations/000032_org_roles.down.sql")
+	b, err := os.ReadFile("../../migrations/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +38,7 @@ func TestTurun000032(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE users SET is_service = true, division_id = NULL WHERE id = $1`, ai); err != nil {
 		t.Fatal(err)
 	}
-	down := downSQL(t)
+	down := downSQL(t, "000032_org_roles.down.sql")
 
 	run := func(prepare func(tx pgx.Tx), check func(tx pgx.Tx, err error)) {
 		t.Helper()

@@ -8,12 +8,17 @@ export type LabelItem = {
   division_name?: string
   is_active: boolean
   task_count: number
+  // Revisi 63 O2: pelaku boleh mengubah dan menonaktifkan label ini. Hanya diisi GET /labels.
+  can_manage?: boolean
 }
 
 export type LabelInput = { name: string; color: string; division_id: number | null }
 
-export async function listLabels(): Promise<{ labels: LabelItem[]; palette: string[] }> {
-  return apiGet<{ labels: LabelItem[]; palette: string[] }>('/labels')
+// can_manage_shared: boleh membuat label untuk semua divisi (Direksi, Admin, AI); Manajer hanya label divisinya.
+type LabelList = { labels: LabelItem[]; palette: string[]; can_manage_shared: boolean }
+
+export async function listLabels(): Promise<LabelList> {
+  return apiGet<LabelList>('/labels')
 }
 
 export function createLabel(input: LabelInput) {

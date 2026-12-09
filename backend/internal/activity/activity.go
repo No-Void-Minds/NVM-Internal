@@ -50,11 +50,23 @@ const dayLayout = "2006-01-02"
 
 var ErrForbidden = errors.New("tidak boleh mengubah isian ini")
 
-// Actor adalah pengguna yang sedang masuk.
+// Actor adalah pengguna yang sedang masuk. Role adalah peran aslinya (revisi 63 O2), bukan peran modul.
 type Actor struct {
-	ID   int64
-	Role access.Role
-	IP   *netip.Addr
+	ID       int64
+	Role     access.Role
+	Division *int64
+	Service  bool
+	IP       *netip.Addr
+}
+
+func (a Actor) subject() access.Subject {
+	return access.Subject{ID: a.ID, Role: a.Role, Division: a.Division, Service: a.Service}
+}
+
+// OwnsRows: hanya Staf dan SPV manusia yang punya baris aktivitas (revisi 63 jawaban 5). Direksi, Admin, Manajer,
+// dan akun layanan tidak.
+func OwnsRows(r access.Role, service bool) bool {
+	return !service && (r == access.RoleStaff || r == access.RoleSPV)
 }
 
 // Cell dikirim apa adanya sebagai JSON, satu per slot dan selalu lengkap walau belum ada isinya.
@@ -84,8 +96,15 @@ type Person struct {
 	ID           int64   `json:"id"`
 	Name         string  `json:"name"`
 	DivisionName string  `json:"division_name"`
+	DivisionID   *int64  `json:"division_id"`
 	AvatarID     *string `json:"avatar_id"`
 	IsActive     bool    `json:"is_active"`
+	// CanEdit (revisi 63 O2): pelaku memimpin divisi orang ini, jadi boleh mengubah isiannya di halaman
+	// Aktivitas. Diisi handler; baris milik sendiri tetap lewat tabel di papan task.
+	CanEdit bool `json:"can_edit"`
+	// OwnsRows: orang ini Staf atau SPV. Akun lain tetap tampil bila punya isian lama (mis. Staf yang kemudian jadi
+	// Manajer), tetapi isiannya tidak bisa diubah, jadi can_edit tidak boleh menyala untuknya.
+	OwnsRows bool `json:"-"`
 	// Filled dan Total mengisi ringkasan "n dari N jam terisi" untuk rentang yang tampil.
 	Filled int               `json:"filled"`
 	Total  int               `json:"total"`
@@ -175,18 +194,28 @@ func (s *Service) ParseDay(v string) (string, error) {
 	return d.Format(dayLayout), nil
 }
 
-// CanEdit menentukan siapa yang boleh menyimpan satu sel. Staf hanya isian miliknya sendiri, untuk hari ini dan
-// dua hari kerja sebelumnya (revisi 37, EditableDays); Manajer isian siapa pun di tanggal berapa pun; Admin hanya
-// membaca (keputusan revisi 21). Dipakai juga oleh lampiran dan rantai jam, jadi aturannya sama di semua aksi.
-func CanEdit(actor Actor, targetID int64, date, today string) bool {
-	switch actor.Role {
-	case access.RoleManager:
-		return true
-	case access.RoleStaff:
-		return targetID == actor.ID && slices.Contains(EditableDays(today), date)
-	default:
-		return false
+// CanEdit menentukan siapa yang boleh menyimpan satu sel. Isian sendiri: Staf dan SPV, hari ini dan dua hari
+// kerja sebelumnya (revisi 37, EditableDays). Isian orang lain: pemimpin divisi pemiliknya saat ini (Manajer dan
+// SPV divisi itu, Direksi, akun layanan) di tanggal berapa pun (revisi 63 O2). Admin hanya membaca. Dipakai juga
+// oleh lampiran dan rantai jam, jadi aturannya sama di semua aksi.
+func CanEdit(actor Actor, targetID int64, ownerDivision *int64, date, today string) bool {
+	if targetID == actor.ID {
+		return OwnsRows(actor.Role, actor.Service) && slices.Contains(EditableDays(today), date)
 	}
+	return CanLead(actor, ownerDivision)
+}
+
+// CanLead: pelaku memimpin divisi orang itu. Orang tanpa divisi tidak punya baris, jadi tidak ada yang memimpinnya.
+func CanLead(actor Actor, division *int64) bool {
+	return division != nil && access.CanLead(actor.subject(), *division)
+}
+
+// CanExport: ekspor satu divisi untuk pemimpinnya; semua divisi (division nil) hanya Direksi dan akun layanan.
+func CanExport(actor Actor, division *int64) bool {
+	if division == nil {
+		return actor.Role == access.RoleDireksi || actor.Service
+	}
+	return access.CanLead(actor.subject(), *division)
 }
 
 // Clean membuang spasi di tepi, menyeragamkan akhir baris, dan menolak isian yang melebihi batas.
@@ -215,17 +244,13 @@ func (s *Service) Save(ctx context.Context, actor Actor, in SaveInput) error {
 	if err != nil {
 		return err
 	}
-	if !CanEdit(actor, in.UserID, date, s.Today()) {
-		return ErrForbidden
-	}
-
 	day, err := pgDate(date)
 	if err != nil {
 		return err
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
-		owner, err := requireStaffOwner(ctx, q, in.UserID)
+		owner, err := s.editableOwner(ctx, q, actor, in.UserID, date)
 		if err != nil {
 			return err
 		}
@@ -283,9 +308,10 @@ func WeekRange(date string) (string, string, error) {
 
 // Range mengembalikan satu kolom per orang beserta seluruh selnya di rentang tanggal, cukup untuk tampilan
 // harian (from sama dengan to) maupun mingguan dalam satu panggilan.
-func (s *Service) Range(ctx context.Context, from, to string) (Range, error) {
+// division nil berarti semua divisi.
+func (s *Service) Range(ctx context.Context, from, to string, division *int64) (Range, error) {
 	out := Range{From: from, To: to, Slots: Slots, Dates: []string{}, People: []Person{}}
-	people, dates, err := s.collect(ctx, from, to)
+	people, dates, err := s.collect(ctx, from, to, division)
 	if err != nil {
 		return out, err
 	}
@@ -295,14 +321,16 @@ func (s *Service) Range(ctx context.Context, from, to string) (Range, error) {
 
 // collect adalah isi tabel untuk satu rentang: kolom orang, sel per tanggal, dan daftar tanggal yang tampil.
 // Dipakai halaman Aktivitas dan ekspor, supaya aturan akhir pekan dan aturan kolom hanya ada di satu tempat.
-func (s *Service) collect(ctx context.Context, from, to string) ([]Person, []string, error) {
+func (s *Service) collect(ctx context.Context, from, to string, division *int64) ([]Person, []string, error) {
 	start, end, err := parseSpan(from, to)
 	if err != nil {
 		return nil, nil, err
 	}
 	fromDay, toDay := pgtype.Date{Time: start, Valid: true}, pgtype.Date{Time: end, Valid: true}
 	q := sqlc.New(s.pool)
-	rows, err := q.ListActivityPeople(ctx, sqlc.ListActivityPeopleParams{FromDate: fromDay, ToDate: toDay})
+	rows, err := q.ListActivityPeople(ctx, sqlc.ListActivityPeopleParams{
+		FromDate: fromDay, ToDate: toDay, DivisionID: int8Of(division),
+	})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -320,7 +348,8 @@ func (s *Service) collect(ctx context.Context, from, to string) ([]Person, []str
 	for i, r := range rows {
 		index[r.ID] = i
 		people = append(people, Person{
-			ID: r.ID, Name: r.Name, DivisionName: r.DivisionName, IsActive: r.IsActive,
+			ID: r.ID, Name: r.Name, DivisionName: r.DivisionName, IsActive: r.IsActive, DivisionID: ptrOf(r.DivisionID),
+			OwnsRows: OwnsRows(r.Role, false),
 			AvatarID: avatarID(r.AvatarID), Days: map[string][]Cell{},
 		})
 	}
@@ -449,6 +478,20 @@ func pgDate(v string) (pgtype.Date, error) {
 
 // Isian kosong disimpan sebagai NULL, bukan string kosong, supaya sel yang dikosongkan tidak perlu dihapus
 // dan app tetap tidak butuh hak DELETE di tabel ini.
+func int8Of(v *int64) pgtype.Int8 {
+	if v == nil {
+		return pgtype.Int8{}
+	}
+	return pgtype.Int8{Int64: *v, Valid: true}
+}
+
+func ptrOf(v pgtype.Int8) *int64 {
+	if !v.Valid {
+		return nil
+	}
+	return &v.Int64
+}
+
 func pgText(v string) pgtype.Text {
 	if v == "" {
 		return pgtype.Text{}

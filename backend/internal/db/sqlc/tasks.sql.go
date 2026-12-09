@@ -61,16 +61,18 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (string,
 }
 
 const getEligiblePICs = `-- name: GetEligiblePICs :many
-SELECT id, division_id FROM users
+SELECT id, division_id, is_service FROM users
 WHERE id = ANY($1::bigint[]) AND is_active AND role IN ('staff', 'spv', 'manager')
 `
 
 type GetEligiblePICsRow struct {
 	ID         int64
 	DivisionID pgtype.Int8
+	IsService  bool
 }
 
-// PIC hanya akun aktif dengan peran Staf atau Manajer (keputusan Sprint 3).
+// PIC hanya akun aktif dengan peran Staf, SPV, atau Manajer (keputusan Sprint 3, revisi 63). is_service: akun
+// layanan boleh menjadi PIC di divisi mana pun (jawaban 3).
 func (q *Queries) GetEligiblePICs(ctx context.Context, ids []int64) ([]GetEligiblePICsRow, error) {
 	rows, err := q.db.Query(ctx, getEligiblePICs, ids)
 	if err != nil {
@@ -80,7 +82,7 @@ func (q *Queries) GetEligiblePICs(ctx context.Context, ids []int64) ([]GetEligib
 	items := []GetEligiblePICsRow{}
 	for rows.Next() {
 		var i GetEligiblePICsRow
-		if err := rows.Scan(&i.ID, &i.DivisionID); err != nil {
+		if err := rows.Scan(&i.ID, &i.DivisionID, &i.IsService); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -452,7 +454,7 @@ func (q *Queries) ListBoardTasks(ctx context.Context, arg ListBoardTasksParams) 
 }
 
 const listPeople = `-- name: ListPeople :many
-SELECT u.id, u.name, u.username, u.role, COALESCE(d.name, '')::text AS division_name, u.avatar_id
+SELECT u.id, u.name, u.username, u.role, u.division_id, u.is_service, COALESCE(d.name, '')::text AS division_name, u.avatar_id
 FROM users u
 LEFT JOIN divisions d ON d.id = u.division_id
 WHERE u.is_active AND u.role IN ('staff', 'spv', 'manager')
@@ -464,11 +466,14 @@ type ListPeopleRow struct {
 	Name         string
 	Username     string
 	Role         access.Role
+	DivisionID   pgtype.Int8
+	IsService    bool
 	DivisionName string
 	AvatarID     pgtype.UUID
 }
 
-// Calon PIC untuk filter papan dan form task: aturannya sama dengan GetEligiblePICs.
+// Calon PIC untuk filter papan dan form task: aturannya sama dengan GetEligiblePICs. division_id dan is_service
+// dipakai form task untuk menyaring calon PIC menurut divisi task (revisi 63 O2).
 func (q *Queries) ListPeople(ctx context.Context) ([]ListPeopleRow, error) {
 	rows, err := q.db.Query(ctx, listPeople)
 	if err != nil {
@@ -483,6 +488,8 @@ func (q *Queries) ListPeople(ctx context.Context) ([]ListPeopleRow, error) {
 			&i.Name,
 			&i.Username,
 			&i.Role,
+			&i.DivisionID,
+			&i.IsService,
 			&i.DivisionName,
 			&i.AvatarID,
 		); err != nil {
@@ -545,22 +552,26 @@ func (q *Queries) ListSubtaskPICs(ctx context.Context, taskIds []string) ([]List
 }
 
 const listTaskAssignees = `-- name: ListTaskAssignees :many
-SELECT tas.task_id, u.id, u.name, u.username, u.avatar_id
+SELECT tas.task_id, u.id, u.name, u.username, u.avatar_id,
+       (NOT u.is_service AND u.division_id IS DISTINCT FROM t.division_id)::bool AS other_division
 FROM task_assignees tas
 JOIN users u ON u.id = tas.user_id
+JOIN tasks t ON t.id = tas.task_id
 WHERE tas.task_id = ANY($1::text[])
 ORDER BY tas.task_id, tas.assigned_at, u.id
 `
 
 type ListTaskAssigneesRow struct {
-	TaskID   string
-	ID       int64
-	Name     string
-	Username string
-	AvatarID pgtype.UUID
+	TaskID        string
+	ID            int64
+	Name          string
+	Username      string
+	AvatarID      pgtype.UUID
+	OtherDivision bool
 }
 
 // PIC dipilih Manajer di task (revisi 6). Urutan pemasangan dipertahankan: PIC pertama menentukan divisi task.
+// other_division (revisi 63 O2): PIC lama dari divisi lain, ditandai "beda divisi" di frontend. Akun layanan tidak.
 func (q *Queries) ListTaskAssignees(ctx context.Context, taskIds []string) ([]ListTaskAssigneesRow, error) {
 	rows, err := q.db.Query(ctx, listTaskAssignees, taskIds)
 	if err != nil {
@@ -576,6 +587,7 @@ func (q *Queries) ListTaskAssignees(ctx context.Context, taskIds []string) ([]Li
 			&i.Name,
 			&i.Username,
 			&i.AvatarID,
+			&i.OtherDivision,
 		); err != nil {
 			return nil, err
 		}
@@ -780,7 +792,7 @@ func (q *Queries) ListUserNames(ctx context.Context, ids []int64) ([]ListUserNam
 }
 
 const taskLiveState = `-- name: TaskLiveState :one
-SELECT t.version, COALESCE(last.user_id, 0)::bigint AS last_actor_id, COALESCE(last.name, '')::text AS last_actor
+SELECT t.version, t.division_id, COALESCE(last.user_id, 0)::bigint AS last_actor_id, COALESCE(last.name, '')::text AS last_actor
 FROM tasks t
 LEFT JOIN LATERAL (SELECT a.user_id, u.name FROM audit_logs a JOIN users u ON u.id = a.user_id
                    WHERE a.entity = 'task' AND a.entity_id = t.id
@@ -790,15 +802,22 @@ WHERE t.id = $1
 
 type TaskLiveStateRow struct {
 	Version     int32
+	DivisionID  int64
 	LastActorID int64
 	LastActor   string
 }
 
 // Revisi 47: versi terbaru dan nama orang terakhir yang mengubah task (baris audit terakhir), untuk event papan
-// realtime dan pesan 409. Task yang sudah dihapus tetap terbaca supaya event hapus membawa versinya.
+// realtime dan pesan 409. Task yang sudah dihapus tetap terbaca supaya event hapus membawa versinya. division_id
+// (revisi 63 O2) membuat papan yang tersaring ke divisi lain tidak memuat ulang.
 func (q *Queries) TaskLiveState(ctx context.Context, id string) (TaskLiveStateRow, error) {
 	row := q.db.QueryRow(ctx, taskLiveState, id)
 	var i TaskLiveStateRow
-	err := row.Scan(&i.Version, &i.LastActorID, &i.LastActor)
+	err := row.Scan(
+		&i.Version,
+		&i.DivisionID,
+		&i.LastActorID,
+		&i.LastActor,
+	)
 	return i, err
 }

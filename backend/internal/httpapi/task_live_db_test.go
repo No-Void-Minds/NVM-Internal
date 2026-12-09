@@ -100,7 +100,7 @@ func TestTaskLiveEvents(t *testing.T) {
 			// Hanya penanda perubahan, tanpa isi task.
 			for k := range ev {
 				switch k {
-				case "t", "task_id", "version", "aksi", "pelaku", "pelaku_id", "tab":
+				case "t", "task_id", "version", "division_id", "aksi", "pelaku", "pelaku_id", "tab":
 				default:
 					t.Fatalf("%s: event membawa field %q: %v", step, k, ev)
 				}

@@ -14,7 +14,7 @@ import (
 func TestSubtaskPICEligibility(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
-	managerB := testdb.User(t, f.pool, "manajer.b", "manager", f.creative, true)
+	managerB := testdb.User(t, f.pool, "manajer.b", "manager", f.marketing, true)
 	inactive := testdb.User(t, f.pool, "staf.lama", "staff", f.marketing, false)
 	id := f.newTask(t, f.stafA.ID)
 

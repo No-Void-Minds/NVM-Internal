@@ -30,6 +30,20 @@ export type SessionUser = {
   modify_divisions: number[]
   assignable_roles: Role[]
   module_role: 'admin' | 'manager' | 'staff'
+  // Revisi 63 O2: peran dasar task dan Aktivitas. manager untuk Direksi, Manajer, SPV, dan akun layanan, tetapi hak
+  // per task tetap dari can.* dan move_to (dihitung server terhadap divisi task).
+  task_role: 'admin' | 'manager' | 'staff'
+}
+
+// Daftar akun (/api/users) hanya terbuka untuk pengelola akun (Direksi, Admin, Manajer, AI). SPV memimpin task
+// divisinya, tetapi memilih PIC dari /api/people seperti Staf.
+export function canListUsers(u: SessionUser | null): boolean {
+  return (u?.assignable_roles.length ?? 0) > 0
+}
+
+// Hanya Staf dan SPV manusia yang punya tabel aktivitas harian (revisi 21, 63). Sama dengan activity.OwnsRows.
+export function ownsActivityRows(u: SessionUser | null): boolean {
+  return !!u && !u.is_service && (u.role === 'staff' || u.role === 'spv')
 }
 
 export const useSessionStore = defineStore('session', () => {

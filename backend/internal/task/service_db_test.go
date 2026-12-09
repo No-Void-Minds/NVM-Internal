@@ -19,7 +19,9 @@ type fixture struct {
 	manager   Actor
 	admin     Actor
 	stafA     Actor // Marketing
-	stafC     Actor // Creative
+	// stafC: Staf kedua Marketing. Sebelum revisi 63 O2 di Creative; PIC lintas divisi sekarang ditolak, jadi test
+	// lama memakai divisi yang sama dan aturan lintas divisi diuji di division_o2_db_test.go.
+	stafC Actor
 }
 
 func setup(t *testing.T) fixture {
@@ -31,7 +33,7 @@ func setup(t *testing.T) fixture {
 	f.manager = Actor{ID: testdb.User(t, pool, "manajer.a", "manager", f.marketing, true), Role: RoleManager, DivisionID: f.marketing}
 	f.admin = Actor{ID: testdb.User(t, pool, "admin.a", "admin", f.marketing, true), Role: RoleAdmin, DivisionID: f.marketing}
 	f.stafA = Actor{ID: testdb.User(t, pool, "staf.a", "staff", f.marketing, true), Role: RoleStaff, DivisionID: f.marketing}
-	f.stafC = Actor{ID: testdb.User(t, pool, "staf.c", "staff", f.creative, true), Role: RoleStaff, DivisionID: f.creative}
+	f.stafC = Actor{ID: testdb.User(t, pool, "staf.c", "staff", f.marketing, true), Role: RoleStaff, DivisionID: f.marketing}
 	return f
 }
 
@@ -48,7 +50,7 @@ func TestCreateTaskByManager(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
 
-	// PIC pertama dari Creative, jadi divisi task Creative walaupun Manajernya di Marketing.
+	// Divisi task adalah divisi pembuatnya (revisi 63 O2), bukan lagi divisi PIC pertama.
 	id := f.newTask(t, f.stafC.ID, f.stafA.ID)
 	if id != "T-0001" {
 		t.Fatalf("ID task pertama %q, mau T-0001", id)
@@ -57,8 +59,8 @@ func TestCreateTaskByManager(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Task.Status != "requested" || d.Task.DivisionID != f.creative {
-		t.Fatalf("task baru harus Requested di divisi PIC pertama, dapat status=%s divisi=%d", d.Task.Status, d.Task.DivisionID)
+	if d.Task.Status != "requested" || d.Task.DivisionID != f.marketing {
+		t.Fatalf("task baru harus Requested di divisi pembuat, dapat status=%s divisi=%d", d.Task.Status, d.Task.DivisionID)
 	}
 	if len(d.Assignees) != 2 || d.Assignees[0].ID != f.stafC.ID {
 		t.Fatalf("urutan PIC harus sesuai pilihan, dapat %+v", d.Assignees)

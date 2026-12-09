@@ -7,6 +7,7 @@ import (
 	"nvm-internal/internal/account"
 	"nvm-internal/internal/audit"
 	"nvm-internal/internal/db/sqlc"
+	"nvm-internal/internal/task"
 )
 
 // subjectOf: akun yang login dalam bentuk yang dipahami paket access (revisi 63).
@@ -23,6 +24,18 @@ func subjectOf(u sqlc.GetSessionUserRow) access.Subject {
 // divisi (tahap O2 sampai O4). Lihat access.ModuleRole.
 func moduleRole(c *gin.Context) access.Role {
 	return access.ModuleRole(currentUser(c).Role)
+}
+
+// taskRole: peran dasar di modul task (revisi 63 O2). Direksi, Manajer, SPV, dan akun layanan memimpin (aturan
+// Manajer); haknya per task diturunkan task.Actor.On dari divisi task.
+func taskRole(r access.Role) task.Role {
+	switch r {
+	case access.RoleDireksi, access.RoleManager, access.RoleSPV:
+		return task.RoleManager
+	case access.RoleStaff:
+		return task.RoleStaff
+	}
+	return task.RoleAdmin
 }
 
 func (s *Server) actor(c *gin.Context) account.Actor {

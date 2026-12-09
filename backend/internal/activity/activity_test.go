@@ -58,29 +58,63 @@ func TestClean(t *testing.T) {
 }
 
 func TestCanEdit(t *testing.T) {
-	staf := Actor{ID: 4, Role: access.RoleStaff}
-	manajer := Actor{ID: 7, Role: access.RoleManager}
+	mkt, cre := int64(1), int64(2)
+	staf := Actor{ID: 4, Role: access.RoleStaff, Division: &mkt}
+	spv := Actor{ID: 6, Role: access.RoleSPV, Division: &mkt}
+	manajer := Actor{ID: 7, Role: access.RoleManager, Division: &mkt}
+	direksi := Actor{ID: 2, Role: access.RoleDireksi}
+	ai := Actor{ID: 9, Role: access.RoleManager, Service: true}
 	admin := Actor{ID: 1, Role: access.RoleAdmin}
 	const today = "2026-11-18"
 	cases := []struct {
 		name   string
 		actor  Actor
 		target int64
+		div    *int64
 		date   string
 		want   bool
 	}{
-		{"staf isian sendiri hari ini", staf, 4, today, true},
-		{"staf isian sendiri kemarin", staf, 4, "2026-11-17", true},
-		{"staf isian sendiri 2 hari kerja lalu", staf, 4, "2026-11-16", true},
-		{"staf isian sendiri 3 hari kerja lalu", staf, 4, "2026-11-13", false},
-		{"staf isian sendiri besok", staf, 4, "2026-11-19", false},
-		{"staf isian orang lain hari ini", staf, 5, today, false},
-		{"manajer isian orang lain hari lampau", manajer, 4, "2026-10-01", true},
-		{"admin isian orang lain", admin, 4, today, false},
-		{"admin isian sendiri", admin, 1, today, false},
+		{"staf isian sendiri hari ini", staf, 4, &mkt, today, true},
+		{"staf isian sendiri kemarin", staf, 4, &mkt, "2026-11-17", true},
+		{"staf isian sendiri 2 hari kerja lalu", staf, 4, &mkt, "2026-11-16", true},
+		{"staf isian sendiri 3 hari kerja lalu", staf, 4, &mkt, "2026-11-13", false},
+		{"staf isian sendiri besok", staf, 4, &mkt, "2026-11-19", false},
+		{"staf isian orang lain hari ini", staf, 5, &mkt, today, false},
+		{"manajer isian divisinya hari lampau", manajer, 4, &mkt, "2026-10-01", true},
+		{"manajer isian divisi lain", manajer, 5, &cre, today, false},
+		{"manajer isian sendiri", manajer, 7, &mkt, today, false},
+		{"spv isian divisinya", spv, 4, &mkt, "2026-10-01", true},
+		{"spv isian divisi lain", spv, 5, &cre, today, false},
+		{"spv isian sendiri hari ini", spv, 6, &mkt, today, true},
+		{"spv isian sendiri 3 hari kerja lalu", spv, 6, &mkt, "2026-11-13", false},
+		{"direksi isian divisi mana pun", direksi, 5, &cre, "2026-10-01", true},
+		{"ai isian divisi mana pun", ai, 5, &cre, today, true},
+		{"ai isian sendiri", ai, 9, nil, today, false},
+		{"admin isian orang lain", admin, 4, &mkt, today, false},
+		{"admin isian sendiri", admin, 1, nil, today, false},
+		{"orang tanpa divisi", direksi, 1, nil, today, false},
 	}
 	for _, c := range cases {
-		if got := CanEdit(c.actor, c.target, c.date, today); got != c.want {
+		if got := CanEdit(c.actor, c.target, c.div, c.date, today); got != c.want {
+			t.Errorf("%s: dapat %v, mau %v", c.name, got, c.want)
+		}
+	}
+	for _, c := range []struct {
+		name  string
+		actor Actor
+		div   *int64
+		want  bool
+	}{
+		{"manajer ekspor divisinya", manajer, &mkt, true},
+		{"manajer ekspor divisi lain", manajer, &cre, false},
+		{"manajer ekspor semua divisi", manajer, nil, false},
+		{"spv ekspor divisinya", spv, &mkt, true},
+		{"staf ekspor divisinya", staf, &mkt, false},
+		{"direksi ekspor semua divisi", direksi, nil, true},
+		{"ai ekspor semua divisi", ai, nil, true},
+		{"admin ekspor", admin, &mkt, false},
+	} {
+		if got := CanExport(c.actor, c.div); got != c.want {
 			t.Errorf("%s: dapat %v, mau %v", c.name, got, c.want)
 		}
 	}

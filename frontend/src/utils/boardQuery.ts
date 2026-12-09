@@ -19,6 +19,31 @@ export function positiveInt(value: string | undefined): number | undefined {
   return Number.isInteger(n) && n > 0 ? n : undefined
 }
 
+// Revisi 63 O2: tanpa division di URL, papan dan Arsip menampilkan divisi sendiri (undefined). division=all berarti
+// semua divisi. Akun tanpa divisi (Direksi, Admin, AI) selalu melihat semua divisi sebagai bawaan.
+export type DivisionFilter = number | 'all'
+
+export function parseDivision(v: string | undefined): DivisionFilter | undefined {
+  return v === 'all' ? 'all' : positiveInt(v)
+}
+
+// Nilai yang dikirim ke API: undefined berarti semua divisi.
+export function apiDivision(d: DivisionFilter | undefined, own: number | null): number | undefined {
+  return d === 'all' ? undefined : (d ?? own ?? undefined)
+}
+
+// Nilai select ke filter. Memilih divisi sendiri sama dengan bawaan, jadi tidak ditulis ke URL.
+export function pickDivision(value: string, own: number | null): DivisionFilter | undefined {
+  if (value === 'all' || value === '') return own ? 'all' : undefined
+  const n = positiveInt(value)
+  return n === own ? undefined : n
+}
+
+// Nilai pilihan "Semua divisi" di select: 'all' bagi yang punya divisi, kosong bagi yang tidak.
+export function allDivisionsValue(own: number | null): string {
+  return own ? 'all' : ''
+}
+
 // Sama dengan backend (MinKeywordLen). Kata kunci yang lebih pendek dibuang dari URL, bukan dikirim lalu ditolak.
 export const minKeyword = 3
 
@@ -56,7 +81,7 @@ export function parseBoardQuery(
     q: cleanKeyword(one(q.q)),
     scope: parseScope(one(q.scope)),
     pic: one(q.pic)?.trim() || undefined,
-    division: positiveInt(one(q.division)),
+    division: parseDivision(one(q.division)),
     label: positiveInt(one(q.label)),
     urgency: urgencies.includes(urgency as Urgency) ? (urgency as Urgency) : undefined,
     due: dueOptions.some((d) => d.value === due) ? (due as DueFilter) : undefined,

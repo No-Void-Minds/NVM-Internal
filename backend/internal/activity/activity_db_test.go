@@ -58,6 +58,8 @@ type fixture struct {
 	admin   Actor
 	dina    Actor // Staf Marketing
 	rio     Actor // Staf Creative
+	// creative: id divisi rio, untuk test pemimpin divisi lain (revisi 63 O2).
+	creative int64
 }
 
 func setup(t *testing.T) fixture {
@@ -80,13 +82,14 @@ func setup(t *testing.T) fixture {
 	marketing := testdb.Division(t, pool, "Marketing", true)
 	creative := testdb.Division(t, pool, "Creative", true)
 	return fixture{
-		pool:    pool,
-		store:   store,
-		svc:     svc,
-		manajer: Actor{ID: testdb.User(t, pool, "manajer.a", "manager", marketing, true), Role: access.RoleManager},
-		admin:   Actor{ID: testdb.User(t, pool, "admin.a", "admin", marketing, true), Role: access.RoleAdmin},
-		dina:    Actor{ID: testdb.User(t, pool, "dina", "staff", marketing, true), Role: access.RoleStaff},
-		rio:     Actor{ID: testdb.User(t, pool, "rio", "staff", creative, true), Role: access.RoleStaff},
+		pool:     pool,
+		store:    store,
+		svc:      svc,
+		manajer:  Actor{ID: testdb.User(t, pool, "manajer.a", "manager", marketing, true), Role: access.RoleManager, Division: &marketing},
+		admin:    Actor{ID: testdb.User(t, pool, "admin.a", "admin", marketing, true), Role: access.RoleAdmin},
+		dina:     Actor{ID: testdb.User(t, pool, "dina", "staff", marketing, true), Role: access.RoleStaff, Division: &marketing},
+		rio:      Actor{ID: testdb.User(t, pool, "rio", "staff", creative, true), Role: access.RoleStaff, Division: &creative},
+		creative: creative,
 	}
 }
 
@@ -216,7 +219,7 @@ func TestManajerDanAdminBukanKolom(t *testing.T) {
 	if err := f.svc.Save(ctx, f.dina, SaveInput{UserID: f.dina.ID, Date: hariIni, Slot: 1, Activity: "Edit video"}); err != nil {
 		t.Fatal(err)
 	}
-	day, err := f.svc.Range(ctx, hariIni, hariIni)
+	day, err := f.svc.Range(ctx, hariIni, hariIni, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +259,7 @@ func TestRangeMingguMelewatiAkhirPekanKosong(t *testing.T) {
 	if err := f.svc.Save(ctx, f.manajer, SaveInput{UserID: f.dina.ID, Date: "2026-11-21", Slot: 1, Activity: "Sabtu lembur"}); err != nil {
 		t.Fatal(err)
 	}
-	r, err := f.svc.Range(ctx, "2026-11-16", "2026-11-22")
+	r, err := f.svc.Range(ctx, "2026-11-16", "2026-11-22", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,12 +280,12 @@ func TestRangeMingguMelewatiAkhirPekanKosong(t *testing.T) {
 	if _, ada := dina.Days["2026-11-22"]; ada {
 		t.Fatal("tanggal yang tidak tampil masih terkirim")
 	}
-	if _, err := f.svc.Range(ctx, "2026-01-01", "2026-03-01"); err == nil {
+	if _, err := f.svc.Range(ctx, "2026-01-01", "2026-03-01", nil); err == nil {
 		t.Fatal("rentang lebih dari 31 hari harus ditolak")
 	}
 
 	// Mode Hari: satu tanggal yang diminta tegas tetap tampil walau Sabtu dan kosong, supaya ada sel untuk diisi.
-	satu, err := f.svc.Range(ctx, "2026-11-28", "2026-11-28")
+	satu, err := f.svc.Range(ctx, "2026-11-28", "2026-11-28", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +296,7 @@ func TestRangeMingguMelewatiAkhirPekanKosong(t *testing.T) {
 		t.Fatal("sel di tanggal itu harus lengkap walau kosong")
 	}
 	// Rentang: Sabtu kosong tetap disaring.
-	minggu, err := f.svc.Range(ctx, "2026-11-23", "2026-11-29")
+	minggu, err := f.svc.Range(ctx, "2026-11-23", "2026-11-29", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +329,7 @@ func TestEksporMelewatiAkhirPekanKosong(t *testing.T) {
 	if err := f.svc.Save(ctx, f.manajer, SaveInput{UserID: f.dina.ID, Date: "2026-11-21", Slot: 1, Activity: "Sabtu lembur"}); err != nil {
 		t.Fatal(err)
 	}
-	data, name, err := f.svc.Export(ctx, "2026-11-16", "2026-11-22")
+	data, name, err := f.svc.Export(ctx, "2026-11-16", "2026-11-22", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,10 +351,10 @@ func TestEksporMelewatiAkhirPekanKosong(t *testing.T) {
 	}
 
 	// Rentang lebih dari 31 hari ditolak.
-	if _, _, err := f.svc.Export(ctx, "2026-01-01", "2026-03-01"); err == nil {
+	if _, _, err := f.svc.Export(ctx, "2026-01-01", "2026-03-01", nil); err == nil {
 		t.Fatal("rentang lebih dari 31 hari harus ditolak")
 	}
-	if _, _, err := f.svc.Export(ctx, "2026-11-20", "2026-11-19"); err == nil {
+	if _, _, err := f.svc.Export(ctx, "2026-11-20", "2026-11-19", nil); err == nil {
 		t.Fatal("tanggal akhir sebelum tanggal awal harus ditolak")
 	}
 }

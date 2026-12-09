@@ -166,24 +166,6 @@ func (q *Queries) DropSubtaskAssigneesOfUsers(ctx context.Context, arg DropSubta
 	return err
 }
 
-const firstPICDivision = `-- name: FirstPICDivision :one
-SELECT u.division_id::bigint
-FROM task_assignees tas
-JOIN users u ON u.id = tas.user_id
-WHERE tas.task_id = $1 AND u.division_id IS NOT NULL
-ORDER BY tas.assigned_at, u.id
-LIMIT 1
-`
-
-// Divisi task mengikuti PIC task yang dipasang lebih dulu. Tidak ada baris berarti task belum punya PIC berdivisi:
-// akun layanan tidak berdivisi sejak revisi 63 dan dilewati (sampai tahap O2 menetapkan divisi task saat dibuat).
-func (q *Queries) FirstPICDivision(ctx context.Context, taskID string) (int64, error) {
-	row := q.db.QueryRow(ctx, firstPICDivision, taskID)
-	var u_division_id int64
-	err := row.Scan(&u_division_id)
-	return u_division_id, err
-}
-
 const getSubtask = `-- name: GetSubtask :one
 SELECT id, title, description, reference_url, deliverable_url, done_at, created_by, due_date, result_note
 FROM task_subtasks WHERE id = $1 AND task_id = $2
@@ -221,6 +203,18 @@ func (q *Queries) GetSubtask(ctx context.Context, arg GetSubtaskParams) (GetSubt
 		&i.ResultNote,
 	)
 	return i, err
+}
+
+const getTaskDivision = `-- name: GetTaskDivision :one
+SELECT division_id FROM tasks WHERE id = $1
+`
+
+// Revisi 63 O2: divisi task ditetapkan saat dibuat; penerima sub task baru harus dari divisi ini atau akun layanan.
+func (q *Queries) GetTaskDivision(ctx context.Context, id string) (int64, error) {
+	row := q.db.QueryRow(ctx, getTaskDivision, id)
+	var division_id int64
+	err := row.Scan(&division_id)
+	return division_id, err
 }
 
 const isSubtaskAssignee = `-- name: IsSubtaskAssignee :one
@@ -287,19 +281,23 @@ func (q *Queries) ListMySubtasks(ctx context.Context, arg ListMySubtasksParams) 
 }
 
 const listSubtaskAssignees = `-- name: ListSubtaskAssignees :many
-SELECT sa.subtask_id, u.id, u.name, u.username, u.avatar_id
+SELECT sa.subtask_id, u.id, u.name, u.username, u.avatar_id,
+       (NOT u.is_service AND u.division_id IS DISTINCT FROM t.division_id)::bool AS other_division
 FROM subtask_assignees sa
 JOIN users u ON u.id = sa.user_id
+JOIN task_subtasks st ON st.id = sa.subtask_id
+JOIN tasks t ON t.id = st.task_id
 WHERE sa.subtask_id = ANY($1::bigint[])
 ORDER BY sa.subtask_id, sa.assigned_at, u.id
 `
 
 type ListSubtaskAssigneesRow struct {
-	SubtaskID int64
-	ID        int64
-	Name      string
-	Username  string
-	AvatarID  pgtype.UUID
+	SubtaskID     int64
+	ID            int64
+	Name          string
+	Username      string
+	AvatarID      pgtype.UUID
+	OtherDivision bool
 }
 
 func (q *Queries) ListSubtaskAssignees(ctx context.Context, subtaskIds []int64) ([]ListSubtaskAssigneesRow, error) {
@@ -317,6 +315,7 @@ func (q *Queries) ListSubtaskAssignees(ctx context.Context, subtaskIds []int64) 
 			&i.Name,
 			&i.Username,
 			&i.AvatarID,
+			&i.OtherDivision,
 		); err != nil {
 			return nil, err
 		}

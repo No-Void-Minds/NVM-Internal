@@ -626,7 +626,29 @@ async function checkSubtaskForm(width) {
   await page.waitForLoadState("networkidle");
   // Task Requested atau On Progress: hanya di situ sub task boleh ditambah.
   const id = await page.evaluate(async () => {
-    const b = await (await fetch("/api/board")).json();
+    // Revisi 63 O2: papan bawaannya divisi sendiri dan Manajer hanya mengubah task divisinya, jadi task dipilih dari
+    // papan divisi itu. Bila divisi itu belum punya task terbuka dengan sub task, satu task uji dibuat (data dev).
+    const me = (await (await fetch("/api/auth/me")).json()).user;
+    const board = async () => (await fetch(`/api/board?division=${me.division_id}`)).json();
+    const ready = (b) =>
+      b.columns
+        .filter((c) => c.status === "requested" || c.status === "on_progress")
+        .some((c) => c.tasks.some((t) => t.subtask_total > 0));
+    let b = await board();
+    if (!ready(b)) {
+      await fetch("/api/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: "Uji e2e sub task",
+          urgency: "low",
+          pic_ids: [me.id],
+          label_ids: [],
+          subtasks: [{ title: "Sub task uji", description: "", reference_url: "", pic_id: me.id, due_date: "" }],
+        }),
+      });
+      b = await board();
+    }
     const t = b.columns
       .filter((c) => c.status === "requested" || c.status === "on_progress")
       .flatMap((c) => c.tasks)[0];
@@ -636,6 +658,9 @@ async function checkSubtaskForm(width) {
     fail(where("papan"), "tidak ada task Requested atau On Progress");
     return ctx.close();
   }
+  // Muat ulang supaya task uji yang baru dibuat ikut tampil di papan.
+  await page.reload();
+  await page.waitForLoadState("networkidle");
   await page
     .locator("article", { has: page.locator(".specimen-tag", { hasText: id }) })
     .locator("h3 button")
@@ -742,7 +767,29 @@ async function checkSubtaskResult(width) {
   await page.goto(BASE + "/task?scope=all");
   await page.waitForLoadState("networkidle");
   const target = await page.evaluate(async () => {
-    const b = await (await fetch("/api/board")).json();
+    // Revisi 63 O2: papan bawaannya divisi sendiri dan Manajer hanya mengubah task divisinya, jadi task dipilih dari
+    // papan divisi itu. Bila divisi itu belum punya task terbuka dengan sub task, satu task uji dibuat (data dev).
+    const me = (await (await fetch("/api/auth/me")).json()).user;
+    const board = async () => (await fetch(`/api/board?division=${me.division_id}`)).json();
+    const ready = (b) =>
+      b.columns
+        .filter((c) => c.status === "requested" || c.status === "on_progress")
+        .some((c) => c.tasks.some((t) => t.subtask_total > 0));
+    let b = await board();
+    if (!ready(b)) {
+      await fetch("/api/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: "Uji e2e sub task",
+          urgency: "low",
+          pic_ids: [me.id],
+          label_ids: [],
+          subtasks: [{ title: "Sub task uji", description: "", reference_url: "", pic_id: me.id, due_date: "" }],
+        }),
+      });
+      b = await board();
+    }
     const open = b.columns
       .filter((c) => c.status === "requested" || c.status === "on_progress")
       .flatMap((c) => c.tasks)
@@ -750,7 +797,7 @@ async function checkSubtaskResult(width) {
     for (const t of open) {
       const d = (await (await fetch(`/api/tasks/${t.id}`)).json()).task;
       const st = d.subtasks.find((x) => x.can_edit);
-      if (st) return { id: t.id, sid: st.id };
+      if (st) return { id: t.id, sid: st.id, status: t.status };
     }
     return null;
   });
@@ -761,6 +808,16 @@ async function checkSubtaskResult(width) {
     );
     return ctx.close();
   }
+  // Muat ulang supaya task uji yang baru dibuat ikut tampil di papan.
+  await page.reload();
+  await page.waitForLoadState("networkidle");
+  // Di bawah 768 px papan hanya menampilkan satu kolom, jadi kolom task itu dipilih dulu.
+  if (width < 768)
+    await page
+      .getByRole("group", { name: "Pilih kolom" })
+      .getByRole("button")
+      .filter({ hasText: target.status === "requested" ? "Requested" : "On Progress" })
+      .click();
   await page
     .locator("article", {
       has: page.locator(".specimen-tag", { hasText: target.id }),
@@ -1224,13 +1281,23 @@ async function checkActivity(width) {
   );
   await tutupDialog();
   const nama = labelSendiri.replace(/^Lihat aktivitas /, "").split(",")[0];
-  const labelLain = await page.evaluate(
-    (n) =>
-      [...document.querySelectorAll("tbody td button")]
-        .map((b) => b.getAttribute("aria-label") ?? "")
-        .find((l) => !l.startsWith(`Lihat aktivitas ${n},`)) ?? "",
-    nama,
-  );
+  const cariLain = () =>
+    page.evaluate(
+      (n) =>
+        [...document.querySelectorAll("tbody td button")]
+          .map((b) => b.getAttribute("aria-label") ?? "")
+          .find((l) => !l.startsWith(`Lihat aktivitas ${n},`)) ?? "",
+      nama,
+    );
+  let labelLain = await cariLain();
+  // Revisi 63 O2: bawaan halaman hanya divisi sendiri, jadi isian orang divisi lain dicari lewat "Semua divisi".
+  if (!labelLain) {
+    const url = new URL(page.url());
+    url.searchParams.set("divisi", "semua");
+    await page.goto(url.toString());
+    await page.waitForSelector("tbody td button", { timeout: 8000 });
+    labelLain = await cariLain();
+  }
   if (labelLain) {
     await page.locator(`tbody td button[aria-label="${labelLain}"]`).click();
     await page.waitForSelector("dialog[open]");

@@ -28,13 +28,12 @@ func (f fixture) version(t *testing.T, id string) int32 {
 	return d.Task.Version
 }
 
-func TestManagerUpdateMovesDivisionAndBumpsVersion(t *testing.T) {
+func TestManagerUpdateKeepsDivisionAndBumpsVersion(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
 	id := f.newTask(t, f.stafA.ID)
 
-	// Divisi mengikuti PIC task pertama menurut urutan pemasangan, bukan urutan di form (keputusan Sprint 11d):
-	// staf.a sudah terpasang dan dipertahankan, jadi divisinya tetap Marketing walau staf.c ditulis lebih dulu.
+	// Divisi task tetap sejak dibuat (revisi 63 O2), apa pun urutan dan pergantian PIC-nya.
 	v, err := f.svc.Update(ctx, f.manager, id, UpdateInput{
 		Version: 1, Title: "Foto katalog Core", Urgency: "urgent", PICIDs: []int64{f.stafC.ID, f.stafA.ID},
 	})
@@ -45,14 +44,13 @@ func TestManagerUpdateMovesDivisionAndBumpsVersion(t *testing.T) {
 	if v != 2 || d.Task.DivisionID != f.marketing || d.Task.Title != "Foto katalog Core" {
 		t.Fatalf("versi=%d divisi=%d judul=%q; mau versi 2, divisi tetap Marketing, judul baru", v, d.Task.DivisionID, d.Task.Title)
 	}
-	// Setelah staf.a dilepas, PIC pertama yang tersisa staf.c, jadi divisi pindah ke Creative.
 	if v, err = f.svc.Update(ctx, f.manager, id, UpdateInput{
 		Version: v, Title: "Foto katalog Core", Urgency: "urgent", PICIDs: []int64{f.stafC.ID},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if d, _ = f.svc.Get(ctx, id); v != 3 || d.Task.DivisionID != f.creative {
-		t.Fatalf("versi=%d divisi=%d; mau versi 3, divisi Creative", v, d.Task.DivisionID)
+	if d, _ = f.svc.Get(ctx, id); v != 3 || d.Task.DivisionID != f.marketing {
+		t.Fatalf("versi=%d divisi=%d; mau versi 3, divisi tetap Marketing", v, d.Task.DivisionID)
 	}
 
 	_, err = f.svc.Update(ctx, f.manager, id, UpdateInput{Version: 1, Title: "Lama", Urgency: "low", PICIDs: []int64{f.stafA.ID}})
@@ -72,13 +70,15 @@ func TestStaffLabelScope(t *testing.T) {
 	creative := f.label(t, "Desain", &f.creative, true)
 	id := f.newTask(t, f.stafA.ID)
 
-	// Manajer memasang label Creative di task milik Staf Marketing.
-	v, err := f.svc.SetLabels(ctx, f.manager, id, 1, []int64{creative})
-	if err != nil {
-		t.Fatal(err)
+	// Revisi 63 O2: label divisi lain tidak bisa dipasang, juga oleh Manajer. Label Creative yang sudah menempel
+	// (data lama) dipasang lewat SQL dan harus tetap bertahan.
+	if _, err := f.svc.SetLabels(ctx, f.manager, id, 1, []int64{creative}); !errors.Is(err, ErrLabelOutOfScope) {
+		t.Fatalf("Manajer memasang label divisi lain: err %v, mau ErrLabelOutOfScope", err)
 	}
+	f.exec(t, `INSERT INTO task_labels (task_id, label_id) VALUES ($1, $2)`, id, creative)
+	v := int32(1)
 	// Staf Marketing mengatur labelnya sendiri; label Creative tetap menempel walau tidak dikirim.
-	v, err = f.svc.SetLabels(ctx, f.stafA, id, v, []int64{semua, marketing})
+	v, err := f.svc.SetLabels(ctx, f.stafA, id, v, []int64{semua, marketing})
 	if err != nil {
 		t.Fatal(err)
 	}

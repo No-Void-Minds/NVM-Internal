@@ -131,8 +131,8 @@ func (q *Queries) InsertActivityAttachment(ctx context.Context, arg InsertActivi
 }
 
 const linkDailyActivity = `-- name: LinkDailyActivity :exec
-INSERT INTO daily_activities (user_id, activity_date, slot, continues_previous, updated_by)
-VALUES ($1, $2, $3, true, $4)
+INSERT INTO daily_activities (user_id, activity_date, slot, continues_previous, updated_by, division_id)
+VALUES ($1, $2, $3, true, $4, (SELECT u.division_id FROM users u WHERE u.id = $1))
 ON CONFLICT (user_id, activity_date, slot) DO UPDATE
 SET continues_previous = true, updated_by = EXCLUDED.updated_by
 `
@@ -216,22 +216,24 @@ func (q *Queries) ListActivityAttachments(ctx context.Context, arg ListActivityA
 }
 
 const listActivityPeople = `-- name: ListActivityPeople :many
-SELECT u.id, u.name, u.role, u.avatar_id, u.is_active, COALESCE(d.name, '')::text AS division_name
+SELECT u.id, u.name, u.role, u.avatar_id, u.is_active, u.division_id, COALESCE(d.name, '')::text AS division_name
 FROM users u
 LEFT JOIN divisions d ON d.id = u.division_id
-WHERE (u.is_active AND u.role IN ('staff', 'spv'))
+WHERE ($1::bigint IS NULL OR u.division_id = $1::bigint)
+  AND ((u.is_active AND u.role IN ('staff', 'spv'))
    OR EXISTS (
      SELECT 1 FROM daily_activities a
      WHERE a.user_id = u.id
-       AND a.activity_date BETWEEN $1::date AND $2::date
+       AND a.activity_date BETWEEN $2::date AND $3::date
        AND (a.activity IS NOT NULL OR a.output IS NOT NULL)
-   )
+   ))
 ORDER BY lower(d.name), lower(u.name)
 `
 
 type ListActivityPeopleParams struct {
-	FromDate pgtype.Date
-	ToDate   pgtype.Date
+	DivisionID pgtype.Int8
+	FromDate   pgtype.Date
+	ToDate     pgtype.Date
 }
 
 type ListActivityPeopleRow struct {
@@ -240,13 +242,15 @@ type ListActivityPeopleRow struct {
 	Role         access.Role
 	AvatarID     pgtype.UUID
 	IsActive     bool
+	DivisionID   pgtype.Int8
 	DivisionName string
 }
 
-// Kolom tabel Aktivitas: semua Staf dan SPV aktif (SPV memakai aturan Staf sampai tahap O2, revisi 63), ditambah akun apa pun yang punya isian di rentang itu (mis. Staf
-// yang sudah dinonaktifkan). Manajer dan Admin tidak punya tabel aktivitas, jadi tanpa isian mereka tidak muncul.
+// Kolom tabel Aktivitas: semua Staf dan SPV aktif, ditambah akun apa pun yang punya isian di rentang itu (mis. Staf
+// yang sudah dinonaktifkan). Manajer, Direksi, dan Admin tidak punya tabel aktivitas, jadi tanpa isian mereka tidak
+// muncul. division_id (revisi 63 O2) menyaring menurut divisi orangnya saat ini; NULL berarti semua divisi.
 func (q *Queries) ListActivityPeople(ctx context.Context, arg ListActivityPeopleParams) ([]ListActivityPeopleRow, error) {
-	rows, err := q.db.Query(ctx, listActivityPeople, arg.FromDate, arg.ToDate)
+	rows, err := q.db.Query(ctx, listActivityPeople, arg.DivisionID, arg.FromDate, arg.ToDate)
 	if err != nil {
 		return nil, err
 	}
@@ -260,6 +264,7 @@ func (q *Queries) ListActivityPeople(ctx context.Context, arg ListActivityPeople
 			&i.Role,
 			&i.AvatarID,
 			&i.IsActive,
+			&i.DivisionID,
 			&i.DivisionName,
 		); err != nil {
 			return nil, err
@@ -352,8 +357,9 @@ func (q *Queries) UnlinkDailyActivities(ctx context.Context, arg UnlinkDailyActi
 }
 
 const upsertDailyActivity = `-- name: UpsertDailyActivity :exec
-INSERT INTO daily_activities (user_id, activity_date, slot, activity, output, updated_by)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO daily_activities (user_id, activity_date, slot, activity, output, updated_by, division_id)
+VALUES ($1, $2, $3, $4, $5, $6,
+        (SELECT u.division_id FROM users u WHERE u.id = $1))
 ON CONFLICT (user_id, activity_date, slot) DO UPDATE
 SET activity = EXCLUDED.activity, output = EXCLUDED.output, updated_by = EXCLUDED.updated_by
 `
@@ -368,6 +374,7 @@ type UpsertDailyActivityParams struct {
 }
 
 // Satu baris per sel: unique (user_id, activity_date, slot) membuat simpan berulang tetap satu baris.
+// Revisi 63 O2: baris baru mencatat divisi pemiliknya saat itu; baris lama tidak ikut pindah saat orangnya pindah.
 func (q *Queries) UpsertDailyActivity(ctx context.Context, arg UpsertDailyActivityParams) error {
 	_, err := q.db.Exec(ctx, upsertDailyActivity,
 		arg.UserID,

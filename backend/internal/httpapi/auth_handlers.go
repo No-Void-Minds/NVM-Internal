@@ -53,6 +53,9 @@ type sessionUser struct {
 	ModifyDivisions []int64  `json:"modify_divisions"`
 	AssignableRoles []string `json:"assignable_roles"`
 	ModuleRole      string   `json:"module_role"`
+	// TaskRole (revisi 63 O2): peran dasar di task dan Aktivitas: manager (Direksi, Manajer, SPV, akun layanan,
+	// memimpin divisinya atau semua divisi bila tanpa divisi), staff, atau admin. Hak per task tetap dari can.*.
+	TaskRole string `json:"task_role"`
 }
 
 func (s *Server) login(c *gin.Context) {

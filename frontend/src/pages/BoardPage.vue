@@ -13,12 +13,15 @@ import { getTask, moveTask, type TaskDetail } from '../api/tasks'
 import { listUsers, type UserItem } from '../api/users'
 import { listLabels, type LabelItem } from '../api/labels'
 import { listDivisions, type DivisionItem } from '../api/divisions'
-import { useSessionStore } from '../stores/session'
+import { canListUsers, ownsActivityRows, useSessionStore } from '../stores/session'
 import {
+  allDivisionsValue,
+  apiDivision,
   dueOptions,
   hasFilters,
   normalizeBoardQuery,
   parseBoardQuery,
+  pickDivision,
   sameRouteQuery,
   toRouteQuery,
 } from '../utils/boardQuery'
@@ -50,10 +53,11 @@ import LiveIndicator from '../components/LiveIndicator.vue'
 const route = useRoute()
 const router = useRouter()
 const session = useSessionStore()
-const isManager = computed(() => session.user?.module_role === 'manager')
+const isManager = computed(() => session.user?.task_role === 'manager')
+const ownDivision = computed(() => session.user?.division_id ?? null)
 // Revisi 27: Staf juga boleh membuat task. Nilainya dari server, bukan dihitung dari peran di sini.
 const canCreateTask = computed(() => session.user?.can_create_task === true)
-const isStaff = computed(() => session.user?.module_role === 'staff')
+const isStaff = computed(() => session.user?.task_role === 'staff')
 const staffUsername = computed(() => (isStaff.value ? (session.user?.username ?? null) : null))
 
 // URL adalah sumber filter: bisa di-refresh, dibagikan, dan tombol Back browser tetap bekerja.
@@ -151,7 +155,10 @@ async function load(quiet = false) {
   // Angka kartu profil tidak bergantung pada filter, jadi hanya dimuat ulang setelah aksi, bukan tiap filter berubah.
   if (quiet) void loadCounts()
   try {
-    board.value = await getBoard(query.value, c.signal)
+    board.value = await getBoard(
+      { ...query.value, division: apiDivision(query.value.division, ownDivision.value) },
+      c.signal,
+    )
     loadState.value = 'ready'
   } catch (err) {
     if (c.signal.aborted) return
@@ -166,7 +173,7 @@ async function load(quiet = false) {
 watch(queryKey, () => load())
 
 // Admin tidak pernah menjadi PIC (hanya Staf dan Manajer), jadi tidak punya "task saya".
-const showCounts = computed(() => session.user?.module_role !== 'admin')
+const showCounts = computed(() => session.user?.task_role !== 'admin')
 const counts = ref<TaskCounts | null>(null)
 const countsState = ref<'loading' | 'ready' | 'error'>('loading')
 
@@ -223,7 +230,7 @@ onMounted(async () => {
     divisions.value = d
     people.value = p
     // Daftar akun hanya bisa dibaca pengelola, dan hanya dibutuhkan Manajer untuk memilih PIC di form.
-    if (isManager.value) users.value = await listUsers()
+    if (canListUsers(session.user)) users.value = await listUsers()
   } catch {
     notice.value = {
       kind: 'error',
@@ -271,6 +278,9 @@ let held: TaskEvent[] = []
 let heldReconnect = false
 useTaskLive(
   (e) => {
+    // Revisi 63 O2: task divisi lain tidak tampil di papan yang tersaring ke satu divisi, jadi tidak dimuat ulang.
+    const shown = apiDivision(query.value.division, ownDivision.value)
+    if (shown && e.division_id && e.division_id !== shown) return
     if (dragging.value) held.push(e)
     else refetch.run()
   },
@@ -537,8 +547,8 @@ const buttonSecondary =
           </button>
         </div>
 
-        <!-- Hanya Staf yang punya tabel aktivitas harian (revisi 21). -->
-        <DailyActivityCard v-if="isStaff" />
+        <!-- Hanya Staf dan SPV yang punya tabel aktivitas harian (revisi 21, 63). -->
+        <DailyActivityCard v-if="ownsActivityRows(session.user)" />
 
         <FilterToolbar
           label="Filter papan"
@@ -581,10 +591,10 @@ const buttonSecondary =
             <select
               id="filter-division"
               :class="filterControl"
-              :value="query.division ?? ''"
-              @change="setQuery({ division: Number(selected($event)) || undefined })"
+              :value="apiDivision(query.division, ownDivision) ?? allDivisionsValue(ownDivision)"
+              @change="setQuery({ division: pickDivision(selected($event), ownDivision) })"
             >
-              <option value="">Semua divisi</option>
+              <option :value="allDivisionsValue(ownDivision)">Semua divisi</option>
               <option v-for="d in divisions" :key="d.id" :value="d.id">
                 {{ d.name }}{{ d.is_active ? '' : ' (nonaktif)' }}
               </option>
@@ -787,7 +797,7 @@ const buttonSecondary =
       v-if="canCreateTask"
       :open="formOpen"
       :task="editing"
-      :users="isManager ? users : people"
+      :users="canListUsers(session.user) ? users : people"
       :labels="labels"
       @close="formOpen = false"
       @saved="onSaved"

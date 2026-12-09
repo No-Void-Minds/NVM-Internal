@@ -9,6 +9,8 @@ export type TaskAksi = 'baru' | 'ubah' | 'pindah' | 'centang' | 'hapus'
 export type TaskEvent = {
   task_id: string
   version: number
+  // Revisi 63 O2: divisi task; 0 bila server gagal membacanya (klien tetap memuat ulang).
+  division_id: number
   aksi: TaskAksi
   pelaku: string
   pelaku_id?: number

@@ -10,7 +10,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"nvm-internal/internal/access"
 	"nvm-internal/internal/apperr"
 	"nvm-internal/internal/db/sqlc"
 	"nvm-internal/internal/task"
@@ -26,6 +25,8 @@ type taskPerson struct {
 	Name     string  `json:"name"`
 	Username string  `json:"username"`
 	AvatarID *string `json:"avatar_id"`
+	// OtherDivision: PIC lama dari divisi lain (revisi 63 O2), ditandai "beda divisi". Dihitung server.
+	OtherDivision bool `json:"other_division"`
 }
 
 type taskLabel struct {
@@ -124,6 +125,8 @@ type createTaskRequest struct {
 	DueDate        string                `json:"due_date"`
 	DeliverableURL string                `json:"deliverable_url"`
 	Schedule       *scheduleRequest      `json:"schedule"`
+	// DivisionID wajib untuk Direksi dan akun layanan, diabaikan bila sama dengan divisi pelaku (revisi 63 O2).
+	DivisionID int64 `json:"division_id"`
 }
 
 func (s *Server) createTask(c *gin.Context) {
@@ -143,6 +146,7 @@ func (s *Server) createTask(c *gin.Context) {
 		DueDate:        req.DueDate,
 		DeliverableURL: req.DeliverableURL,
 		Schedule:       req.Schedule.input(),
+		DivisionID:     req.DivisionID,
 	})
 	if err != nil {
 		s.writeTaskError(c, err)
@@ -200,12 +204,17 @@ func (s *Server) getTask(c *gin.Context) {
 		Series:         seriesOf(d, time.Now()),
 		History:        make([]historyItem, 0, len(d.History)),
 	}
-	isCreator := t.RequestedBy == actor.ID
-	out.Can, out.RevisionSubtasks = task.MoveOptions(actor.Role, d.IsPIC(actor.ID), isCreator,
-		d.MySubtasks(actor.ID), task.Status(t.Status))
-	out.RevisionNoteRequired = task.RevisionNoteRequired(actor.Role, d.IsPIC(actor.ID), len(d.MySubtasks(actor.ID)) > 0, isCreator)
+	// Hak dihitung dari peran pelaku terhadap divisi task ini (revisi 63 O2), sama dengan service.
+	isPIC, mineSubs := d.IsPIC(actor.ID), d.MySubtasks(actor.ID)
+	actor = actor.On(t.DivisionID, isPIC || len(mineSubs) > 0)
+	if actor.Role != task.RoleStaff {
+		isPIC, mineSubs = false, nil
+	}
+	isCreator := actor.Creator(t.RequestedBy)
+	out.Can, out.RevisionSubtasks = task.MoveOptions(actor.Role, isPIC, isCreator, mineSubs, task.Status(t.Status))
+	out.RevisionNoteRequired = task.RevisionNoteRequired(actor.Role, isPIC, len(mineSubs) > 0, isCreator)
 	if out.RevisionNoteRequired {
-		out.RevisionSubtasks = task.TaskRevisionChoices(actor.Role, d.IsPIC(actor.ID), isCreator, task.Status(t.Status), d.Subtasks)
+		out.RevisionSubtasks = task.TaskRevisionChoices(actor.Role, isPIC, isCreator, task.Status(t.Status), d.Subtasks)
 	}
 	out.SubtaskPICs = detailSubtaskPICs(d)
 	for _, h := range d.History {
@@ -242,8 +251,8 @@ func (s *Server) getTask(c *gin.Context) {
 	}
 	out.Subtasks = make([]subtaskItem, 0, len(d.Subtasks))
 	doneCount := 0
-	isPIC := d.IsPIC(actor.ID)
-	checkable := task.CheckableSubtasks(actor, task.Status(t.Status), isPIC, t.RequestedBy == actor.ID, d.Subtasks)
+	isPIC = d.IsPIC(actor.ID)
+	checkable := task.CheckableSubtasks(actor, task.Status(t.Status), isPIC, isCreator, d.Subtasks)
 	for _, st := range d.Subtasks {
 		item := subtaskItem{
 			ID: st.ID, Title: st.Title, Description: st.Description,
@@ -263,12 +272,12 @@ func (s *Server) getTask(c *gin.Context) {
 		// atau Staf PIC task untuk semua sub task di task-nya (revisi 32).
 		manager := actor.Role == task.RoleManager
 		assigned := isAssigned(actor.ID, st)
-		taskPIC := actor.Role == task.RoleStaff && d.IsPIC(actor.ID)
+		taskPIC := actor.Role == task.RoleStaff && isPIC
 		item.CanEdit = task.SubtaskWindowOpen(task.Status(t.Status)) &&
 			(manager || assigned || taskPIC)
 		item.CanAttach = manager || taskPIC || assigned
 		for _, a := range st.Assignees {
-			item.Assignees = append(item.Assignees, taskPerson{ID: a.ID, Name: a.Name, Username: a.Username, AvatarID: avatarID(a.AvatarID)})
+			item.Assignees = append(item.Assignees, taskPerson{ID: a.ID, Name: a.Name, Username: a.Username, AvatarID: avatarID(a.AvatarID), OtherDivision: a.OtherDivision})
 		}
 		if item.Done {
 			doneCount++
@@ -300,7 +309,7 @@ func (s *Server) listTasks(c *gin.Context) {
 
 func taskActor(c *gin.Context) task.Actor {
 	u := currentUser(c)
-	return task.Actor{ID: u.ID, Role: task.Role(access.ModuleRole(u.Role)), DivisionID: u.DivisionID.Int64, IP: clientAddr(c)}
+	return task.Actor{ID: u.ID, Role: taskRole(u.Role), DivisionID: u.DivisionID.Int64, IP: clientAddr(c)}
 }
 
 // taskID membaca :id berbentuk T-nnnn. Bentuk lain diperlakukan sama dengan task yang tidak ada.
@@ -350,7 +359,7 @@ func (s *Server) writeTaskError(c *gin.Context, err error) {
 func people(rows []sqlc.ListTaskAssigneesRow) []taskPerson {
 	out := make([]taskPerson, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, taskPerson{ID: r.ID, Name: r.Name, Username: r.Username, AvatarID: avatarID(r.AvatarID)})
+		out = append(out, taskPerson{ID: r.ID, Name: r.Name, Username: r.Username, AvatarID: avatarID(r.AvatarID), OtherDivision: r.OtherDivision})
 	}
 	return out
 }

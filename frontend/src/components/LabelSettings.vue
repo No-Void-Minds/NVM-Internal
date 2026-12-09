@@ -6,6 +6,7 @@ import RowMenu, { type MenuItem } from './RowMenu.vue'
 import { ApiError } from '../api/client'
 import { listDivisions, type DivisionItem } from '../api/divisions'
 import { createLabel, listLabels, setLabelActive, updateLabel, type LabelItem } from '../api/labels'
+import { useSessionStore } from '../stores/session'
 
 // Nama warna ditampilkan di samping kotak warna supaya pilihan tidak dibedakan lewat warna saja.
 const colorName: Record<string, string> = {
@@ -22,6 +23,8 @@ const colorName: Record<string, string> = {
 const labels = ref<LabelItem[]>([])
 const palette = ref<string[]>([])
 const divisions = ref<DivisionItem[]>([])
+const canManageShared = ref(false)
+const ownDivision = computed(() => useSessionStore().user?.division_id ?? null)
 const loadState = ref<'loading' | 'ready' | 'error'>('loading')
 const loadError = ref('')
 const notice = ref<{ kind: 'success' | 'error'; text: string } | null>(null)
@@ -36,6 +39,7 @@ async function load(quiet = false) {
     const [l, d] = await Promise.all([listLabels(), listDivisions()])
     labels.value = l.labels
     palette.value = l.palette
+    canManageShared.value = l.can_manage_shared
     divisions.value = d
     loadState.value = 'ready'
   } catch (err) {
@@ -63,15 +67,20 @@ const divisionId = ref<number | ''>('')
 const formError = ref<string | null>(null)
 const saving = ref(false)
 
+// Manajer hanya mengelola label divisinya (revisi 63 O2, jawaban 8); server tetap menolak 403 bila dipaksa.
 const divisionOptions = computed(() =>
-  divisions.value.filter((d) => d.is_active || d.id === editing.value?.division_id),
+  divisions.value.filter(
+    (d) =>
+      (d.is_active || d.id === editing.value?.division_id) &&
+      (canManageShared.value || d.id === ownDivision.value),
+  ),
 )
 
 function openForm(l: LabelItem | null) {
   editing.value = l
   name.value = l?.name ?? ''
   color.value = l?.color ?? palette.value[0] ?? ''
-  divisionId.value = l?.division_id ?? ''
+  divisionId.value = l ? (l.division_id ?? '') : canManageShared.value ? '' : (ownDivision.value ?? '')
   formError.value = null
   notice.value = null
   formOpen.value = true
@@ -212,7 +221,7 @@ const buttonSecondary =
         >
           {{ l.is_active ? 'Aktif' : 'Nonaktif' }}
         </span>
-        <RowMenu :items="actionsFor(l)" :label="`Aksi untuk label ${l.name}`" />
+        <RowMenu v-if="l.can_manage" :items="actionsFor(l)" :label="`Aksi untuk label ${l.name}`" />
       </li>
     </ul>
 
@@ -262,13 +271,13 @@ const buttonSecondary =
             aria-describedby="label-division-hint"
             class="mt-1 block min-h-11 w-full rounded-card border border-line bg-surface px-3"
           >
-            <option value="">Semua divisi</option>
+            <option v-if="canManageShared" value="">Semua divisi</option>
             <option v-for="d in divisionOptions" :key="d.id" :value="d.id">
               {{ d.name }}{{ d.is_active ? '' : ' (nonaktif)' }}
             </option>
           </select>
           <p id="label-division-hint" class="mt-1 text-sm text-ink-muted">
-            Staf hanya bisa memasang label divisinya sendiri dan label untuk semua divisi.
+            Label hanya bisa dipasang di task divisinya. Label untuk semua divisi dibuat Direksi atau Admin.
           </p>
         </div>
 

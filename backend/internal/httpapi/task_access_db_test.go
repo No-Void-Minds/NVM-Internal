@@ -206,7 +206,8 @@ func TestLabelsEndToEnd(t *testing.T) {
 		var out struct {
 			ID int64 `json:"id"`
 		}
-		body := fmt.Sprintf(`{"name":%q,"color":%q,"division_id":null}`, name, color)
+		// Label divisi Manajer: label semua divisi hanya untuk Direksi, Admin, dan akun layanan (revisi 63 O2).
+		body := fmt.Sprintf(`{"name":%q,"color":%q,"division_id":%d}`, name, color, tm.division)
 		if code := tm.sendJSON(t, tm.manager, http.MethodPost, "/api/labels", body, &out); code != http.StatusCreated {
 			t.Fatalf("membuat label %s: status %d, mau 201", name, code)
 		}

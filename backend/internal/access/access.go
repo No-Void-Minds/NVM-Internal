@@ -166,6 +166,18 @@ func CanManageDivisions(s Subject) bool {
 	return CanSeeAudit(s)
 }
 
+// CanManageLabel (jawaban 8): Direksi, Admin, dan akun layanan semua label; Manajer hanya label divisinya, jadi
+// tidak membuat atau mengubah label untuk semua divisi (division nil). SPV dan Staf tidak.
+func CanManageLabel(s Subject, division *int64) bool {
+	switch {
+	case s.Service || s.Role == RoleDireksi || s.Role == RoleAdmin:
+		return true
+	case s.Role == RoleManager:
+		return division != nil && s.Division != nil && *s.Division == *division
+	}
+	return false
+}
+
 // CanView: semua akun yang login melihat semua divisi. Satu tempat bila aturan ini berubah.
 func CanView(Subject) bool { return true }
 

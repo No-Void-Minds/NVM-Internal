@@ -6,6 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"nvm-internal/internal/access"
 	"nvm-internal/internal/apperr"
 	"nvm-internal/internal/label"
 )
@@ -18,6 +19,8 @@ type labelItem struct {
 	DivisionName string `json:"division_name,omitempty"`
 	IsActive     bool   `json:"is_active"`
 	TaskCount    int32  `json:"task_count"`
+	// CanManage: pelaku boleh mengubah dan menonaktifkan label ini (revisi 63 O2, access.CanManageLabel).
+	CanManage bool `json:"can_manage"`
 }
 
 // listLabels terbuka untuk semua akun yang sudah masuk: Staf butuh daftar ini untuk memasang label
@@ -28,6 +31,7 @@ func (s *Server) listLabels(c *gin.Context) {
 		s.internalError(c, err)
 		return
 	}
+	subj := subjectOf(currentUser(c))
 	items := make([]labelItem, 0, len(rows))
 	for _, r := range rows {
 		item := labelItem{ID: r.ID, Name: r.Name, Color: r.Color, IsActive: r.IsActive, TaskCount: r.TaskCount}
@@ -36,9 +40,12 @@ func (s *Server) listLabels(c *gin.Context) {
 			item.DivisionID = &id
 			item.DivisionName = r.DivisionName.String
 		}
+		item.CanManage = access.CanManageLabel(subj, item.DivisionID)
 		items = append(items, item)
 	}
-	c.JSON(http.StatusOK, gin.H{"labels": items, "palette": label.Palette})
+	// can_manage_shared: boleh membuat label untuk semua divisi; Manajer hanya label divisinya.
+	c.JSON(http.StatusOK, gin.H{"labels": items, "palette": label.Palette,
+		"can_manage_shared": access.CanManageLabel(subj, nil)})
 }
 
 type labelRequest struct {
@@ -53,7 +60,7 @@ func (s *Server) createLabel(c *gin.Context) {
 		writeError(c, http.StatusBadRequest, CodeBadRequest, "Isian tidak terbaca.")
 		return
 	}
-	id, err := s.labels.Create(c.Request.Context(), s.auditActor(c), label.Input{Name: req.Name, Color: req.Color, DivisionID: req.DivisionID})
+	id, err := s.labels.Create(c.Request.Context(), s.auditActor(c), subjectOf(currentUser(c)), label.Input{Name: req.Name, Color: req.Color, DivisionID: req.DivisionID})
 	if err != nil {
 		s.writeLabelError(c, err)
 		return
@@ -71,7 +78,7 @@ func (s *Server) updateLabel(c *gin.Context) {
 		writeError(c, http.StatusBadRequest, CodeBadRequest, "Isian tidak terbaca.")
 		return
 	}
-	if err := s.labels.Update(c.Request.Context(), s.auditActor(c), id, label.Input{Name: req.Name, Color: req.Color, DivisionID: req.DivisionID}); err != nil {
+	if err := s.labels.Update(c.Request.Context(), s.auditActor(c), subjectOf(currentUser(c)), id, label.Input{Name: req.Name, Color: req.Color, DivisionID: req.DivisionID}); err != nil {
 		s.writeLabelError(c, err)
 		return
 	}
@@ -84,7 +91,7 @@ func (s *Server) setLabelActive(active bool) gin.HandlerFunc {
 		if !ok {
 			return
 		}
-		if err := s.labels.SetActive(c.Request.Context(), s.auditActor(c), id, active); err != nil {
+		if err := s.labels.SetActive(c.Request.Context(), s.auditActor(c), subjectOf(currentUser(c)), id, active); err != nil {
 			s.writeLabelError(c, err)
 			return
 		}
@@ -99,6 +106,8 @@ func (s *Server) writeLabelError(c *gin.Context, err error) {
 		writeError(c, http.StatusBadRequest, CodeBadRequest, ve.Message)
 	case errors.Is(err, label.ErrNotFound):
 		writeError(c, http.StatusNotFound, CodeNotFound, "Label tidak ditemukan.")
+	case errors.Is(err, label.ErrForbidden):
+		writeError(c, http.StatusForbidden, CodeForbidden, "Kamu hanya bisa mengelola label divisimu sendiri.")
 	case errors.Is(err, label.ErrNameTaken):
 		writeError(c, http.StatusConflict, CodeConflict, "Nama label sudah dipakai.")
 	default:

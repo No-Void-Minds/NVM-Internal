@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"nvm-internal/internal/access"
 	"nvm-internal/internal/apperr"
 	"nvm-internal/internal/audit"
 	"nvm-internal/internal/db/sqlc"
@@ -20,6 +21,8 @@ import (
 var (
 	ErrNotFound  = errors.New("label tidak ditemukan")
 	ErrNameTaken = errors.New("nama label sudah dipakai")
+	// ErrForbidden: label di luar divisi yang boleh dikelola pelaku (revisi 63 O2, access.CanManageLabel).
+	ErrForbidden = errors.New("label di luar divisi pelaku")
 )
 
 // Palette adalah warna latar yang boleh dipakai label. Teks label selalu warna ink, dan semua warna
@@ -44,10 +47,13 @@ func (s *Service) List(ctx context.Context) ([]sqlc.ListLabelsRow, error) {
 	return sqlc.New(s.pool).ListLabels(ctx)
 }
 
-func (s *Service) Create(ctx context.Context, actor audit.Actor, in Input) (int64, error) {
+func (s *Service) Create(ctx context.Context, actor audit.Actor, subj access.Subject, in Input) (int64, error) {
 	in, err := clean(in)
 	if err != nil {
 		return 0, err
+	}
+	if !access.CanManageLabel(subj, in.DivisionID) {
+		return 0, ErrForbidden
 	}
 	var id int64
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -68,7 +74,7 @@ func (s *Service) Create(ctx context.Context, actor audit.Actor, in Input) (int6
 	return id, err
 }
 
-func (s *Service) Update(ctx context.Context, actor audit.Actor, id int64, in Input) error {
+func (s *Service) Update(ctx context.Context, actor audit.Actor, subj access.Subject, id int64, in Input) error {
 	in, err := clean(in)
 	if err != nil {
 		return err
@@ -80,6 +86,10 @@ func (s *Service) Update(ctx context.Context, actor audit.Actor, id int64, in In
 			return err
 		}
 		curDivision := fromInt8(cur.DivisionID)
+		// Label asal dan tujuan sama-sama harus boleh dikelola, supaya Manajer tidak memindahkan label ke luar.
+		if !access.CanManageLabel(subj, curDivision) || !access.CanManageLabel(subj, in.DivisionID) {
+			return ErrForbidden
+		}
 
 		before, after := map[string]any{}, map[string]any{}
 		if cur.Name != in.Name {
@@ -112,12 +122,15 @@ func (s *Service) Update(ctx context.Context, actor audit.Actor, id int64, in In
 
 // SetActive tidak melepas label dari task: label nonaktif tetap tampil di task lama,
 // hanya tidak muncul lagi di pilihan (AC-14).
-func (s *Service) SetActive(ctx context.Context, actor audit.Actor, id int64, active bool) error {
+func (s *Service) SetActive(ctx context.Context, actor audit.Actor, subj access.Subject, id int64, active bool) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
 		cur, err := getForUpdate(ctx, q, id)
 		if err != nil {
 			return err
+		}
+		if !access.CanManageLabel(subj, fromInt8(cur.DivisionID)) {
+			return ErrForbidden
 		}
 		if cur.IsActive == active {
 			return nil

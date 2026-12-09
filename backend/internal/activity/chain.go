@@ -142,17 +142,13 @@ func (s *Service) Link(ctx context.Context, actor Actor, in LinkInput) error {
 	if !Joinable(in.Slot) {
 		return apperr.Invalid("Jam pertama tidak punya jam sebelumnya untuk disambung.")
 	}
-	if !CanEdit(actor, in.UserID, date, s.Today()) {
-		return ErrForbidden
-	}
 	day, err := pgDate(date)
 	if err != nil {
 		return err
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
-		// Mengunci baris akun pemilik, jadi simpan, unggah, dan sambung untuk orang yang sama berjalan bergiliran.
-		owner, err := requireStaffOwner(ctx, q, in.UserID)
+		owner, err := s.editableOwner(ctx, q, actor, in.UserID, date)
 		if err != nil {
 			return err
 		}

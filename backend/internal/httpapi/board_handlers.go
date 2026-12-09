@@ -50,6 +50,9 @@ type person struct {
 	Role         string  `json:"role"`
 	DivisionName string  `json:"division_name"`
 	AvatarID     *string `json:"avatar_id"`
+	// Revisi 63 O2: form task menyaring calon PIC menurut divisi task; akun layanan boleh di divisi mana pun.
+	DivisionID *int64 `json:"division_id"`
+	IsService  bool   `json:"is_service"`
 }
 
 // board menerima scope (mine/all), pic (username, dipisah koma), division, label, urgency, dan due.
@@ -107,7 +110,7 @@ func (s *Server) listPeople(c *gin.Context) {
 	for _, r := range rows {
 		out = append(out, person{
 			ID: r.ID, Name: r.Name, Username: r.Username, Role: string(r.Role), DivisionName: r.DivisionName,
-			AvatarID: avatarID(r.AvatarID),
+			AvatarID: avatarID(r.AvatarID), DivisionID: int8Ptr(r.DivisionID), IsService: r.IsService,
 		})
 	}
 	c.JSON(http.StatusOK, gin.H{"people": out})

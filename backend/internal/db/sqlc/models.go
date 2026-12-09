@@ -310,6 +310,7 @@ type DailyActivity struct {
 	UpdatedBy         int64
 	UpdatedAt         pgtype.Timestamptz
 	ContinuesPrevious bool
+	DivisionID        int64
 }
 
 type Division struct {
@@ -352,6 +353,10 @@ type Label struct {
 	DivisionID pgtype.Int8
 	IsActive   bool
 	CreatedAt  pgtype.Timestamptz
+}
+
+type OrgCommerce struct {
+	ID int64
 }
 
 type OrgMigrationBackup struct {
@@ -429,6 +434,7 @@ type TaskSeries struct {
 	CreatedBy   int64
 	CreatedAt   pgtype.Timestamptz
 	UpdatedAt   pgtype.Timestamptz
+	DivisionID  int64
 }
 
 type TaskSubtask struct {

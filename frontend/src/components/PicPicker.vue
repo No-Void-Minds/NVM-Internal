@@ -9,6 +9,8 @@ const props = defineProps<{
   names: Map<number, string>
   // Dipakai di label tombol supaya pembaca layar tahu ini PIC untuk sub task yang mana, mis. "sub task 2".
   subject: string
+  // Revisi 63 O2: divisi task. PIC terpilih dari divisi lain (data lama) diberi tanda "beda divisi".
+  division?: number | null
 }>()
 const picked = defineModel<number[]>({ required: true })
 
@@ -25,8 +27,12 @@ const chips = computed(() =>
     name: props.names.get(id) ?? `Akun #${id}`,
     avatarId: byId.value.get(id)?.avatar_id ?? null,
     active: byId.value.has(id),
+    other: otherDivision(byId.value.get(id)),
   })),
 )
+function otherDivision(u: PicCandidate | undefined): boolean {
+  return !!u && !!props.division && !u.is_service && u.division_id !== props.division
+}
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase()
   if (!q) return props.candidates
@@ -75,7 +81,10 @@ const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-
           @click="removeChip(c.id)"
         >
           <UserAvatar :user-id="c.id" :name="c.name" :avatar-id="c.avatarId" size="sm" decorative />
-          <span>{{ c.name }}<span v-if="!c.active" class="text-ink-muted"> (tidak aktif)</span></span>
+          <span
+            >{{ c.name }}<span v-if="!c.active" class="text-ink-muted"> (tidak aktif)</span
+            ><span v-if="c.other" class="text-ink-muted"> (beda divisi)</span></span
+          >
           <AiBadge :user-id="c.id" />
           <svg
             aria-hidden="true"

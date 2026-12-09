@@ -18,7 +18,13 @@ import { listDivisions, type DivisionItem } from '../api/divisions'
 import { listUsers, type UserItem } from '../api/users'
 import { useSessionStore } from '../stores/session'
 import { hasArchiveFilters, parseArchiveQuery, sortOptions, toArchiveRouteQuery } from '../utils/archiveQuery'
-import { normalizeBoardQuery, sameRouteQuery } from '../utils/boardQuery'
+import {
+  allDivisionsValue,
+  apiDivision,
+  normalizeBoardQuery,
+  pickDivision,
+  sameRouteQuery,
+} from '../utils/boardQuery'
 import { formatMoment, urgencies, urgencyLabel, type Urgency } from '../utils/task'
 import UrgencyLabel from '../components/UrgencyLabel.vue'
 import PageHeader from '../components/PageHeader.vue'
@@ -31,8 +37,9 @@ import LiveIndicator from '../components/LiveIndicator.vue'
 const route = useRoute()
 const router = useRouter()
 const session = useSessionStore()
-const isManager = computed(() => session.user?.module_role === 'manager')
-const isStaff = computed(() => session.user?.module_role === 'staff')
+const isManager = computed(() => session.user?.task_role === 'manager')
+const isStaff = computed(() => session.user?.task_role === 'staff')
+const ownDivision = computed(() => session.user?.division_id ?? null)
 const staffUsername = computed(() => (isStaff.value ? (session.user?.username ?? null) : null))
 
 // URL adalah sumber filter, sama seperti papan: bisa di-refresh, dibagikan, dan tombol Back tetap bekerja.
@@ -116,7 +123,10 @@ async function load(quiet = false) {
   controller = c
   if (!quiet) loadState.value = 'loading'
   try {
-    const res = await getArchive(query.value, c.signal)
+    const res = await getArchive(
+      { ...query.value, division: apiDivision(query.value.division, ownDivision.value) },
+      c.signal,
+    )
     result.value = res
     loadState.value = 'ready'
     // Halaman yang diminta sudah lewat akhir daftar dan server mengembalikan halaman 1, jadi URL diluruskan.
@@ -144,7 +154,11 @@ watch(queryKey, () => load())
 // tetap yang menentukan isi halaman ini.
 const refetch = debounce(() => void load(true))
 useTaskLive(
-  () => refetch.run(),
+  (e) => {
+    // Revisi 63 O2: perubahan task divisi lain tidak mengubah daftar yang tersaring ke satu divisi.
+    const shown = apiDivision(query.value.division, ownDivision.value)
+    if (!shown || !e.division_id || e.division_id === shown) refetch.run()
+  },
   () => void load(true),
 )
 onBeforeUnmount(refetch.cancel)
@@ -313,10 +327,10 @@ const buttonSecondary =
         <select
           id="archive-division"
           :class="filterControl"
-          :value="query.division ?? ''"
-          @change="setQuery({ division: Number(selected($event)) || undefined })"
+          :value="apiDivision(query.division, ownDivision) ?? allDivisionsValue(ownDivision)"
+          @change="setQuery({ division: pickDivision(selected($event), ownDivision) })"
         >
-          <option value="">Semua divisi</option>
+          <option :value="allDivisionsValue(ownDivision)">Semua divisi</option>
           <option v-for="d in divisions" :key="d.id" :value="d.id">
             {{ d.name }}{{ d.is_active ? '' : ' (nonaktif)' }}
           </option>

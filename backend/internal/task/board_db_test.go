@@ -57,6 +57,8 @@ func TestBoardFilters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Dua task dipindah ke Creative lewat SQL, seperti data lama sebelum revisi 63 O2 (divisi task kini tetap).
+	f.exec(t, `UPDATE tasks SET division_id = $1 WHERE id IN ($2, $3)`, f.creative, theirs, urgent)
 	ads := f.label(t, "Ads", nil, true)
 	f.exec(t, `INSERT INTO task_labels (task_id, label_id) VALUES ($1, $2)`, mine, ads)
 	f.exec(t, `UPDATE tasks SET due_date = '2026-10-28' WHERE id = $1`, mine)
@@ -70,7 +72,7 @@ func TestBoardFilters(t *testing.T) {
 		{"tanpa filter, urgent paling atas lalu tenggat terdekat", BoardFilter{}, []string{urgent, mine, theirs, shared}},
 		{"task saya Staf A", BoardFilter{PICIDs: []int64{f.stafA.ID}}, []string{mine, shared}},
 		{"PIC lewat username, huruf besar diabaikan", BoardFilter{PICUsernames: []string{" Staf.C "}}, []string{urgent, theirs, shared}},
-		{"divisi Creative mengikuti PIC pertama", BoardFilter{DivisionID: &f.creative}, []string{urgent, theirs}},
+		{"divisi Creative", BoardFilter{DivisionID: &f.creative}, []string{urgent, theirs}},
 		{"label Ads", BoardFilter{LabelID: &ads}, []string{mine}},
 		{"urgency urgent", BoardFilter{Urgency: "urgent"}, []string{urgent}},
 		{"terlambat", BoardFilter{Due: DueOverdue}, []string{mine}},

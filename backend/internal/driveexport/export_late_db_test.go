@@ -53,8 +53,8 @@ func TestEksporMengambilIsianTerlambat(t *testing.T) {
 		VALUES ('Dina', 'dina', 'x', 'staff', $1, true, false) RETURNING id`, div).Scan(&user); err != nil {
 		t.Fatal(err)
 	}
-	f.exec(t, `INSERT INTO daily_activities (user_id, activity_date, slot, activity, output, updated_by)
-		VALUES ($1, '2026-10-30', 2, 'Isian terlambat Jumat', '', $1)`, user)
+	f.exec(t, `INSERT INTO daily_activities (user_id, activity_date, slot, activity, output, updated_by, division_id)
+		VALUES ($1, '2026-10-30', 2, 'Isian terlambat Jumat', '', $1, $2)`, user, div)
 	const late = "44444444-4444-4444-8444-444444444444"
 	f.exec(t, `INSERT INTO activity_attachments (id, user_id, activity_date, slot, original_name, mime_type, size_bytes, checksum, uploaded_by)
 		VALUES ($1, $2, '2026-10-29', 1, 'bukti.pdf', 'application/pdf', 10, repeat('a', 64), $2)`, late, user)

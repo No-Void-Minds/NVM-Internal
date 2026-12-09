@@ -12,7 +12,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"nvm-internal/internal/access"
 	"nvm-internal/internal/apperr"
 	"nvm-internal/internal/attachment"
 	"nvm-internal/internal/audit"
@@ -51,9 +50,10 @@ type FileInfo struct {
 	UploadedBy string `json:"uploaded_by"`
 }
 
-// requireStaffOwner memastikan jam yang disentuh memang milik akun Staf yang aktif. Dipakai isian aktivitas
-// dan lampiran, supaya keduanya tidak bisa berbeda aturan.
-func requireStaffOwner(ctx context.Context, q *sqlc.Queries, userID int64) (sqlc.GetUserForUpdateRow, error) {
+// editableOwner mengunci baris akun pemilik jam, lalu memastikan jam itu memang ada (milik Staf atau SPV aktif)
+// dan boleh diubah pelaku. Dipakai isian, lampiran, dan rantai jam, supaya ketiganya tidak bisa berbeda aturan.
+// Kunci baris akun membuat simpan, unggah, dan sambung untuk orang yang sama berjalan bergiliran.
+func (s *Service) editableOwner(ctx context.Context, q *sqlc.Queries, actor Actor, userID int64, date string) (sqlc.GetUserForUpdateRow, error) {
 	owner, err := q.GetUserForUpdate(ctx, userID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return owner, apperr.Invalid("Akun tidak ditemukan.")
@@ -61,10 +61,13 @@ func requireStaffOwner(ctx context.Context, q *sqlc.Queries, userID int64) (sqlc
 	if err != nil {
 		return owner, err
 	}
-	// Tabel aktivitas hanya ada untuk Staf, jadi Manajer pun tidak bisa menitipkan isian ke Manajer lain.
-	// SPV memakai aturan Staf sampai tahap O2 (revisi 63, access.ModuleRole).
-	if access.ModuleRole(owner.Role) != access.RoleStaff {
-		return owner, apperr.Invalid("Isian aktivitas hanya ada untuk akun Staf.")
+	if !CanEdit(actor, userID, ptrOf(owner.DivisionID), date, s.Today()) {
+		return owner, ErrForbidden
+	}
+	// Tabel aktivitas hanya ada untuk Staf dan SPV, jadi pemimpin divisi pun tidak bisa menitipkan isian ke
+	// Manajer, Direksi, Admin, atau akun layanan.
+	if !OwnsRows(owner.Role, owner.IsService) {
+		return owner, apperr.Invalid("Isian aktivitas hanya ada untuk akun Staf dan SPV.")
 	}
 	if !owner.IsActive {
 		return owner, apperr.Invalid("Akun ini sudah nonaktif, isiannya tidak bisa diubah.")
@@ -82,11 +85,8 @@ func (s *Service) CheckUpload(ctx context.Context, actor Actor, userID int64, da
 	if slot < 1 || slot > len(Slots) {
 		return "", apperr.Invalid("Slot jam tidak dikenal.")
 	}
-	if !CanEdit(actor, userID, day, s.Today()) {
-		return "", ErrForbidden
-	}
 	q := sqlc.New(s.pool)
-	if _, err := requireStaffOwner(ctx, q, userID); err != nil {
+	if _, err := s.editableOwner(ctx, q, actor, userID, day); err != nil {
 		return "", err
 	}
 	pgDay, err := pgDate(day)
@@ -153,12 +153,9 @@ func (s *Service) Upload(ctx context.Context, actor Actor, userID int64, date st
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
 		// Dicek ulang di dalam transaksi: akun bisa dinonaktifkan selama berkas diunggah.
-		owner, err := requireStaffOwner(ctx, q, userID)
+		owner, err := s.editableOwner(ctx, q, actor, userID, day)
 		if err != nil {
 			return err
-		}
-		if !CanEdit(actor, userID, day, s.Today()) {
-			return ErrForbidden
 		}
 		// Dicek ulang juga: jam ini bisa disambung ke jam sebelumnya selama berkas diunggah (revisi 33).
 		if err := rejectChained(ctx, q, sqlc.GetDailyActivityParams{UserID: userID, ActivityDate: pgDay, Slot: int16(slot)}); err != nil {
@@ -228,12 +225,9 @@ func (s *Service) DeleteFile(ctx context.Context, actor Actor, id string) error 
 		return err
 	}
 	day := row.ActivityDate.Time.Format(dayLayout)
-	if !CanEdit(actor, row.UserID, day, s.Today()) {
-		return ErrForbidden
-	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		qt := sqlc.New(tx)
-		owner, err := requireStaffOwner(ctx, qt, row.UserID)
+		owner, err := s.editableOwner(ctx, qt, actor, row.UserID, day)
 		if err != nil {
 			return err
 		}

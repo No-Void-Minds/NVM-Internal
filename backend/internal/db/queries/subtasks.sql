@@ -9,9 +9,12 @@ WHERE st.task_id = ANY(@task_ids::text[])
 ORDER BY st.task_id, st.position;
 
 -- name: ListSubtaskAssignees :many
-SELECT sa.subtask_id, u.id, u.name, u.username, u.avatar_id
+SELECT sa.subtask_id, u.id, u.name, u.username, u.avatar_id,
+       (NOT u.is_service AND u.division_id IS DISTINCT FROM t.division_id)::bool AS other_division
 FROM subtask_assignees sa
 JOIN users u ON u.id = sa.user_id
+JOIN task_subtasks st ON st.id = sa.subtask_id
+JOIN tasks t ON t.id = st.task_id
 WHERE sa.subtask_id = ANY(@subtask_ids::bigint[])
 ORDER BY sa.subtask_id, sa.assigned_at, u.id;
 
@@ -38,15 +41,9 @@ VALUES (@subtask_id, @user_id, @assigned_by, clock_timestamp());
 -- name: RemoveSubtaskAssignees :exec
 DELETE FROM subtask_assignees WHERE subtask_id = @subtask_id AND user_id = ANY(@user_ids::bigint[]);
 
--- name: FirstPICDivision :one
--- Divisi task mengikuti PIC task yang dipasang lebih dulu. Tidak ada baris berarti task belum punya PIC berdivisi:
--- akun layanan tidak berdivisi sejak revisi 63 dan dilewati (sampai tahap O2 menetapkan divisi task saat dibuat).
-SELECT u.division_id::bigint
-FROM task_assignees tas
-JOIN users u ON u.id = tas.user_id
-WHERE tas.task_id = @task_id AND u.division_id IS NOT NULL
-ORDER BY tas.assigned_at, u.id
-LIMIT 1;
+-- name: GetTaskDivision :one
+-- Revisi 63 O2: divisi task ditetapkan saat dibuat; penerima sub task baru harus dari divisi ini atau akun layanan.
+SELECT division_id FROM tasks WHERE id = @id;
 
 -- name: GetSubtask :one
 SELECT id, title, description, reference_url, deliverable_url, done_at, created_by, due_date, result_note

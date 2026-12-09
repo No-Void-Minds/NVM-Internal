@@ -12,9 +12,9 @@ import (
 )
 
 const createSeries = `-- name: CreateSeries :one
-INSERT INTO task_series (freq, skip_weekend, weekdays, month_day, start_date, end_date, template, created_by)
+INSERT INTO task_series (freq, skip_weekend, weekdays, month_day, start_date, end_date, template, created_by, division_id)
 VALUES ($1, $2, $3::smallint[], $4, $5, $6,
-        $7, $8)
+        $7, $8, $9)
 RETURNING id
 `
 
@@ -27,6 +27,7 @@ type CreateSeriesParams struct {
 	EndDate     pgtype.Date
 	Template    []byte
 	CreatedBy   int64
+	DivisionID  int64
 }
 
 func (q *Queries) CreateSeries(ctx context.Context, arg CreateSeriesParams) (int64, error) {
@@ -39,6 +40,7 @@ func (q *Queries) CreateSeries(ctx context.Context, arg CreateSeriesParams) (int
 		arg.EndDate,
 		arg.Template,
 		arg.CreatedBy,
+		arg.DivisionID,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -59,7 +61,7 @@ func (q *Queries) EndExpiredSeries(ctx context.Context, today pgtype.Date) (int6
 }
 
 const getSeries = `-- name: GetSeries :one
-SELECT id, freq, skip_weekend, weekdays, month_day, start_date, end_date, active, template, created_by
+SELECT id, freq, skip_weekend, weekdays, month_day, start_date, end_date, active, template, created_by, division_id
 FROM task_series WHERE id = $1
 `
 
@@ -74,6 +76,7 @@ type GetSeriesRow struct {
 	Active      bool
 	Template    []byte
 	CreatedBy   int64
+	DivisionID  int64
 }
 
 func (q *Queries) GetSeries(ctx context.Context, id int64) (GetSeriesRow, error) {
@@ -90,12 +93,13 @@ func (q *Queries) GetSeries(ctx context.Context, id int64) (GetSeriesRow, error)
 		&i.Active,
 		&i.Template,
 		&i.CreatedBy,
+		&i.DivisionID,
 	)
 	return i, err
 }
 
 const getSeriesForUpdate = `-- name: GetSeriesForUpdate :one
-SELECT id, freq, skip_weekend, weekdays, month_day, start_date, end_date, active, template, created_by
+SELECT id, freq, skip_weekend, weekdays, month_day, start_date, end_date, active, template, created_by, division_id
 FROM task_series WHERE id = $1
 FOR UPDATE
 `
@@ -111,6 +115,7 @@ type GetSeriesForUpdateRow struct {
 	Active      bool
 	Template    []byte
 	CreatedBy   int64
+	DivisionID  int64
 }
 
 func (q *Queries) GetSeriesForUpdate(ctx context.Context, id int64) (GetSeriesForUpdateRow, error) {
@@ -127,6 +132,7 @@ func (q *Queries) GetSeriesForUpdate(ctx context.Context, id int64) (GetSeriesFo
 		&i.Active,
 		&i.Template,
 		&i.CreatedBy,
+		&i.DivisionID,
 	)
 	return i, err
 }
@@ -169,7 +175,7 @@ func (q *Queries) IsLatestOccurrence(ctx context.Context, arg IsLatestOccurrence
 }
 
 const listActiveSeries = `-- name: ListActiveSeries :many
-SELECT id, freq, skip_weekend, weekdays, month_day, start_date, end_date, active, template, created_by
+SELECT id, freq, skip_weekend, weekdays, month_day, start_date, end_date, active, template, created_by, division_id
 FROM task_series
 WHERE active AND start_date <= $1::date AND (end_date IS NULL OR end_date >= $1::date)
 ORDER BY id
@@ -186,6 +192,7 @@ type ListActiveSeriesRow struct {
 	Active      bool
 	Template    []byte
 	CreatedBy   int64
+	DivisionID  int64
 }
 
 func (q *Queries) ListActiveSeries(ctx context.Context, today pgtype.Date) ([]ListActiveSeriesRow, error) {
@@ -208,6 +215,7 @@ func (q *Queries) ListActiveSeries(ctx context.Context, today pgtype.Date) ([]Li
 			&i.Active,
 			&i.Template,
 			&i.CreatedBy,
+			&i.DivisionID,
 		); err != nil {
 			return nil, err
 		}

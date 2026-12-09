@@ -177,7 +177,7 @@ func TestRantaiTerhitungTerisiDanEksporSatuRentang(t *testing.T) {
 		}
 	}
 
-	r, err := f.svc.Range(ctx, hariIni, hariIni)
+	r, err := f.svc.Range(ctx, hariIni, hariIni, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestRantaiTerhitungTerisiDanEksporSatuRentang(t *testing.T) {
 		t.Fatal("kolom Dina tidak ada")
 	}
 
-	data, _, err := f.svc.Export(ctx, hariIni, hariIni)
+	data, _, err := f.svc.Export(ctx, hariIni, hariIni, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +229,7 @@ func TestRantaiBolehMelintasiIstirahat(t *testing.T) {
 		t.Fatalf("jam setelah istirahat %+v", got)
 	}
 
-	r, err := f.svc.Range(ctx, hariIni, hariIni)
+	r, err := f.svc.Range(ctx, hariIni, hariIni, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +245,7 @@ func TestRantaiBolehMelintasiIstirahat(t *testing.T) {
 	if col < 0 {
 		t.Fatal("kolom Dina tidak ada")
 	}
-	data, _, err := f.svc.Export(ctx, hariIni, hariIni)
+	data, _, err := f.svc.Export(ctx, hariIni, hariIni, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

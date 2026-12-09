@@ -29,13 +29,37 @@ var idPattern = regexp.MustCompile(`^T-[0-9]{4,8}$`)
 // ValidID dipakai handler untuk menolak ID yang bentuknya salah sebelum menyentuh database.
 func ValidID(id string) bool { return idPattern.MatchString(id) }
 
-// Actor adalah akun yang sedang memakai aplikasi. DivisionID dipakai untuk membatasi label yang boleh dipasang Staf.
+// Actor adalah akun yang sedang memakai aplikasi. Role adalah peran dasar di modul task: Direksi, Manajer, SPV, dan
+// akun layanan memakai RoleManager (memimpin), Staf RoleStaff, Admin RoleAdmin (hanya baca). DivisionID 0 berarti
+// tanpa divisi: Direksi dan akun layanan memimpin semua divisi (revisi 63, access.CanLead).
 type Actor struct {
 	ID         int64
 	Role       Role
 	DivisionID int64
 	IP         *netip.Addr
+	// member diisi On: pelaku anggota divisi task itu (atau tanpa divisi dan memimpin semua divisi).
+	member bool
 }
+
+// On menurunkan peran pelaku terhadap satu task di division (revisi 63 O2), supaya aturan per peran yang sudah ada
+// (PermissionsFor, CheckTransition, canToggle) tidak ditulis ulang. Pemimpin divisi task memakai aturan Manajer;
+// anggota divisi memakai aturan Staf; orang divisi lain hanya membaca seperti Admin, kecuali ia PIC task atau PIC
+// sub task (related), yang tetap memakai aturan Staf supaya PIC lama lintas divisi masih bisa mengerjakannya.
+func (a Actor) On(division int64, related bool) Actor {
+	a.member = a.Role != RoleAdmin && (a.DivisionID == 0 || a.DivisionID == division)
+	switch {
+	case a.Role == RoleManager && a.member:
+	case a.member || (related && a.Role != RoleAdmin):
+		a.Role = RoleStaff
+	default:
+		a.Role = RoleAdmin
+	}
+	return a
+}
+
+// Creator: hak pembuat (revisi 58 dan 62) hanya selama pembuat masih anggota divisi task (jawaban 4). Hanya sah
+// sesudah On.
+func (a Actor) Creator(requestedBy int64) bool { return a.member && a.ID == requestedBy }
 
 func (a Actor) auditActor() audit.Actor { return audit.Actor{ID: a.ID, IP: a.IP} }
 
@@ -52,6 +76,8 @@ type CreateInput struct {
 	DeliverableURL string
 	// Schedule nil atau Freq kosong berarti tidak berulang (revisi 19).
 	Schedule *ScheduleInput
+	// DivisionID: divisi task untuk pelaku tanpa divisi (Direksi dan akun layanan). 0 berarti tidak dipilih.
+	DivisionID int64
 }
 
 type Service struct {
@@ -74,7 +100,8 @@ func (s *Service) clock() time.Time {
 // Create membuat task baru berstatus Requested. Staf dan Manajer boleh, dengan aturan yang sama persis
 // (revisi 27); Admin tidak, karena Admin mengelola sistem dan tidak mengerjakan task. Pembuatnya tersimpan di
 // requested_by. Sejak revisi 6 PIC task wajib dipilih, dan sub task boleh dikosongkan karena PIC yang akan
-// mengisinya sendiri. Divisi task mengikuti PIC pertama.
+// mengisinya sendiri. Revisi 63 O2: divisi task ditetapkan di sini dan tidak berubah lagi. Pelaku berdivisi
+// membuat task di divisinya; Direksi dan akun layanan memilih divisinya (in.DivisionID).
 func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (string, error) {
 	if !CanCreateTask(actor.Role) {
 		return "", errCreateForbidden
@@ -104,17 +131,15 @@ func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (stri
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
 
-		divisionOf, err := eligiblePICs(ctx, q, picIDs)
+		division, err := createDivision(ctx, q, actor, in.DivisionID)
 		if err != nil {
 			return err
 		}
-		if err := requireActiveLabels(ctx, q, labels); err != nil {
+		if err := checkPICs(ctx, q, picIDs, picIDs, division); err != nil {
 			return err
 		}
-
-		division, ok := firstDivision(divisionOf, picIDs, actor.DivisionID)
-		if !ok {
-			return apperr.Invalid("Pilih minimal satu PIC yang punya divisi, karena divisi task mengikuti PIC pertama.")
+		if err := requireActiveLabels(ctx, q, labels, division); err != nil {
+			return err
 		}
 
 		id, err = q.CreateTask(ctx, sqlc.CreateTaskParams{
@@ -371,37 +396,61 @@ func addTaskPICs(ctx context.Context, q *sqlc.Queries, actorID int64, taskID str
 	return nil
 }
 
-// eligiblePICs memastikan semua PIC adalah Staf, SPV, atau Manajer aktif, lalu mengembalikan divisi masing-masing.
-// Akun layanan tidak berdivisi sejak revisi 63 (divisi tidak Valid).
-func eligiblePICs(ctx context.Context, q *sqlc.Queries, ids []int64) (map[int64]pgtype.Int8, error) {
+// errOtherDivision: PIC dan penerima sub task baru harus satu divisi dengan task, kecuali akun layanan (revisi 63
+// O2, jawaban 3).
+var errOtherDivision = apperr.Invalid("PIC dan penerima sub task harus dari divisi task ini, kecuali akun AI.")
+
+// createDivision menetapkan divisi task baru. Pelaku berdivisi selalu di divisinya; Direksi dan akun layanan
+// (DivisionID 0) wajib memilih divisi aktif.
+func createDivision(ctx context.Context, q *sqlc.Queries, actor Actor, chosen int64) (int64, error) {
+	if actor.DivisionID != 0 {
+		if chosen != 0 && chosen != actor.DivisionID {
+			return 0, apperr.Invalid("Task dibuat di divisimu sendiri.")
+		}
+		return actor.DivisionID, nil
+	}
+	if chosen == 0 {
+		return 0, apperr.Invalid("Pilih divisi task.")
+	}
+	if _, err := q.GetActiveDivision(ctx, chosen); errors.Is(err, pgx.ErrNoRows) {
+		return 0, apperr.Invalid("Divisi task tidak ditemukan atau sudah nonaktif.")
+	} else if err != nil {
+		return 0, err
+	}
+	return chosen, nil
+}
+
+// checkPICs memastikan semua PIC adalah Staf, SPV, atau Manajer aktif, dan PIC yang baru ditambahkan (fresh) dari
+// divisi task atau akun layanan. PIC lama yang beda divisi (data sebelum revisi 63) tidak membuat task gagal
+// disimpan; frontend menandainya "beda divisi".
+func checkPICs(ctx context.Context, q *sqlc.Queries, ids, fresh []int64, division int64) error {
 	rows, err := q.GetEligiblePICs(ctx, ids)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	divisionOf := make(map[int64]pgtype.Int8, len(rows))
+	byID := make(map[int64]sqlc.GetEligiblePICsRow, len(rows))
 	for _, r := range rows {
-		divisionOf[r.ID] = r.DivisionID
+		byID[r.ID] = r
 	}
 	for _, id := range ids {
-		if _, ok := divisionOf[id]; !ok {
-			return nil, apperr.Invalid("PIC harus akun Staf, SPV, atau Manajer yang aktif.")
+		if _, ok := byID[id]; !ok {
+			return apperr.Invalid("PIC harus akun Staf, SPV, atau Manajer yang aktif.")
 		}
 	}
-	return divisionOf, nil
-}
-
-// firstDivision: divisi task dari PIC pertama yang berdivisi, lalu divisi pembuat bila semua PIC akun layanan.
-// shortcut: aturan sementara tahap O1; tahap O2 menetapkan divisi task saat dibuat (docs/organisasi.md bagian 3).
-func firstDivision(divisionOf map[int64]pgtype.Int8, pics []int64, fallback int64) (int64, bool) {
-	for _, id := range pics {
-		if d := divisionOf[id]; d.Valid {
-			return d.Int64, true
+	for _, id := range fresh {
+		if !sameDivision(byID[id], division) {
+			return errOtherDivision
 		}
 	}
-	return fallback, fallback != 0
+	return nil
 }
 
-func requireActiveLabels(ctx context.Context, q *sqlc.Queries, ids []int64) error {
+func sameDivision(p sqlc.GetEligiblePICsRow, division int64) bool {
+	return p.IsService || (p.DivisionID.Valid && p.DivisionID.Int64 == division)
+}
+
+// requireActiveLabels: label baru harus aktif dan berlaku di divisi task (label divisi itu atau semua divisi).
+func requireActiveLabels(ctx context.Context, q *sqlc.Queries, ids []int64, division int64) error {
 	if len(ids) == 0 {
 		return nil
 	}
@@ -411,6 +460,9 @@ func requireActiveLabels(ctx context.Context, q *sqlc.Queries, ids []int64) erro
 	}
 	active := make(map[int64]bool, len(rows))
 	for _, r := range rows {
+		if r.DivisionID.Valid && r.DivisionID.Int64 != division {
+			return apperr.Invalid(msgLabelOtherDivision)
+		}
 		active[r.ID] = r.IsActive
 	}
 	for _, id := range ids {

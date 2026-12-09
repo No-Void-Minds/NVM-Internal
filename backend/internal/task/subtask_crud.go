@@ -71,7 +71,15 @@ func setSubtaskPIC(ctx context.Context, q *sqlc.Queries, actor Actor, taskID str
 			return err
 		}
 		if len(rows) == 0 {
-			return apperr.Invalid("Sub task hanya bisa ditugaskan ke akun Staf atau Manajer yang aktif.")
+			return apperr.Invalid("Sub task hanya bisa ditugaskan ke akun Staf, SPV, atau Manajer yang aktif.")
+		}
+		// Revisi 63 O2: penerima baru satu divisi dengan task, kecuali akun layanan (jawaban 3).
+		division, err := q.GetTaskDivision(ctx, taskID)
+		if err != nil {
+			return err
+		}
+		if !sameDivision(rows[0], division) {
+			return errOtherDivision
 		}
 	}
 	if err := q.ClearSubtaskAssignees(ctx, subtaskID); err != nil {
@@ -212,14 +220,18 @@ func editableSubtask(ctx context.Context, q *sqlc.Queries, actor Actor, taskID s
 	if err != nil {
 		return st, err
 	}
-	if isManager(actor) || st.CreatedBy.Int64 == actor.ID {
+	a, _, err := onTask(ctx, q, actor, taskID)
+	if err != nil {
+		return st, err
+	}
+	if isManager(a) || (a.Role != RoleAdmin && st.CreatedBy.Int64 == actor.ID) {
 		return st, nil
 	}
 	pic, err := q.IsSubtaskAssignee(ctx, sqlc.IsSubtaskAssigneeParams{SubtaskID: subtaskID, UserID: actor.ID})
 	if err != nil {
 		return st, err
 	}
-	if !pic && actor.Role == RoleStaff {
+	if !pic && a.Role == RoleStaff {
 		if pic, err = q.IsTaskAssignee(ctx, sqlc.IsTaskAssigneeParams{TaskID: taskID, UserID: actor.ID}); err != nil {
 			return st, err
 		}

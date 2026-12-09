@@ -2,6 +2,7 @@ import { apiGet } from './client'
 import type { RevisionSubtask, TaskSummary } from './tasks'
 import type { TaskStatus, Urgency } from '../utils/task'
 import type { Role } from '../utils/roles'
+import type { DivisionFilter } from '../utils/boardQuery'
 
 export type DueFilter = 'overdue' | 'today' | 'week' | 'none'
 
@@ -9,7 +10,7 @@ export type BoardQuery = {
   q?: string
   scope?: 'mine' | 'all'
   pic?: string
-  division?: number
+  division?: DivisionFilter
   label?: number
   urgency?: Urgency
   due?: DueFilter
@@ -32,6 +33,9 @@ export type Person = {
   role: Role
   division_name: string
   avatar_id: string | null
+  // Revisi 63 O2: form task menyaring calon PIC menurut divisi task; akun layanan boleh di divisi mana pun.
+  division_id: number | null
+  is_service: boolean
 }
 
 export function getBoard(q: BoardQuery, signal?: AbortSignal): Promise<Board> {

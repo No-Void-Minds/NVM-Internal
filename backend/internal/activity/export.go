@@ -15,13 +15,13 @@ type exportDay struct {
 
 // Export menyusun .xlsx dengan tata letak spreadsheet lama: kolom Week, Date, dan Time di kiri, lalu dua
 // kolom Activity dan Output per orang. Nama hari dan bulan memakai bahasa Inggris seperti spreadsheet itu.
-func (s *Service) Export(ctx context.Context, from, to string) ([]byte, string, error) {
+func (s *Service) Export(ctx context.Context, from, to string, division *int64) ([]byte, string, error) {
 	start, end, err := parseSpan(from, to)
 	if err != nil {
 		return nil, "", err
 	}
 	// Isi, aturan kolom, dan aturan akhir pekan sama dengan halaman Aktivitas, jadi ekspor memakai collect.
-	people, dates, err := s.collect(ctx, from, to)
+	people, dates, err := s.collect(ctx, from, to, division)
 	if err != nil {
 		return nil, "", err
 	}

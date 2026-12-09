@@ -63,7 +63,7 @@ func TestLampiranStafHariIni(t *testing.T) {
 	if mine.Cells[0].Files[0].UploadedBy != "" {
 		t.Fatal("lampiran sendiri tidak boleh bertanda pengunggah")
 	}
-	day, err := f.svc.Range(context.Background(), hariIni, hariIni)
+	day, err := f.svc.Range(context.Background(), hariIni, hariIni, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func TestLampiranAkhirPekanTampilDiMinggu(t *testing.T) {
 	if _, err := f.upload(t, f.manajer, f.dina.ID, "2026-11-21", 1, "lembur.png", pngBytes()); err != nil {
 		t.Fatal(err)
 	}
-	r, err := f.svc.Range(ctx, "2026-11-16", "2026-11-22")
+	r, err := f.svc.Range(ctx, "2026-11-16", "2026-11-22", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

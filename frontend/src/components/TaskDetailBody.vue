@@ -87,14 +87,16 @@ const noteNearLimit = computed(() => resultNote.value.length >= maxResultNote - 
 // dari /people. Sekali per panel: isinya jarang berubah dan dipakai semua baris sub task.
 const people = ref<Person[]>([])
 type PicOption = { id: number; name: string }
-// Isinya Staf dan Manajer aktif, aturan /people sama dengan backend (revisi 13 membatalkan revisi 12).
+// Isinya Staf, SPV, dan Manajer aktif di divisi task, ditambah akun AI (revisi 13, 63 O2), sama dengan backend.
 // PIC task ditaruh di atas karena merekalah yang paling sering dipilih.
 const picOptions = computed<PicOption[]>(() => {
   const picked = new Set((task.value?.assignees ?? []).map((p) => p.id))
-  return [...people.value.filter((p) => picked.has(p.id)), ...people.value.filter((p) => !picked.has(p.id))]
+  const division = task.value?.division.id
+  const fit = people.value.filter((p) => p.is_service || p.division_id === division)
+  return [...fit.filter((p) => picked.has(p.id)), ...fit.filter((p) => !picked.has(p.id))]
 })
 
-// PIC lama yang akunnya sudah nonaktif tidak ada di /people, jadi ditampilkan di barisnya sendiri supaya
+// PIC lama yang akunnya sudah nonaktif atau dari divisi lain tidak ada di pilihan, jadi ditampilkan di barisnya sendiri supaya
 // mengubah nama sub task tidak memaksa mengganti PIC-nya. Backend tidak memeriksa ulang PIC yang tidak berubah.
 function picOptionsFor(s: TaskSubtask): PicOption[] {
   const cur = s.assignees[0]
@@ -473,14 +475,10 @@ async function submitRevision() {
   else revisionError.value = actionError.value
 }
 
-// Staf hanya boleh memasang label divisinya atau label semua divisi (FR-TASK-21). Label divisi lain
-// yang sudah menempel tetap tampil tercentang tetapi tidak bisa dilepas olehnya.
+// Hanya label divisi task atau label semua divisi yang bisa dipasang, juga oleh Manajer (revisi 63 O2). Label
+// divisi lain yang sudah menempel tetap tampil tercentang tetapi tidak bisa dilepas.
 function inScope(l: LabelItem) {
-  return (
-    session.user?.module_role === 'manager' ||
-    l.division_id === null ||
-    l.division_id === session.user?.division_id
-  )
+  return l.division_id === null || l.division_id === task.value?.division.id
 }
 const labelChoices = computed(() => {
   const attached = new Set(task.value?.labels.map((l) => l.id))
@@ -718,7 +716,10 @@ const buttonSecondary =
         <dd>
           <ul v-if="task.assignees.length" class="flex flex-wrap gap-x-3 gap-y-1">
             <li v-for="a in task.assignees" :key="a.id">
-              <PersonChip :user-id="a.id" :name="a.name">{{ a.name }}</PersonChip>
+              <PersonChip :user-id="a.id" :name="a.name"
+                >{{ a.name
+                }}<span v-if="a.other_division" class="text-ink-muted"> (beda divisi)</span></PersonChip
+              >
             </li>
           </ul>
           <template v-else>Belum ada PIC</template>
@@ -895,7 +896,8 @@ const buttonSecondary =
                       size="sm"
                       decorative
                     />
-                    {{ picName(s.assignees[0]) }}
+                    {{ picName(s.assignees[0])
+                    }}<span v-if="s.assignees[0].other_division" class="text-ink-muted"> (beda divisi)</span>
                   </PersonChip>
                   <span
                     v-else

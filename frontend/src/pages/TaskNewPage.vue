@@ -8,7 +8,7 @@ import { listLabels, type LabelItem } from '../api/labels'
 import { listUsers } from '../api/users'
 import { listPeople } from '../api/board'
 import type { PicCandidate } from '../api/people'
-import { useSessionStore } from '../stores/session'
+import { canListUsers, useSessionStore } from '../stores/session'
 
 const router = useRouter()
 const session = useSessionStore()
@@ -21,10 +21,7 @@ async function load() {
   state.value = 'loading'
   try {
     // Daftar akun hanya bisa dibaca pengelola; Staf memakai /api/people, yang isinya kandidat PIC saja.
-    const [l, u] = await Promise.all([
-      listLabels(),
-      session.user?.module_role === 'manager' ? listUsers() : listPeople(),
-    ])
+    const [l, u] = await Promise.all([listLabels(), canListUsers(session.user) ? listUsers() : listPeople()])
     labels.value = l.labels
     users.value = u
     state.value = 'ready'

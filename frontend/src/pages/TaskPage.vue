@@ -8,12 +8,12 @@ import { listLabels, type LabelItem } from '../api/labels'
 import { listUsers, type UserItem } from '../api/users'
 import { listPeople, type Person } from '../api/board'
 import type { TaskDetail } from '../api/tasks'
-import { useSessionStore } from '../stores/session'
+import { canListUsers, useSessionStore } from '../stores/session'
 
 const route = useRoute()
 const router = useRouter()
 const session = useSessionStore()
-const isManager = computed(() => session.user?.module_role === 'manager')
+const managesUsers = computed(() => canListUsers(session.user))
 // Revisi 58: form ubah juga untuk pembuat Staf (tombol Ubah mengikuti can.edit dari server). Sebelumnya form hanya
 // dirender untuk Manajer, jadi tombol Ubah di halaman detail tidak membuka apa pun bagi pembuat Staf.
 const canCreateTask = computed(() => session.user?.can_create_task === true)
@@ -28,7 +28,7 @@ onMounted(async () => {
   try {
     labels.value = (await listLabels()).labels
     // Daftar akun hanya bisa dibaca pengelola; Staf memilih PIC dari daftar orang, sama dengan papan task.
-    if (isManager.value) users.value = await listUsers()
+    if (managesUsers.value) users.value = await listUsers()
     else if (canCreateTask.value) people.value = await listPeople()
   } catch {
     setupError.value = 'Daftar label dan akun gagal dimuat. Muat ulang halaman sebelum mengubah task.'
@@ -130,7 +130,7 @@ function backToBoard() {
       v-if="canCreateTask"
       :open="formOpen"
       :task="editing"
-      :users="isManager ? users : people"
+      :users="managesUsers ? users : people"
       :labels="labels"
       @close="formOpen = false"
       @saved="onSaved"

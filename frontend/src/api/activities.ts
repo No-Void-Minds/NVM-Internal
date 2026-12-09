@@ -34,8 +34,11 @@ export type ActivityPerson = {
   id: number
   name: string
   division_name: string
+  division_id: number | null
   avatar_id: string | null
   is_active: boolean
+  // Revisi 63 O2: pelaku memimpin divisi orang ini, jadi boleh mengubah isiannya di halaman ini. Dihitung server.
+  can_edit: boolean
   // filled dan total mengisi ringkasan "n dari N jam terisi" untuk rentang yang tampil.
   filled: number
   total: number
@@ -60,6 +63,8 @@ export type ActivityRange = {
   slots: string[]
   people: ActivityPerson[]
   can_edit: boolean
+  // Revisi 63 O2: boleh mengekspor divisi yang sedang tampil (atau semua divisi bila tanpa filter).
+  can_export: boolean
 }
 
 export type SaveActivityInput = {
@@ -78,11 +83,11 @@ export function getMyActivities(date = '', signal?: AbortSignal): Promise<MyActi
 // Satu panggilan memuat seluruh rentang: week (Senin sampai Jumat minggu tanggal itu), from dan to, atau
 // date untuk satu hari. Halaman mingguan tidak pernah memanggil API per hari.
 export function getActivityRange(
-  q: { week?: string; from?: string; to?: string; date?: string },
+  q: { week?: string; from?: string; to?: string; date?: string; division?: number },
   signal?: AbortSignal,
 ): Promise<ActivityRange> {
   const params = new URLSearchParams()
-  for (const [k, v] of Object.entries(q)) if (v) params.set(k, v)
+  for (const [k, v] of Object.entries(q)) if (v) params.set(k, String(v))
   return apiGet<ActivityRange>(`/activities?${params}`, signal)
 }
 
@@ -97,6 +102,8 @@ export function linkActivity(input: { user_id?: number; date: string; slot: numb
 }
 
 // Unduhan memakai tautan biasa, bukan fetch, supaya nama berkas dari Content-Disposition yang dipakai.
-export function activityExportUrl(from: string, to: string): string {
-  return `/api/activities/export?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`
+// division kosong berarti semua divisi (hanya Direksi dan AI).
+export function activityExportUrl(from: string, to: string, division?: number): string {
+  const d = division ? `&division=${division}` : ''
+  return `/api/activities/export?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}${d}`
 }

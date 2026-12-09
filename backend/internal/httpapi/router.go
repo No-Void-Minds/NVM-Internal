@@ -175,11 +175,9 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 	// memegang status dan pembuat task.
 	ubah, pindah := s.taskEvent(aksiUbah), s.taskEvent(aksiPindah)
 	app.POST("/tasks", s.taskEvent(aksiBaru), s.createTask)
-	// Direksi memakai aturan Manajer di modul sampai tahap O2 (access.ModuleRole).
-	managerOnly := requireRole(access.RoleDireksi, access.RoleManager)
 	app.PUT("/tasks/:id", ubah, s.updateTask)
 	app.DELETE("/tasks/:id", s.taskEvent(aksiHapus), s.deleteTask)
-	// Tanpa managerOnly sejak revisi 58: pembuat task juga boleh; haknya dicek di service.
+	// Stop seri: Manajer divisi task dan pembuat (revisi 58, 63 O2); haknya dicek di service.
 	app.POST("/tasks/:id/stop-series", ubah, s.stopSeries)
 	app.PUT("/tasks/:id/labels", ubah, s.setTaskLabels)
 	app.PUT("/tasks/:id/deliverable", ubah, s.setTaskDeliverable)
@@ -188,7 +186,7 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 	app.GET("/tasks/:id/attachments/:attachmentId", s.downloadAttachment)
 	app.DELETE("/tasks/:id/attachments/:attachmentId", ubah, s.deleteAttachment)
 	app.PUT("/tasks/:id/subtasks/:subtaskId/done", s.taskEvent(aksiCentang), s.setSubtaskDone)
-	// Tanpa managerOnly: PIC task menyusun sub task dan membaginya ke PIC lain (revisi 7). Haknya dicek di service.
+	// Tanpa middleware peran: PIC task menyusun sub task dan membaginya ke PIC lain (revisi 7). Haknya dicek di service.
 	app.POST("/tasks/:id/subtasks", ubah, s.addSubtask)
 	app.PUT("/tasks/:id/subtasks/:subtaskId", ubah, s.updateSubtask)
 	app.DELETE("/tasks/:id/subtasks/:subtaskId", ubah, s.deleteSubtask)
@@ -198,7 +196,8 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 	app.GET("/activities/me", s.myActivities)
 	app.PUT("/activities", s.saveActivity)
 	app.PUT("/activities/link", s.linkActivity)
-	app.GET("/activities/export", managerOnly, s.exportActivities)
+	// Hak ekspor per divisi dicek di handler (revisi 63 O2).
+	app.GET("/activities/export", s.exportActivities)
 	// To Do pribadi (revisi 28). Semua rute memakai akun yang login; tidak ada rute untuk To Do orang lain,
 	// dan id milik orang lain dijawab 404 supaya keberadaannya tidak bocor.
 	app.GET("/todos", s.listTodos)

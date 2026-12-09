@@ -10,7 +10,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"nvm-internal/internal/access"
 	"nvm-internal/internal/activity"
 	"nvm-internal/internal/apperr"
 	"nvm-internal/internal/attachment"
@@ -18,15 +17,15 @@ import (
 
 func activityActor(c *gin.Context) activity.Actor {
 	u := currentUser(c)
-	return activity.Actor{ID: u.ID, Role: access.ModuleRole(u.Role), IP: clientAddr(c)}
+	return activity.Actor{ID: u.ID, Role: u.Role, Division: int8Ptr(u.DivisionID), Service: u.IsService, IP: clientAddr(c)}
 }
 
 // myActivities adalah tabel di papan task: isian sendiri untuk hari ini, atau ?date= untuk tanggal lain yang
-// dibuka lewat tombol Sebelumnya (revisi 37; hak mengubahnya tetap diperiksa CanEdit). Hanya Staf yang punya
-// tabel aktivitas, jadi peran lain ditolak di sini, bukan hanya disembunyikan di frontend (keputusan revisi 21).
+// dibuka lewat tombol Sebelumnya (revisi 37; hak mengubahnya tetap diperiksa CanEdit). Hanya Staf dan SPV yang
+// punya tabel aktivitas, jadi peran lain ditolak di sini, bukan hanya disembunyikan di frontend (revisi 21, 63).
 func (s *Server) myActivities(c *gin.Context) {
-	if moduleRole(c) != access.RoleStaff {
-		writeError(c, http.StatusForbidden, CodeForbidden, "Tabel aktivitas harian hanya untuk akun Staf.")
+	if u := currentUser(c); !activity.OwnsRows(u.Role, u.IsService) {
+		writeError(c, http.StatusForbidden, CodeForbidden, "Tabel aktivitas harian hanya untuk akun Staf dan SPV.")
 		return
 	}
 	date, err := s.activities.ParseDay(c.Query("date"))
@@ -45,16 +44,28 @@ func (s *Server) myActivities(c *gin.Context) {
 // listActivities bisa dibaca semua pengguna yang login; yang membatasi hanya hak mengubah. Rentangnya bisa
 // diminta tiga cara: week (Senin sampai Jumat minggu tanggal itu), from dan to, atau date untuk satu hari.
 // Satu panggilan sudah memuat seluruh minggu, jadi halaman mingguan tidak memanggil API per hari.
+// ?division= menyaring orang menurut divisinya saat ini (revisi 63 O2); kosong berarti semua divisi.
 func (s *Server) listActivities(c *gin.Context) {
+	division, ok := queryID(c, "division")
+	if !ok {
+		return
+	}
 	from, to, err := s.activityRange(c)
 	if err != nil {
 		s.writeActivityError(c, err)
 		return
 	}
-	out, err := s.activities.Range(c.Request.Context(), from, to)
+	out, err := s.activities.Range(c.Request.Context(), from, to, division)
 	if err != nil {
 		s.writeActivityError(c, err)
 		return
+	}
+	actor := activityActor(c)
+	canEdit := false
+	for i := range out.People {
+		p := &out.People[i]
+		p.CanEdit = p.ID != actor.ID && p.OwnsRows && activity.CanLead(actor, p.DivisionID)
+		canEdit = canEdit || p.CanEdit
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"from":   out.From,
@@ -63,8 +74,10 @@ func (s *Server) listActivities(c *gin.Context) {
 		"today":  s.activities.Today(),
 		"slots":  out.Slots,
 		"people": out.People,
-		// Manajer boleh mengubah isian siapa pun di tanggal mana pun; peran lain hanya membaca di halaman ini.
-		"can_edit": moduleRole(c) == access.RoleManager,
+		// can_edit: ada kolom yang boleh diubah pelaku di halaman ini; rinciannya di people[].can_edit.
+		"can_edit": canEdit,
+		// can_export: ekspor rentang dan divisi yang sedang tampil boleh (revisi 63 O2).
+		"can_export": activity.CanExport(actor, division),
 	})
 }
 
@@ -171,8 +184,17 @@ func (s *Server) linkActivity(c *gin.Context) {
 	c.JSON(http.StatusOK, out)
 }
 
-// exportActivities mengirim .xlsx untuk rentang tanggal. Hanya Manajer (dibatasi di router).
+// exportActivities mengirim .xlsx untuk rentang tanggal. ?division= wajib bagi Manajer dan SPV (divisinya);
+// tanpa divisi berarti semua divisi, hanya untuk Direksi dan akun layanan (revisi 63 O2).
 func (s *Server) exportActivities(c *gin.Context) {
+	division, ok := queryID(c, "division")
+	if !ok {
+		return
+	}
+	if !activity.CanExport(activityActor(c), division) {
+		writeError(c, http.StatusForbidden, CodeForbidden, "Kamu hanya bisa mengekspor aktivitas divisi yang kamu pimpin.")
+		return
+	}
 	from, err := s.activities.ParseDay(c.Query("from"))
 	if err != nil {
 		s.writeActivityError(c, err)
@@ -183,7 +205,7 @@ func (s *Server) exportActivities(c *gin.Context) {
 		s.writeActivityError(c, err)
 		return
 	}
-	data, name, err := s.activities.Export(c.Request.Context(), from, to)
+	data, name, err := s.activities.Export(c.Request.Context(), from, to, division)
 	if err != nil {
 		s.writeActivityError(c, err)
 		return
@@ -212,7 +234,7 @@ func (s *Server) writeActivityError(c *gin.Context, err error) {
 		writeError(c, http.StatusBadRequest, CodeBadRequest, ve.Message)
 	case errors.Is(err, activity.ErrForbidden):
 		writeError(c, http.StatusForbidden, CodeForbidden,
-			"Kamu hanya bisa mengisi aktivitasmu sendiri untuk hari ini dan 2 hari kerja sebelumnya.")
+			"Kamu hanya bisa mengisi aktivitasmu sendiri untuk hari ini dan 2 hari kerja sebelumnya, atau isian anggota divisi yang kamu pimpin.")
 	default:
 		s.internalError(c, err)
 	}

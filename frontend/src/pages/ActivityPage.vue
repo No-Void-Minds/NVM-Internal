@@ -18,7 +18,7 @@ import {
   type ActivityPerson,
 } from '../api/activities'
 import { listDivisions, type DivisionItem } from '../api/divisions'
-import { useSessionStore } from '../stores/session'
+import { ownsActivityRows, useSessionStore } from '../stores/session'
 import {
   dayLabel,
   isDay,
@@ -34,11 +34,11 @@ import { officeToday } from '../utils/recurrence'
 import { chainLength, filledHours } from '../utils/activity'
 
 // Halaman Aktivitas Harian (revisi 21): satu kolom per orang, bawaan satu minggu kerja. Semua peran boleh
-// membaca, hanya Manajer yang boleh mengubah (can_edit dari server, bukan dihitung di sini).
+// membaca; pemimpin divisi orang itu yang boleh mengubah (people[].can_edit dari server, revisi 63 O2).
 const route = useRoute()
 const router = useRouter()
 const session = useSessionStore()
-const isManager = computed(() => session.user?.module_role === 'manager')
+const ownDivision = computed(() => session.user?.division_id ?? null)
 
 function queryValue(key: string): string {
   const v = route.query[key]
@@ -52,7 +52,18 @@ const anchor = computed(() => {
   const v = queryValue('tanggal')
   return isDay(v) ? v : officeToday()
 })
-const divisionFilter = computed(() => queryValue('divisi'))
+// Revisi 63 O2: ?divisi=<id>. Tanpa parameter berarti divisi sendiri; divisi=semua untuk semua divisi. Akun tanpa
+// divisi (Direksi, Admin, AI) melihat semua divisi sebagai bawaan.
+const divisionFilter = computed<number | undefined>(() => {
+  const v = queryValue('divisi')
+  if (v === 'semua') return undefined
+  const n = Number(v)
+  return Number.isInteger(n) && n > 0 ? n : (ownDivision.value ?? undefined)
+})
+const allDivisions = computed(() => (ownDivision.value ? 'semua' : ''))
+function pickDivision(v: string) {
+  setQuery({ divisi: v === String(ownDivision.value) ? undefined : v })
+}
 const personFilter = computed(() =>
   queryValue('orang')
     .split(',')
@@ -63,7 +74,7 @@ const personFilter = computed(() =>
 const dates = ref<string[]>([])
 const slots = ref<string[]>([])
 const people = ref<ActivityPerson[]>([])
-const canEdit = ref(false)
+const canExport = ref(false)
 const today = ref(officeToday())
 const divisions = ref<DivisionItem[]>([])
 const loadState = ref<'loading' | 'ready' | 'error'>('loading')
@@ -74,11 +85,7 @@ const label = computed(() =>
 )
 const weekEnd = computed(() => shiftDay(weekStart(anchor.value), 4))
 const visible = computed(() =>
-  people.value.filter(
-    (p) =>
-      (!divisionFilter.value || p.division_name === divisionFilter.value) &&
-      (personFilter.value.length === 0 || personFilter.value.includes(p.id)),
-  ),
+  people.value.filter((p) => personFilter.value.length === 0 || personFilter.value.includes(p.id)),
 )
 
 function setQuery(patch: Record<string, string | undefined>) {
@@ -98,13 +105,15 @@ async function load() {
   loadState.value = 'loading'
   try {
     const res = await getActivityRange(
-      mode.value === 'hari' ? { date: anchor.value } : { week: anchor.value },
+      mode.value === 'hari'
+        ? { date: anchor.value, division: divisionFilter.value }
+        : { week: anchor.value, division: divisionFilter.value },
       c.signal,
     )
     dates.value = res.dates
     slots.value = res.slots
     people.value = res.people
-    canEdit.value = res.can_edit
+    canExport.value = res.can_export
     today.value = res.today
     loadState.value = 'ready'
   } catch (err) {
@@ -114,7 +123,7 @@ async function load() {
   }
 }
 
-watch([mode, anchor], () => void load(), { immediate: true })
+watch([mode, anchor, divisionFilter], () => void load(), { immediate: true })
 
 // Daftar divisi hanya pelengkap filter; kalau gagal, tabelnya tetap tampil.
 void listDivisions()
@@ -190,9 +199,12 @@ const dirty = computed(
     !!cellDialog.value &&
     (draft.value.activity !== cellDialog.value.activity || draft.value.output !== cellDialog.value.output),
 )
-// Petunjuk ke papan task hanya berguna bagi Staf yang melihat isiannya sendiri.
+// Petunjuk ke papan task hanya berguna bagi Staf dan SPV yang melihat isiannya sendiri.
 const ownCell = computed(
-  () => session.user?.module_role === 'staff' && cellDialog.value?.personId === session.user.id,
+  () => ownsActivityRows(session.user) && cellDialog.value?.personId === session.user?.id,
+)
+const canEdit = computed(
+  () => people.value.find((p) => p.id === cellDialog.value?.personId)?.can_edit === true,
 )
 
 function openCell(p: ActivityPerson, date: string, slot: number, e: Event) {
@@ -333,7 +345,7 @@ function download() {
     return
   }
   exportError.value = ''
-  window.location.assign(activityExportUrl(exportFrom.value, exportTo.value))
+  window.location.assign(activityExportUrl(exportFrom.value, exportTo.value, divisionFilter.value))
   exportOpen.value = false
 }
 
@@ -353,7 +365,7 @@ const timeCell = 'sticky left-0 z-20 w-28 px-3 py-2 text-left font-medium whites
 <template>
   <section>
     <PageHeader title="Aktivitas Harian" description="Apa yang dikerjakan tim per jam, beserta hasilnya.">
-      <template v-if="isManager" #actions>
+      <template v-if="canExport" #actions>
         <button
           type="button"
           class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover active:translate-y-px"
@@ -411,11 +423,11 @@ const timeCell = 'sticky left-0 z-20 w-28 px-3 py-2 text-left font-medium whites
         <select
           id="aktivitas-divisi"
           class="block min-h-11 w-full min-w-0 rounded-card border border-line bg-surface px-3 md:w-auto"
-          :value="divisionFilter"
-          @change="setQuery({ divisi: ($event.target as HTMLSelectElement).value })"
+          :value="divisionFilter ?? allDivisions"
+          @change="pickDivision(($event.target as HTMLSelectElement).value)"
         >
-          <option value="">Semua divisi</option>
-          <option v-for="d in divisions" :key="d.id" :value="d.name">{{ d.name }}</option>
+          <option :value="allDivisions">Semua divisi</option>
+          <option v-for="d in divisions" :key="d.id" :value="d.id">{{ d.name }}</option>
         </select>
       </div>
 
@@ -501,10 +513,7 @@ const timeCell = 'sticky left-0 z-20 w-28 px-3 py-2 text-left font-medium whites
     </div>
 
     <p class="mt-3 font-medium">{{ label }}</p>
-    <p
-      v-if="loadState === 'ready' && session.user?.module_role === 'staff'"
-      class="mt-1 text-sm text-ink-muted"
-    >
+    <p v-if="loadState === 'ready' && ownsActivityRows(session.user)" class="mt-1 text-sm text-ink-muted">
       Ubah isianmu lewat tabel di papan task.
     </p>
 
@@ -530,9 +539,9 @@ const timeCell = 'sticky left-0 z-20 w-28 px-3 py-2 text-left font-medium whites
       class="mt-4 rounded-card border border-line bg-surface p-6 text-center"
     >
       {{
-        divisionFilter || personFilter.length
-          ? 'Tidak ada Staf yang cocok dengan filter ini.'
-          : 'Belum ada akun Staf yang aktif.'
+        personFilter.length
+          ? 'Tidak ada Staf atau SPV yang cocok dengan filter ini.'
+          : 'Belum ada akun Staf atau SPV yang aktif di divisi ini.'
       }}
     </p>
 

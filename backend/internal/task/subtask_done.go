@@ -48,7 +48,8 @@ func (s *Service) SetSubtaskDone(ctx context.Context, actor Actor, taskID string
 		if err != nil {
 			return err
 		}
-		if !canToggle(actor, isOwner, isTaskPIC, cur.RequestedBy == actor.ID) {
+		on := actor.On(cur.DivisionID, isOwner || isTaskPIC)
+		if !canToggle(on, isOwner, isTaskPIC, on.Creator(cur.RequestedBy)) {
 			return ErrNotSubtaskPIC
 		}
 		if Status(cur.Status) != OnProgress {

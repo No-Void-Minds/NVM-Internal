@@ -1,6 +1,6 @@
 import type { LocationQuery } from 'vue-router'
 import type { ArchiveQuery, ArchiveSort } from '../api/archive'
-import { cleanKeyword, normalizeBoardQuery, one, parseScope, positiveInt } from './boardQuery'
+import { cleanKeyword, normalizeBoardQuery, one, parseDivision, parseScope, positiveInt } from './boardQuery'
 import { urgencies, type Urgency } from './task'
 
 export const sortOptions: { value: ArchiveSort; label: string }[] = [
@@ -26,7 +26,7 @@ export function parseArchiveQuery(
     q: cleanKeyword(one(q.q)),
     scope: parseScope(one(q.scope)),
     pic: one(q.pic)?.trim() || undefined,
-    division: positiveInt(one(q.division)),
+    division: parseDivision(one(q.division)),
     label: positiveInt(one(q.label)),
     urgency: urgencies.includes(urgency as Urgency) ? (urgency as Urgency) : undefined,
     from: from && dayPattern.test(from) ? from : undefined,

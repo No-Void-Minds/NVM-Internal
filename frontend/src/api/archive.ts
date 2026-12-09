@@ -1,6 +1,7 @@
 import { apiGet } from './client'
 import type { BoardTask } from './board'
 import type { Urgency } from '../utils/task'
+import type { DivisionFilter } from '../utils/boardQuery'
 
 export type ArchiveSort = 'newest' | 'oldest' | 'urgency'
 
@@ -8,7 +9,7 @@ export type ArchiveQuery = {
   q?: string
   scope?: 'mine' | 'all'
   pic?: string
-  division?: number
+  division?: DivisionFilter
   label?: number
   urgency?: Urgency
   // Tanggal selesai (YYYY-MM-DD), keduanya inklusif.

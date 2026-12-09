@@ -59,7 +59,8 @@ func NewAttachments(pool *pgxpool.Pool, store *storage.Store) *Attachments {
 // canAttach: brief hanya Manajer (FR-TASK-23); deliverable Manajer atau Staf yang menjadi PIC (BR-02).
 func canAttach(ctx context.Context, q *sqlc.Queries, actor Actor, id string, kind AttachmentKind) (bool, error) {
 	if kind == KindBrief {
-		return CanEditBrief(actor.Role), nil
+		a, _, err := onTask(ctx, q, actor, id)
+		return err == nil && CanEditBrief(a.Role), err
 	}
 	return canContribute(ctx, q, actor, id)
 }

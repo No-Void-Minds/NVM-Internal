@@ -3,7 +3,14 @@ import { apiGet, apiPost, apiPut, request } from './client'
 import type { TaskStatus, Urgency } from '../utils/task'
 import type { TaskAttachment } from './attachments'
 
-export type TaskPerson = { id: number; name: string; username: string; avatar_id: string | null }
+export type TaskPerson = {
+  id: number
+  name: string
+  username: string
+  avatar_id: string | null
+  // Revisi 63 O2: PIC lama dari divisi lain, ditampilkan dengan tanda "beda divisi". Dihitung server.
+  other_division?: boolean
+}
 export type TaskLabel = { id: number; name: string; color: string; is_active: boolean }
 export type TaskSubtask = {
   id: number
@@ -154,8 +161,13 @@ export async function getTask(id: string): Promise<TaskDetail> {
 }
 
 // subtask_ids urut sesuai form, dipakai untuk mengunggah lampiran acuan tiap sub task setelah task jadi.
+// division_id wajib untuk akun tanpa divisi (Direksi, AI); akun berdivisi selalu membuat task di divisinya.
 export function createTask(
-  input: Omit<TaskFields, 'subtasks'> & { label_ids: number[]; subtasks: CreateSubtaskInput[] },
+  input: Omit<TaskFields, 'subtasks'> & {
+    label_ids: number[]
+    subtasks: CreateSubtaskInput[]
+    division_id?: number
+  },
 ) {
   return apiPost<{ id: string; subtask_ids: number[] }>('/tasks', input)
 }
