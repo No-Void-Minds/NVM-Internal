@@ -32,13 +32,7 @@ async function load() {
   loading.value = true
   error.value = null
   try {
-    try {
-      await getPushKey()
-      serverOff.value = false
-    } catch (err) {
-      if (!(err instanceof ApiError && err.status === 404)) throw err
-      serverOff.value = true
-    }
+    serverOff.value = !(await getPushKey()).enabled
     // Gagal mendaftar ulang tidak menghalangi daftar perangkat; tombol aktifkan tetap tersedia.
     if (support === 'ok' && !serverOff.value) currentId.value = await refreshPush(userId).catch(() => null)
     devices.value = (await listPushDevices()).items

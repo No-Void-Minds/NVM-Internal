@@ -20,7 +20,7 @@ const busy = ref(false)
 const message = ref<string | null>(null)
 const blocked = ref(false)
 const announce = ref('')
-// Kunci server dicek sekali per muat halaman: 404 berarti server tanpa VAPID.
+// Kunci server dicek sekali per muat halaman: enabled false berarti server tanpa VAPID.
 let serverReady: Promise<boolean> | null = null
 
 // localStorage bisa dilarang (mode privat ketat, kebijakan browser): ajakan tetap jalan, hanya tidak diingat.
@@ -51,7 +51,7 @@ async function eligible(): Promise<boolean> {
   const reg = await navigator.serviceWorker.getRegistration('/')
   if (await reg?.pushManager.getSubscription()) return false
   serverReady ??= getPushKey().then(
-    () => true,
+    (r) => r.enabled,
     () => false,
   )
   return serverReady

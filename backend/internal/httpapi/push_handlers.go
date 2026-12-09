@@ -16,12 +16,14 @@ import (
 
 const pushOffMessage = "Notifikasi perangkat belum diaktifkan di server."
 
+// pushKey menjawab 200 juga saat VAPID kosong: aplikasi memanggilnya di setiap muat halaman (ajakan dan Profil), dan
+// 404 di sana tercatat browser sebagai galat console walaupun klien menanganinya (uji-wss, gerbang O6).
 func (s *Server) pushKey(c *gin.Context) {
 	if s.push == nil {
-		writeError(c, http.StatusNotFound, CodeNotFound, pushOffMessage)
+		c.JSON(http.StatusOK, gin.H{"enabled": false})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"key": s.push.PublicKey()})
+	c.JSON(http.StatusOK, gin.H{"enabled": true, "key": s.push.PublicKey()})
 }
 
 type pushDevice struct {

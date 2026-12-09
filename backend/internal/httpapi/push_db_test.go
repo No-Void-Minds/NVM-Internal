@@ -73,10 +73,11 @@ func TestLanggananPush(t *testing.T) {
 	}
 
 	var key struct {
-		Key string `json:"key"`
+		Enabled bool   `json:"enabled"`
+		Key     string `json:"key"`
 	}
-	if code := s.sendJSON(t, a, http.MethodGet, "/api/push/key", "", &key); code != 200 || key.Key == "" {
-		t.Fatalf("kunci publik: %d %q", code, key.Key)
+	if code := s.sendJSON(t, a, http.MethodGet, "/api/push/key", "", &key); code != 200 || !key.Enabled || key.Key == "" {
+		t.Fatalf("kunci publik: %d %v %q", code, key.Enabled, key.Key)
 	}
 
 	endpoint := "https://" + pushTestHost + "/push/rahasia-1"
@@ -139,14 +140,13 @@ func TestPushMatiTanpaVAPID(t *testing.T) {
 	s := startServer(t)
 	testdb.User(t, s.pool, "staf.a", "staff", s.division, true)
 	a := s.login(t, "staf.a", testdb.Password)
-	for _, c := range [][2]string{{http.MethodGet, "/api/push/key"}, {http.MethodPut, "/api/push/subscriptions"}} {
-		body := ""
-		if c[0] == http.MethodPut {
-			body = pushBody("https://fcm.googleapis.com/fcm/send/x")
-		}
-		if code, out := s.rawSend(t, a, c[0], c[1], body); code != 404 || !strings.Contains(out, "Notifikasi perangkat belum diaktifkan di server.") {
-			t.Errorf("%s %s: %d %s", c[0], c[1], code, out)
-		}
+	// Kunci: 200 tanpa kunci, supaya tidak ada galat console di setiap muat halaman.
+	if code, out := s.rawSend(t, a, http.MethodGet, "/api/push/key", ""); code != 200 || strings.TrimSpace(out) != `{"enabled":false}` {
+		t.Errorf("GET /api/push/key: %d %s", code, out)
+	}
+	body := pushBody("https://fcm.googleapis.com/fcm/send/x")
+	if code, out := s.rawSend(t, a, http.MethodPut, "/api/push/subscriptions", body); code != 404 || !strings.Contains(out, "Notifikasi perangkat belum diaktifkan di server.") {
+		t.Errorf("PUT /api/push/subscriptions: %d %s", code, out)
 	}
 }
 

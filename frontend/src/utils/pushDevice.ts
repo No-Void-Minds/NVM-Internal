@@ -30,7 +30,9 @@ function sameKey(a: ArrayBuffer | null, b: Uint8Array): boolean {
 // subscribe memakai langganan yang ada, kecuali kuncinya berbeda dari kunci server (kunci VAPID diganti): langganan
 // lama itu tidak akan pernah menerima push lagi, jadi diganti tanpa meminta izin ulang.
 async function subscribe(reg: ServiceWorkerRegistration): Promise<PushSubscription> {
-  const key = keyBytes((await getPushKey()).key)
+  const server = await getPushKey()
+  if (!server.enabled || !server.key) throw new Error('Notifikasi perangkat belum diaktifkan di server.')
+  const key = keyBytes(server.key)
   const sub = await reg.pushManager.getSubscription()
   if (sub && sameKey(sub.options.applicationServerKey, key)) return sub
   await sub?.unsubscribe()

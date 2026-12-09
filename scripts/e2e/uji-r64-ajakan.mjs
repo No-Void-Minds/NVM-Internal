@@ -4,7 +4,7 @@
 //   - Aktifkan (PushManager tiruan, service worker /sw.js sungguhan) mendaftarkan perangkat lalu ajakan hilang;
 //   - izin yang ditolak saat Aktifkan menampilkan pesan dan tautan ke Profil;
 //   - tidak muncul untuk izin "denied" (Profil menampilkan cara membuka blokir), server tanpa VAPID (GET /push/key
-//     dicegat 404), akun layanan (GET /auth/me dicegat is_service), di Profil, dan di Whiteboard;
+//     dicegat {"enabled":false}, tanpa galat console), akun layanan (GET /auth/me dicegat is_service), di Profil, dan di Whiteboard;
 //   - tata letak, tap target, kontras, keyboard.
 // Izin Notification ditiru lewat addInitScript, karena Playwright hanya bisa memberi "granted" atau tidak sama sekali.
 // Backend uji harus punya VAPID_* dan PUSH_TEST_HOSTS=127.0.0.1:9443 (endpoint tiruan); push tidak dikirim di sini.
@@ -55,7 +55,7 @@ function fakeBrowser({ initial, answer, endpoint, p256dh, auth }) {
 async function open(width, { initial = "default", answer = "granted", noVapid = false, service = false } = {}) {
   const ctx = await browser.newContext({ storageState: staf.state, viewport: { width, height: 800 } });
   await ctx.addInitScript(fakeBrowser, { initial, answer, endpoint: `https://127.0.0.1:9443/push/ajakan-${width}-${Date.now()}`, ...keys });
-  if (noVapid) await ctx.route("**/api/push/key", (r) => r.fulfill({ status: 404, contentType: "application/json", body: '{"error":"Notifikasi perangkat belum diaktifkan di server."}' }));
+  if (noVapid) await ctx.route("**/api/push/key", (r) => r.fulfill({ status: 200, contentType: "application/json", body: '{"enabled":false}' }));
   if (service)
     await ctx.route("**/api/auth/me", async (r) => {
       const res = await r.fetch();
@@ -195,8 +195,12 @@ try {
       ["akun layanan", { service: true }],
     ]) {
       const { ctx, page } = await open(width, opts);
+      const consoleErrors = [];
+      page.on("console", (m) => m.type() === "error" && consoleErrors.push(m.text()));
       await page.goto(`${BASE}/timeline`);
       expect(await absent(page), W, `tidak muncul: ${label}`);
+      // Server tanpa VAPID menjawab 200 {"enabled":false}: tidak ada galat console di setiap muat halaman.
+      expect(consoleErrors.length === 0, W, `galat console (${label}): ${consoleErrors.join(" | ")}`);
       await ctx.close();
     }
   }

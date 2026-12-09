@@ -226,7 +226,7 @@ try {
 
     // Server tanpa VAPID dan izin diblokir.
     await page.route("**/api/push/key", (route) =>
-      route.fulfill({ status: 404, contentType: "application/json", body: '{"error":{"code":"not_found","message":"Notifikasi perangkat belum diaktifkan di server."}}' }),
+      route.fulfill({ status: 200, contentType: "application/json", body: '{"enabled":false}' }),
     );
     await page.reload();
     await section.getByText("Notifikasi perangkat belum diaktifkan di server.").waitFor({ timeout: 5000 }).catch(() => {});

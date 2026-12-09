@@ -4,8 +4,9 @@ import { apiGet, apiPut, request } from './client'
 // dikenali dari id yang dijawab PUT.
 export type PushDevice = { id: number; label: string; created_at: string; last_seen_at: string }
 
+// enabled false: VAPID belum dipasang di server, jadi push mati dan lonceng tetap jalan.
 export function getPushKey() {
-  return apiGet<{ key: string }>('/push/key')
+  return apiGet<{ enabled: boolean; key?: string }>('/push/key')
 }
 
 export function listPushDevices() {
