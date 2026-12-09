@@ -13,8 +13,8 @@ import type {
   PreviewInfo,
 } from '../utils/whiteboard'
 
-// Whiteboard (docs/whiteboard.md). Semua adalah papan: "root" adalah papan akar bersama. can_write dari server:
-// Staf dan Manajer menulis, Admin hanya membaca.
+// Whiteboard (docs/whiteboard.md). Semua adalah papan: "root" adalah Hub NVM. can_write dari server, per papan
+// (revisi 63 O4): Hub untuk semua kecuali Admin, papan divisi untuk anggotanya, Direksi, dan akun layanan.
 
 export type Crumb = { id: string; title: string }
 export type SearchResult = { id: string; title: string; path: string }
@@ -30,6 +30,12 @@ export type BoardView = {
   crumbs: Crumb[]
   cards: Card[]
   connectors: Connector[]
+  // Revisi 63 O4: divisi papan (null untuk papan bersama). can_rename dari server: Hub hanya Direksi, papan divisi
+  // tidak bisa diganti namanya (mengikuti nama divisi).
+  division_id: number | null
+  division_name: string
+  is_division_home: boolean
+  can_rename: boolean
 }
 export type TrashBatch = {
   batch: string
@@ -42,6 +48,8 @@ export type TrashBatch = {
   connectors: number
   excerpts: string[]
   blocked_by?: string
+  // Revisi 63 O4: pelaku boleh mengubah papan asal batch ini.
+  can_restore: boolean
 }
 
 // Patch per field: field yang tidak disebut tidak berubah. color "" mengosongkan warna.
@@ -271,7 +279,14 @@ export function listPeople() {
   return apiGet<{ people: PersonInfo[] }>('/whiteboard/people')
 }
 
-export type BoardOption = { id: string; title: string; parent_id: string | null; is_root: boolean }
+export type BoardOption = {
+  id: string
+  title: string
+  parent_id: string | null
+  is_root: boolean
+  // Boleh menjadi tujuan pindah (revisi 63 O4).
+  can_write: boolean
+}
 export function listBoards() {
   return apiGet<{ boards: BoardOption[] }>('/whiteboard/boards')
 }

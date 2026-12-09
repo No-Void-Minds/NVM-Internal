@@ -24,6 +24,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	_ "golang.org/x/image/webp"
 
+	"nvm-internal/internal/access"
 	"nvm-internal/internal/apperr"
 	"nvm-internal/internal/attachment"
 	"nvm-internal/internal/db/sqlc"
@@ -245,7 +246,7 @@ func (s *Service) Upload(ctx context.Context, actor Actor, boardText string, in 
 	if s.store == nil {
 		return Card{}, ErrNoStorage
 	}
-	boardID, err := s.boardID(ctx, actor, boardText)
+	boardID, err := s.writeBoard(ctx, actor, boardText)
 	if err != nil {
 		return Card{}, err
 	}
@@ -315,7 +316,7 @@ func (s *Service) Upload(ctx context.Context, actor Actor, boardText string, in 
 // harian (DeleteWbUnusedFiles) membersihkannya setelah tidak dipakai kartu mana pun, jadi undo bisa memakainya lagi.
 // Hasilnya juga id berkas lama, untuk langkah undo di klien.
 func (s *Service) ReplaceFile(ctx context.Context, actor Actor, boardText, cardText, originalName string, r io.Reader) (Card, string, error) {
-	boardID, err := s.boardID(ctx, actor, boardText)
+	boardID, err := s.writeBoard(ctx, actor, boardText)
 	if err != nil {
 		return Card{}, "", err
 	}
@@ -637,7 +638,7 @@ func (s *Service) previewImage(ctx context.Context, raw string) (pgtype.UUID, er
 // Table mengubah satu sel, baris, atau kolom tabel secara atomik, sama dengan checklist. Kunci lunak dicek di
 // handler lewat hub sebelum fungsi ini dipanggil.
 func (s *Service) Table(ctx context.Context, actor Actor, boardText, cardText string, op TableOp) (Card, error) {
-	boardID, err := s.boardID(ctx, actor, boardText)
+	boardID, err := s.writeBoard(ctx, actor, boardText)
 	if err != nil {
 		return Card{}, err
 	}
@@ -900,7 +901,7 @@ func optCard(text string) (pgtype.UUID, error) {
 
 // CreateConnector menghubungkan dua kartu hidup yang berbeda di papan yang sama, atau kartu dengan titik bebas.
 func (s *Service) CreateConnector(ctx context.Context, actor Actor, boardText string, in ConnectorInput) (Connector, error) {
-	boardID, err := s.boardID(ctx, actor, boardText)
+	boardID, err := s.writeBoard(ctx, actor, boardText)
 	if err != nil {
 		return Connector{}, err
 	}
@@ -972,7 +973,7 @@ type ConnectorPatch struct {
 
 // UpdateConnector mengganti gaya, jalur, atau label; yang terakhir sampai menang, sama dengan tata letak kartu.
 func (s *Service) UpdateConnector(ctx context.Context, actor Actor, boardText, idText string, p ConnectorPatch) (Connector, error) {
-	boardID, err := s.boardID(ctx, actor, boardText)
+	boardID, err := s.writeBoard(ctx, actor, boardText)
 	if err != nil {
 		return Connector{}, err
 	}
@@ -1039,7 +1040,7 @@ func (s *Service) UpdateConnector(ctx context.Context, actor Actor, boardText, i
 
 // DeleteConnector memasukkan garis ke Tempat sampah sebagai batch sendiri, jadi bisa dipulihkan.
 func (s *Service) DeleteConnector(ctx context.Context, actor Actor, boardText, idText string) (string, error) {
-	boardID, err := s.boardID(ctx, actor, boardText)
+	boardID, err := s.writeBoard(ctx, actor, boardText)
 	if err != nil {
 		return "", err
 	}
@@ -1164,6 +1165,9 @@ func (s *Service) AddComment(ctx context.Context, actor Actor, boardText, cardTe
 		if err != nil {
 			return err
 		}
+		if err := mayWrite(ctx, q, actor, boardID); err != nil {
+			return err
+		}
 		if _, err := q.InsertWbComment(ctx, sqlc.InsertWbCommentParams{CardID: cardID, UserID: actor.ID, Body: body}); err != nil {
 			return err
 		}
@@ -1175,7 +1179,7 @@ func (s *Service) AddComment(ctx context.Context, actor Actor, boardText, cardTe
 	return out, err
 }
 
-// EditComment: hanya penulisnya. DeleteComment: penulisnya atau Manajer (keputusan bawaan W3).
+// EditComment: hanya penulisnya. DeleteComment: penulisnya atau yang memoderasi papan itu (moderates, revisi 63 O4).
 func (s *Service) EditComment(ctx context.Context, actor Actor, idText, body string) (Card, error) {
 	return s.changeComment(ctx, actor, idText, &body)
 }
@@ -1201,11 +1205,20 @@ func (s *Service) changeComment(ctx context.Context, actor Actor, idText string,
 		if err != nil {
 			return notFound(err)
 		}
+		if err := mayWrite(ctx, q, actor, cur.BoardID); err != nil {
+			return err
+		}
 		mine := cur.UserID == actor.ID
+		mod := false
+		if body == nil && !mine {
+			if mod, err = moderates(ctx, q, actor, cur.BoardID); err != nil {
+				return err
+			}
+		}
 		switch {
 		case body != nil && !mine:
 			return ErrForbidden
-		case body == nil && !mine && !actor.Manager:
+		case body == nil && !mine && !mod:
 			return ErrForbidden
 		case body != nil:
 			err = q.UpdateWbComment(ctx, sqlc.UpdateWbCommentParams{Body: *body, ID: id})
@@ -1229,16 +1242,19 @@ type BoardOption struct {
 	Title    string  `json:"title"`
 	ParentID *string `json:"parent_id"`
 	IsRoot   bool    `json:"is_root"`
+	// CanWrite: papan ini boleh menjadi tujuan pindah bagi pelaku (revisi 63 O4).
+	CanWrite bool `json:"can_write"`
 }
 
-func (s *Service) Boards(ctx context.Context) ([]BoardOption, error) {
+func (s *Service) Boards(ctx context.Context, actor Actor) ([]BoardOption, error) {
 	rows, err := sqlc.New(s.pool).ListWbBoards(ctx)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]BoardOption, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, BoardOption{ID: idString(r.ID), Title: r.Title, ParentID: optID(r.ParentID), IsRoot: r.IsRoot})
+		out = append(out, BoardOption{ID: idString(r.ID), Title: r.Title, ParentID: optID(r.ParentID), IsRoot: r.IsRoot,
+			CanWrite: access.CanModify(actor.Sub, divisionOf(r.DivisionID))})
 	}
 	return out, nil
 }
@@ -1258,13 +1274,17 @@ type MoveResult struct {
 // pindah; garis yang tertinggal satu ujungnya masuk Tempat sampah (bisa dipulihkan setelah kartunya kembali).
 func (s *Service) MoveCards(ctx context.Context, actor Actor, boardText string, ids []string, toText string) (MoveResult, error) {
 	var out MoveResult
-	from, err := s.boardID(ctx, actor, boardText)
+	from, err := s.writeBoard(ctx, actor, boardText)
 	if err != nil {
 		return out, err
 	}
 	to, err := s.boardID(ctx, actor, toText)
 	if err != nil {
 		return out, apperr.Invalid("Papan tujuan tidak ditemukan.")
+	}
+	// Pindah antarsubtree butuh hak ubah papan asal (writeBoard di atas) dan papan tujuan (revisi 63 O4).
+	if err := mayWrite(ctx, sqlc.New(s.pool), actor, to); err != nil {
+		return out, err
 	}
 	if from == to {
 		return out, apperr.Invalid("Kartu sudah berada di papan ini.")
@@ -1366,8 +1386,21 @@ func (s *Service) MoveCards(ctx context.Context, actor Actor, boardText string, 
 			return ErrNotFound
 		}
 		if len(refs) > 0 {
+			if err := noHomes(ctx, q, refs); err != nil {
+				return err
+			}
 			if err := q.ReparentWbBoards(ctx, sqlc.ReparentWbBoardsParams{ParentID: to, ActorID: actor.ID, Ids: refs}); err != nil {
 				return err
+			}
+			// Papan yang pindah beserta seluruh turunannya ikut divisi papan tujuan.
+			dest, err := q.GetWbBoardScope(ctx, to)
+			if err != nil {
+				return notFound(err)
+			}
+			for _, ref := range refs {
+				if err := q.SetWbSubtreeDivision(ctx, sqlc.SetWbSubtreeDivisionParams{ID: ref, DivisionID: dest.DivisionID}); err != nil {
+					return err
+				}
 			}
 		}
 		conns, err := q.MoveWbConnectors(ctx, sqlc.MoveWbConnectorsParams{ToBoard: to, Seq: seqs[to], ActorID: actor.ID,

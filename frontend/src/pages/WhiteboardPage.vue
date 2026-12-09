@@ -335,6 +335,12 @@ async function load(keepView = false) {
 // Bar atas: breadcrumb, judul, cari
 
 const crumbs = computed(() => board.value?.crumbs ?? [])
+// Revisi 63 O4: papan divisi yang tidak boleh diubah pelaku (can_write dari server) diberi tanda di kepala papan.
+const readOnlyNote = computed(() =>
+  board.value?.division_name && !canWrite.value
+    ? `Kamu melihat papan divisi ${board.value.division_name}. Hanya anggota divisi ini yang bisa mengubahnya.`
+    : '',
+)
 const parentCrumb = computed(() => crumbs.value.at(-2) ?? null)
 function crumbLink(i: number) {
   return i === 0 ? { name: 'whiteboard' } : { name: 'whiteboard-board', params: { id: crumbs.value[i]!.id } }
@@ -347,7 +353,7 @@ const titleInput = ref<HTMLInputElement | null>(null)
 const titleButton = ref<HTMLButtonElement | null>(null)
 
 async function editTitle() {
-  if (!board.value || !canWrite.value) return
+  if (!board.value?.can_rename) return
   titleDraft.value = board.value.title
   titleError.value = ''
   titleEditing.value = true
@@ -6178,7 +6184,7 @@ const toolBtn =
         <template v-else>
           <h1 class="min-w-0 truncate text-lg font-bold">{{ board?.title ?? 'Whiteboard' }}</h1>
           <button
-            v-if="canWrite && board"
+            v-if="board?.can_rename"
             ref="titleButton"
             type="button"
             :class="iconBtn"
@@ -6397,6 +6403,9 @@ const toolBtn =
         Template
       </span>
       <p v-if="saveError" class="w-full text-sm text-danger">{{ saveError }}</p>
+      <p v-if="readOnlyNote" class="w-full text-sm text-ink-muted" data-testid="wb-readonly">
+        {{ readOnlyNote }}
+      </p>
     </div>
 
     <div class="relative flex min-h-0 flex-1">

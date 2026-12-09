@@ -185,7 +185,7 @@ func (s *Server) wbDrawing(c *gin.Context) {
 }
 
 func (s *Server) wbBoards(c *gin.Context) {
-	out, err := s.whiteboard.Boards(c.Request.Context())
+	out, err := s.whiteboard.Boards(c.Request.Context(), wbActor(c))
 	if err != nil {
 		s.writeWbError(c, err)
 		return
@@ -260,7 +260,12 @@ func (s *Server) wbComments(c *gin.Context) {
 		s.writeWbError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"comments": out, "me": currentUser(c).ID, "can_moderate": wbActor(c).Manager})
+	mod, err := s.whiteboard.CanModerate(c.Request.Context(), wbActor(c), c.Param("id"))
+	if err != nil {
+		s.writeWbError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"comments": out, "me": currentUser(c).ID, "can_moderate": mod})
 }
 
 func (s *Server) wbAddComment(c *gin.Context) {

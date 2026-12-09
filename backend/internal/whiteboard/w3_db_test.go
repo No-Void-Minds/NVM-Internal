@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"nvm-internal/internal/storage"
+
+	"nvm-internal/internal/access"
 )
 
 func (f wbFixture) withStore(t *testing.T) *storage.Store {
@@ -133,7 +135,7 @@ func TestWbKolomDanPenghubung(t *testing.T) {
 	if err != nil || len(sync.Deleted) != 2 || len(sync.ConnectorsGone) != 1 {
 		t.Fatalf("sinkron ulang %+v %v", sync, err)
 	}
-	trash, _ := f.svc.Trash(ctx)
+	trash, _ := f.svc.Trash(ctx, f.rina)
 	if len(trash) != 1 || trash[0].Connectors != 1 || trash[0].Cards != 2 {
 		t.Fatalf("tempat sampah %+v", trash)
 	}
@@ -162,9 +164,11 @@ func TestWbKolomDanPenghubung(t *testing.T) {
 func TestWbKomentar(t *testing.T) {
 	f := setupWb(t)
 	ctx := context.Background()
-	staf := Actor{ID: f.rina.ID}
-	other := Actor{ID: f.nala.ID}
-	manager := Actor{ID: f.nala.ID, Manager: true}
+	staf := f.rina
+	// Akun yang sama tanpa hak moderasi: Staf hanya menghapus komentarnya sendiri.
+	other := f.nala
+	other.Sub.Role = access.RoleStaff
+	manager := f.nala
 	note := f.card(t, f.root, KindNote, "")
 
 	card, err := f.svc.AddComment(ctx, staf, RootID, note.ID, "  Cek ukuran gambar  ")

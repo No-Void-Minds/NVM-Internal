@@ -40,8 +40,9 @@ watch(
   },
 )
 
+// Direksi, Admin, dan akun layanan tidak berdivisi (revisi 63); mereka tetap ada di "Semua divisi", tanpa chip kosong.
 const divisions = computed(() =>
-  [...new Set(people.value.map((p) => p.division))].sort((a, b) => a.localeCompare(b)),
+  [...new Set(people.value.map((p) => p.division).filter((d) => d))].sort((a, b) => a.localeCompare(b)),
 )
 const shown = computed(() => {
   const q = query.value.trim().toLowerCase()

@@ -51,7 +51,7 @@ func TestWbTemplate(t *testing.T) {
 		t.Fatalf("tandai template %+v %v", flag, err)
 	}
 	list, err := f.svc.Templates(ctx)
-	if err != nil || len(list) != 1 || list[0].Title != "Rencana kampanye" || list[0].Path != "Whiteboard" || list[0].Cards != 5 {
+	if err != nil || len(list) != 1 || list[0].Title != "Rencana kampanye" || list[0].Path != "Hub NVM" || list[0].Cards != 5 {
 		t.Fatalf("daftar template %+v %v", list, err)
 	}
 	if v, _ := f.svc.Board(ctx, f.rina, b); !v.IsTemplate {
@@ -181,7 +181,7 @@ func TestWbCariIsi(t *testing.T) {
 	for _, h := range hits {
 		kinds[h.Kind] = h
 	}
-	if len(hits) != 4 || kinds[KindNote].Board != "Whiteboard / Januari" || kinds[KindNote].BoardID != jan.Ref.ID ||
+	if len(hits) != 4 || kinds[KindNote].Board != "Hub NVM / Januari" || kinds[KindNote].BoardID != jan.Ref.ID ||
 		!strings.Contains(kinds[KindChecklist].Snippet, "Persiapan Ramadan") || !strings.Contains(kinds[KindTable].Snippet, "Iklan ramadan") ||
 		!strings.Contains(kinds[KindLink].Snippet, "Panduan Ramadan") {
 		t.Fatalf("hasil cari isi %+v", hits)

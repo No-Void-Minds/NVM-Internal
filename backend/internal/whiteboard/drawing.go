@@ -93,7 +93,7 @@ func (s *Service) CreateDrawing(ctx context.Context, actor Actor, boardText, id 
 
 // Drawing menerapkan satu operasi ke objek gambar. Kunci lunak dicek di handler lewat hub.
 func (s *Service) Drawing(ctx context.Context, actor Actor, boardText, cardText string, op DrawingOp) (Card, error) {
-	boardID, err := s.boardID(ctx, actor, boardText)
+	boardID, err := s.writeBoard(ctx, actor, boardText)
 	if err != nil {
 		return Card{}, err
 	}

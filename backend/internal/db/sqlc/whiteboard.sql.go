@@ -42,6 +42,17 @@ func (q *Queries) CountWbCardsSince(ctx context.Context, arg CountWbCardsSincePa
 	return column_1, err
 }
 
+const countWbHomes = `-- name: CountWbHomes :one
+SELECT count(*) FROM wb_boards WHERE id = ANY($1::uuid[]) AND is_division_home
+`
+
+func (q *Queries) CountWbHomes(ctx context.Context, ids []pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countWbHomes, ids)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteWbExpiredBoards = `-- name: DeleteWbExpiredBoards :execrows
 DELETE FROM wb_boards WHERE deleted_at < $1
 `
@@ -206,6 +217,34 @@ func (q *Queries) GetWbBoardForUpdate(ctx context.Context, id pgtype.UUID) (GetW
 		&i.Title,
 		&i.Seq,
 		&i.Version,
+	)
+	return i, err
+}
+
+const getWbBoardScope = `-- name: GetWbBoardScope :one
+
+SELECT b.division_id, b.is_root, b.is_division_home, coalesce(d.name, '')::text AS division_name
+FROM wb_boards b LEFT JOIN divisions d ON d.id = b.division_id
+WHERE b.id = $1 AND b.deleted_at IS NULL
+`
+
+type GetWbBoardScopeRow struct {
+	DivisionID     pgtype.Int8
+	IsRoot         bool
+	IsDivisionHome bool
+	DivisionName   string
+}
+
+// Revisi 63 O4: Hub NVM dan papan divisi (docs/organisasi.md bagian 3).
+// Divisi papan untuk hak tulis; division_id NULL berarti papan bersama.
+func (q *Queries) GetWbBoardScope(ctx context.Context, id pgtype.UUID) (GetWbBoardScopeRow, error) {
+	row := q.db.QueryRow(ctx, getWbBoardScope, id)
+	var i GetWbBoardScopeRow
+	err := row.Scan(
+		&i.DivisionID,
+		&i.IsRoot,
+		&i.IsDivisionHome,
+		&i.DivisionName,
 	)
 	return i, err
 }
@@ -638,8 +677,8 @@ func (q *Queries) InsertWbActivity(ctx context.Context, arg InsertWbActivityPara
 }
 
 const insertWbBoard = `-- name: InsertWbBoard :one
-INSERT INTO wb_boards (parent_id, title, created_by, updated_by)
-VALUES ($1, $2, $3, $3)
+INSERT INTO wb_boards (parent_id, title, created_by, updated_by, division_id)
+SELECT $1, $2, $3, $3, p.division_id FROM wb_boards p WHERE p.id = $1
 RETURNING id
 `
 
@@ -649,6 +688,7 @@ type InsertWbBoardParams struct {
 	ActorID  int64
 }
 
+// Papan baru mewarisi divisi induknya (revisi 63 O4); anak papan bersama tetap bersama.
 func (q *Queries) InsertWbBoard(ctx context.Context, arg InsertWbBoardParams) (pgtype.UUID, error) {
 	row := q.db.QueryRow(ctx, insertWbBoard, arg.ParentID, arg.Title, arg.ActorID)
 	var id pgtype.UUID
@@ -894,9 +934,35 @@ func (q *Queries) InsertWbFile(ctx context.Context, arg InsertWbFileParams) erro
 	return err
 }
 
+const insertWbHome = `-- name: InsertWbHome :one
+INSERT INTO wb_boards (parent_id, title, created_by, updated_by, division_id, is_division_home)
+VALUES ($1, $2, $3, $3, $4, true)
+ON CONFLICT (division_id) WHERE is_division_home AND deleted_at IS NULL DO NOTHING
+RETURNING id
+`
+
+type InsertWbHomeParams struct {
+	ParentID   pgtype.UUID
+	Title      string
+	ActorID    int64
+	DivisionID pgtype.Int8
+}
+
+func (q *Queries) InsertWbHome(ctx context.Context, arg InsertWbHomeParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, insertWbHome,
+		arg.ParentID,
+		arg.Title,
+		arg.ActorID,
+		arg.DivisionID,
+	)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const insertWbRoot = `-- name: InsertWbRoot :one
 INSERT INTO wb_boards (is_root, title, created_by, updated_by)
-VALUES (true, 'Whiteboard', $1, $1)
+VALUES (true, 'Hub NVM', $1, $1)
 ON CONFLICT ((true)) WHERE is_root DO NOTHING
 RETURNING id
 `
@@ -995,15 +1061,45 @@ func (q *Queries) ListWbAncestors(ctx context.Context, id pgtype.UUID) ([]ListWb
 	return items, nil
 }
 
+const listWbBoardDivisions = `-- name: ListWbBoardDivisions :many
+SELECT id, division_id FROM wb_boards WHERE id = ANY($1::uuid[])
+`
+
+type ListWbBoardDivisionsRow struct {
+	ID         pgtype.UUID
+	DivisionID pgtype.Int8
+}
+
+func (q *Queries) ListWbBoardDivisions(ctx context.Context, ids []pgtype.UUID) ([]ListWbBoardDivisionsRow, error) {
+	rows, err := q.db.Query(ctx, listWbBoardDivisions, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListWbBoardDivisionsRow{}
+	for rows.Next() {
+		var i ListWbBoardDivisionsRow
+		if err := rows.Scan(&i.ID, &i.DivisionID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWbBoards = `-- name: ListWbBoards :many
-SELECT id, title, parent_id, is_root FROM wb_boards WHERE deleted_at IS NULL ORDER BY lower(title), id
+SELECT id, title, parent_id, is_root, division_id FROM wb_boards WHERE deleted_at IS NULL ORDER BY lower(title), id
 `
 
 type ListWbBoardsRow struct {
-	ID       pgtype.UUID
-	Title    string
-	ParentID pgtype.UUID
-	IsRoot   bool
+	ID         pgtype.UUID
+	Title      string
+	ParentID   pgtype.UUID
+	IsRoot     bool
+	DivisionID pgtype.Int8
 }
 
 // Semua papan hidup untuk pilihan "Pindahkan ke papan"; jumlah papan tim kecil, jadi pohonnya disusun di klien.
@@ -1021,6 +1117,7 @@ func (q *Queries) ListWbBoards(ctx context.Context) ([]ListWbBoardsRow, error) {
 			&i.Title,
 			&i.ParentID,
 			&i.IsRoot,
+			&i.DivisionID,
 		); err != nil {
 			return nil, err
 		}
@@ -1738,6 +1835,39 @@ func (q *Queries) ListWbLockedCards(ctx context.Context, arg ListWbLockedCardsPa
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWbMissingHomes = `-- name: ListWbMissingHomes :many
+SELECT d.id, d.name FROM divisions d
+WHERE d.is_active AND NOT EXISTS (
+  SELECT 1 FROM wb_boards b WHERE b.division_id = d.id AND b.is_division_home AND b.deleted_at IS NULL
+)
+ORDER BY lower(d.name), d.id
+`
+
+type ListWbMissingHomesRow struct {
+	ID   int64
+	Name string
+}
+
+func (q *Queries) ListWbMissingHomes(ctx context.Context) ([]ListWbMissingHomesRow, error) {
+	rows, err := q.db.Query(ctx, listWbMissingHomes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListWbMissingHomesRow{}
+	for rows.Next() {
+		var i ListWbMissingHomesRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -2488,6 +2618,26 @@ func (q *Queries) SearchWbCards(ctx context.Context, q_ string) ([]SearchWbCards
 	return items, nil
 }
 
+const setWbSubtreeDivision = `-- name: SetWbSubtreeDivision :exec
+WITH RECURSIVE sub AS (
+  SELECT b.id FROM wb_boards b WHERE b.id = $2
+  UNION ALL
+  SELECT c.id FROM wb_boards c JOIN sub ON c.parent_id = sub.id
+)
+UPDATE wb_boards SET division_id = $1 WHERE id IN (SELECT id FROM sub)
+`
+
+type SetWbSubtreeDivisionParams struct {
+	DivisionID pgtype.Int8
+	ID         pgtype.UUID
+}
+
+// Papan dan semua turunannya, termasuk yang di Tempat sampah, supaya isi yang dipulihkan ikut divisi barunya.
+func (q *Queries) SetWbSubtreeDivision(ctx context.Context, arg SetWbSubtreeDivisionParams) error {
+	_, err := q.db.Exec(ctx, setWbSubtreeDivision, arg.DivisionID, arg.ID)
+	return err
+}
+
 const setWbTemplate = `-- name: SetWbTemplate :one
 
 UPDATE wb_boards SET is_template = $1, updated_by = $2
@@ -2527,6 +2677,39 @@ type SoftDeleteWbCommentParams struct {
 func (q *Queries) SoftDeleteWbComment(ctx context.Context, arg SoftDeleteWbCommentParams) error {
 	_, err := q.db.Exec(ctx, softDeleteWbComment, arg.ActorID, arg.ID)
 	return err
+}
+
+const syncWbHomeTitles = `-- name: SyncWbHomeTitles :many
+UPDATE wb_boards b SET title = d.name, version = b.version + 1
+FROM divisions d
+WHERE b.is_division_home AND b.division_id = d.id AND b.title <> d.name AND b.deleted_at IS NULL
+RETURNING b.id, b.parent_id
+`
+
+type SyncWbHomeTitlesRow struct {
+	ID       pgtype.UUID
+	ParentID pgtype.UUID
+}
+
+// Judul papan divisi mengikuti nama divisinya (nama diganti di halaman Divisi). Mengembalikan papan yang berubah.
+func (q *Queries) SyncWbHomeTitles(ctx context.Context) ([]SyncWbHomeTitlesRow, error) {
+	rows, err := q.db.Query(ctx, syncWbHomeTitles)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SyncWbHomeTitlesRow{}
+	for rows.Next() {
+		var i SyncWbHomeTitlesRow
+		if err := rows.Scan(&i.ID, &i.ParentID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const touchWbCard = `-- name: TouchWbCard :one
@@ -2859,6 +3042,17 @@ SELECT EXISTS (SELECT 1 FROM wb_cards WHERE id = $1)::bool
 func (q *Queries) WbCardExists(ctx context.Context, id pgtype.UUID) (bool, error) {
 	row := q.db.QueryRow(ctx, wbCardExists, id)
 	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const wbCardsBottom = `-- name: WbCardsBottom :one
+SELECT coalesce(max(y + h), 0)::double precision FROM wb_cards WHERE board_id = $1 AND deleted_at IS NULL
+`
+
+func (q *Queries) WbCardsBottom(ctx context.Context, boardID pgtype.UUID) (float64, error) {
+	row := q.db.QueryRow(ctx, wbCardsBottom, boardID)
+	var column_1 float64
 	err := row.Scan(&column_1)
 	return column_1, err
 }

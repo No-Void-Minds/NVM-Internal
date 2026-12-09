@@ -1,5 +1,5 @@
 // Uji browser revisi 63 tahap O1 di 1280 dan 360 px: peran Direksi dan SPV, aturan level nomor 7, /auth/me baru,
-// dan label peran. Memeriksa: /auth/me tiap peran (module_role, assignable_roles, modify_all); halaman Pengguna
+// dan label peran. Memeriksa: /auth/me tiap peran (assignable_roles, modify_all; module_role sudah dibuang di O4); halaman Pengguna
 // menampilkan Direksi dan "Tanpa divisi", baris akun sendiri dan akun setara atau di atas tanpa menu; pilihan peran
 // di form mengikuti assignable_roles dan divisi disembunyikan untuk Direksi dan Admin; API menolak 403 dengan pesan
 // level; Manajer membuat SPV; dialog "Matikan akun layanan" meminta peran dan divisi; tata letak tanpa gulir
@@ -41,11 +41,11 @@ try {
   const me = {};
   for (const r of Object.keys(A)) me[r] = (await A[r].call("GET", "/auth/me")).body.user;
   const d = me.direksi;
-  expect(d.role === "direksi" && d.division_id === null && d.module_role === "manager" && d.modify_all === true, "me Direksi", JSON.stringify(d));
+  expect(d.role === "direksi" && d.division_id === null && !("module_role" in d) && d.modify_all === true, "me Direksi", JSON.stringify(d));
   expect(same(d.assignable_roles, ["direksi", "admin", "manager", "spv", "staff"]), "Direksi memberi semua peran", d.assignable_roles);
-  expect(me.admin.division_id === null && me.admin.module_role === "admin" && same(me.admin.assignable_roles, ["manager", "spv", "staff"]), "me Admin", JSON.stringify(me.admin));
-  expect(me.manajer.module_role === "manager" && same(me.manajer.assignable_roles, ["spv", "staff"]) && me.manajer.division_id !== null, "me Manajer", JSON.stringify(me.manajer));
-  expect(me.staf.module_role === "staff" && me.staf.assignable_roles.length === 0, "me Staf", JSON.stringify(me.staf));
+  expect(me.admin.division_id === null && same(me.admin.assignable_roles, ["manager", "spv", "staff"]), "me Admin", JSON.stringify(me.admin));
+  expect(same(me.manajer.assignable_roles, ["spv", "staff"]) && me.manajer.division_id !== null, "me Manajer", JSON.stringify(me.manajer));
+  expect(me.staf.assignable_roles.length === 0, "me Staf", JSON.stringify(me.staf));
   const DIV = me.manajer.division_id;
 
   // 2. API: aturan level dan pemberian peran.

@@ -242,16 +242,18 @@ func guard(ctx context.Context, q *sqlc.Queries, actor Actor, id int64, lockKeep
 
 // Update mengubah nama, peran, divisi, dan akses tambahan. Username sengaja tidak bisa diubah karena dipakai
 // untuk login dan untuk mencocokkan data hasil migrasi.
-func (s *Service) Update(ctx context.Context, actor Actor, id int64, in UpdateInput) error {
+// Update mengubah akun. scope true bila peran atau divisinya berubah: pemanggil menutup koneksi WebSocket akun itu,
+// karena hak tulis Whiteboard di hub dihitung dari peran dan divisi (revisi 63 O4).
+func (s *Service) Update(ctx context.Context, actor Actor, id int64, in UpdateInput) (scope bool, err error) {
 	in.Name = strings.TrimSpace(in.Name)
 	if err := validateName(in.Name); err != nil {
-		return err
+		return false, err
 	}
 	if !in.Role.Valid() {
-		return invalid("Peran tidak dikenal.")
+		return false, invalid("Peran tidak dikenal.")
 	}
 
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
 		u, keepers, err := guard(ctx, q, actor, id, true)
 		if err != nil {
@@ -306,8 +308,12 @@ func (s *Service) Update(ctx context.Context, actor Actor, id int64, in UpdateIn
 		}); err != nil {
 			return err
 		}
+		_, role := after["role"]
+		_, div := after["division_id"]
+		scope = role || div
 		return record(ctx, q, actor, "user_updated", id, before, after)
 	})
+	return scope, err
 }
 
 func (s *Service) SetActive(ctx context.Context, actor Actor, id int64, active bool) error {

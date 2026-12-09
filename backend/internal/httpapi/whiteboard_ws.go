@@ -55,7 +55,7 @@ func (s *Server) wbSocket(c *gin.Context) {
 		return
 	}
 	user := currentUser(c)
-	client := whiteboard.NewClient(user.ID, user.Name, avatarID(user.AvatarID), wbCanWrite(c))
+	client := whiteboard.NewClient(user.ID, user.Name, avatarID(user.AvatarID), subjectOf(user))
 	s.serveSocket(c, socketPeer{
 		send:       client.Send,
 		readLimit:  wsReadLimit,

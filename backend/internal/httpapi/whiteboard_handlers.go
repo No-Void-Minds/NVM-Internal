@@ -11,27 +11,24 @@ import (
 	"nvm-internal/internal/whiteboard"
 )
 
-// Whiteboard (docs/whiteboard.md). Semua yang login membaca. Rute tulis dipasang di belakang wbWriter: Staf dan
-// Manajer menulis semua isi, Admin hanya membaca. can_write di respons berasal dari aturan yang sama, jadi frontend
-// tidak menghitungnya sendiri.
-
-func wbCanWrite(c *gin.Context) bool {
-	r := moduleRole(c)
-	return r == access.RoleStaff || r == access.RoleManager
-}
+// Whiteboard (docs/whiteboard.md). Semua yang login membaca. Rute tulis dipasang di belakang wbWriter, yang hanya
+// menolak akun yang tidak bisa mengubah papan mana pun (Admin); hak per papan (Hub untuk semua, papan divisi untuk
+// anggotanya, revisi 63 O4) dicek service. can_write di respons dihitung service yang sama, jadi frontend tidak
+// menghitungnya sendiri.
 
 func wbWriter() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if wbCanWrite(c) {
+		sub := subjectOf(currentUser(c))
+		if access.CanModify(sub, nil) {
 			c.Next()
 			return
 		}
-		writeError(c, http.StatusForbidden, CodeForbidden, "Admin hanya bisa melihat Whiteboard, tidak bisa mengubahnya.")
+		writeError(c, http.StatusForbidden, CodeForbidden, whiteboard.ReadOnlyMessage(sub))
 	}
 }
 
 func wbActor(c *gin.Context) whiteboard.Actor {
-	return whiteboard.Actor{ID: currentUser(c).ID, IP: clientAddr(c), Manager: moduleRole(c) == access.RoleManager}
+	return whiteboard.Actor{ID: currentUser(c).ID, IP: clientAddr(c), Sub: subjectOf(currentUser(c))}
 }
 
 func bindJSON(c *gin.Context, v any) bool {
@@ -121,7 +118,12 @@ func (s *Server) wbBoard(c *gin.Context) {
 		s.writeWbError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"board": b, "can_write": wbCanWrite(c)})
+	can, err := s.whiteboard.CanWrite(c.Request.Context(), wbActor(c), b.ID)
+	if err != nil {
+		s.writeWbError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"board": b, "can_write": can})
 }
 
 func (s *Server) wbActivity(c *gin.Context) {
@@ -226,12 +228,13 @@ func (s *Server) wbDeleteCards(c *gin.Context) {
 }
 
 func (s *Server) wbTrash(c *gin.Context) {
-	out, err := s.whiteboard.Trash(c.Request.Context())
+	out, err := s.whiteboard.Trash(c.Request.Context(), wbActor(c))
 	if err != nil {
 		s.writeWbError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"batches": out, "days": whiteboard.TrashDays, "can_write": wbCanWrite(c)})
+	c.JSON(http.StatusOK, gin.H{"batches": out, "days": whiteboard.TrashDays,
+		"can_write": access.CanModify(subjectOf(currentUser(c)), nil)})
 }
 
 func (s *Server) wbRestore(c *gin.Context) {
@@ -247,6 +250,7 @@ func (s *Server) wbRestore(c *gin.Context) {
 func (s *Server) writeWbError(c *gin.Context, err error) {
 	var ve *apperr.Validation
 	var conflict *whiteboard.ConflictError
+	var fe *whiteboard.ForbiddenError
 	switch {
 	case errors.As(err, &ve):
 		writeError(c, http.StatusBadRequest, CodeBadRequest, ve.Message)
@@ -256,8 +260,11 @@ func (s *Server) writeWbError(c *gin.Context, err error) {
 			"error": apiError{Code: CodeConflict, Message: "Isi kartu ini baru diubah orang lain."},
 			"card":  conflict.Card,
 		})
+	case errors.As(err, &fe):
+		writeError(c, http.StatusForbidden, CodeForbidden, fe.Message)
 	case errors.Is(err, whiteboard.ErrForbidden):
-		writeError(c, http.StatusForbidden, CodeForbidden, "Hanya penulis komentar (atau Manajer untuk menghapus) yang bisa mengubahnya.")
+		writeError(c, http.StatusForbidden, CodeForbidden,
+			"Hanya penulis komentar yang bisa mengubahnya. Menghapus komentar orang lain hanya untuk Manajer dan SPV divisi papan ini.")
 	case errors.Is(err, whiteboard.ErrStale):
 		writeError(c, http.StatusConflict, CodeConflict, "Judul papan ini baru diubah orang lain. Muat ulang, lalu coba lagi.")
 	case errors.Is(err, whiteboard.ErrNotFound):

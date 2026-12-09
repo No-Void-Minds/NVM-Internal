@@ -136,14 +136,7 @@ func TestUbahPerDivisi(t *testing.T) {
 	}
 }
 
-func TestPeranModulSementara(t *testing.T) {
-	for r, want := range map[Role]Role{
-		RoleDireksi: RoleManager, RoleAdmin: RoleAdmin, RoleManager: RoleManager, RoleSPV: RoleStaff, RoleStaff: RoleStaff,
-	} {
-		if got := ModuleRole(r); got != want {
-			t.Errorf("ModuleRole(%s) = %s, mau %s", r, got, want)
-		}
-	}
+func TestPeranBerdivisi(t *testing.T) {
 	if !RoleManager.HasDivision() || RoleDireksi.HasDivision() || RoleAdmin.HasDivision() || Role("bos").Valid() {
 		t.Fatal("HasDivision atau Valid salah")
 	}

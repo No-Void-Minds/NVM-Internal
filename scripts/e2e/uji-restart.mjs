@@ -57,6 +57,17 @@ async function waitHttp(url, ms) {
   return false;
 }
 
+// Port tetap 8081 dan 5174: bila sudah dipakai proses lain (mis. nvm-doomsday), backend dan Vite kedua gagal menyala
+// tanpa pesan dan uji diam-diam memakai server yang salah.
+for (const url of [`http://${BACKEND}/`, BASE + "/"]) {
+  const busy = await fetch(url).then(() => true, () => false);
+  if (busy) {
+    console.log(`pemeriksaan: 0, gagal: 1
+FAIL ${url} sudah dipakai proses lain. Matikan dulu (mis. nvm-doomsday), lalu ulangi.`);
+    process.exit(1);
+  }
+}
+
 startBackend();
 // Satu string perintah (bukan daftar argumen) karena npx di Windows butuh shell; isinya tetap, tanpa masukan luar.
 const vite = spawn("npx vite --port 5174 --strictPort", {
@@ -88,7 +99,9 @@ try {
     const r = await ctxs.staf.request.fetch(BASE + "/api" + p, { method, headers: { Origin: BASE }, data });
     return r.json().catch(() => null);
   };
-  const holder = (await api("POST", "/whiteboard/boards/root/cards", { kind: "board", title: `E2E restart ${Date.now()}`, x: 9000, y: 9000, w: 200, h: 120 })).card;
+  const holder = (await api("POST", "/whiteboard/boards/root/cards", { kind: "board", title: `E2E restart ${Date.now()}`, x: 9000, y: 9000, w: 200, h: 120 }))?.card;
+  // Backend kedua dibangun dari kode kerja; DB dev yang tertinggal migrasinya membuat papan gagal dibuat.
+  if (!holder) throw new Error("papan uji gagal dibuat di Hub; cek DB dev sudah dimigrasi ke versi terbaru");
   const board = holder.ref.id;
   const note = (await api("POST", `/whiteboard/boards/${board}/cards`, { kind: "note", x: 0, y: 0, w: 240, h: 120, content: { doc: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Restart" }] }] } } })).card;
   await api("POST", `/whiteboard/boards/${board}/cards`, { kind: "note", x: 500, y: 300, w: 240, h: 120 });

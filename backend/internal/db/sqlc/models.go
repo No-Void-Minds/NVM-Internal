@@ -363,6 +363,10 @@ type OrgCommerceTl struct {
 	ID int64
 }
 
+type OrgCommerceWb struct {
+	ID int64
+}
+
 type OrgMigrationBackup struct {
 	Tbl   string
 	RowID string
@@ -540,21 +544,23 @@ type WbActivity struct {
 }
 
 type WbBoard struct {
-	ID           pgtype.UUID
-	IsRoot       bool
-	ParentID     pgtype.UUID
-	Title        string
-	IsTemplate   bool
-	Seq          int64
-	Version      int32
-	CreatedBy    int64
-	UpdatedBy    int64
-	CreatedAt    pgtype.Timestamptz
-	UpdatedAt    pgtype.Timestamptz
-	DeletedAt    pgtype.Timestamptz
-	DeletedBy    pgtype.Int8
-	DeletedBatch pgtype.UUID
-	ResyncSeq    int64
+	ID             pgtype.UUID
+	IsRoot         bool
+	ParentID       pgtype.UUID
+	Title          string
+	IsTemplate     bool
+	Seq            int64
+	Version        int32
+	CreatedBy      int64
+	UpdatedBy      int64
+	CreatedAt      pgtype.Timestamptz
+	UpdatedAt      pgtype.Timestamptz
+	DeletedAt      pgtype.Timestamptz
+	DeletedBy      pgtype.Int8
+	DeletedBatch   pgtype.UUID
+	ResyncSeq      int64
+	DivisionID     pgtype.Int8
+	IsDivisionHome bool
 }
 
 type WbCard struct {

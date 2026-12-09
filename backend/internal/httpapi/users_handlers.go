@@ -130,7 +130,7 @@ func (s *Server) updateUser(c *gin.Context) {
 		writeError(c, http.StatusBadRequest, CodeBadRequest, "Isian tidak terbaca.")
 		return
 	}
-	err := s.accounts.Update(c.Request.Context(), s.actor(c), id, account.UpdateInput{
+	scope, err := s.accounts.Update(c.Request.Context(), s.actor(c), id, account.UpdateInput{
 		Name:     req.Name,
 		Role:     access.Role(req.Role),
 		Division: req.DivisionID,
@@ -141,6 +141,9 @@ func (s *Server) updateUser(c *gin.Context) {
 	if err != nil {
 		s.writeAccountError(c, err)
 		return
+	}
+	if scope {
+		s.sockets.close(id)
 	}
 	s.wbPersonChanged(c.Request.Context(), id)
 	c.Status(http.StatusNoContent)

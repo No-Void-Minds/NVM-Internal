@@ -94,11 +94,15 @@ func TestAturanLevelAkun(t *testing.T) {
 	if !errors.As(err, &ve) || ve.Field != "division_id" {
 		t.Errorf("SPV tanpa divisi: %v", err)
 	}
-	if err := f.svc.Update(ctx, asManajer, staf, UpdateInput{Name: "Staf A", Role: access.RoleManager, Division: &mk}); !errors.Is(err, ErrRoleNotAllowed) {
+	if _, err := f.svc.Update(ctx, asManajer, staf, UpdateInput{Name: "Staf A", Role: access.RoleManager, Division: &mk}); !errors.Is(err, ErrRoleNotAllowed) {
 		t.Errorf("Manajer menaikkan Staf ke Manajer: %v", err)
 	}
-	if err := f.svc.Update(ctx, asManajer, staf, UpdateInput{Name: "Staf A", Role: access.RoleSPV, Division: &mk}); err != nil {
-		t.Errorf("Manajer menaikkan Staf ke SPV: %v", err)
+	// scope menandai peran atau divisi berubah: handler menutup koneksi WebSocket akun itu (revisi 63 O4).
+	if scope, err := f.svc.Update(ctx, asManajer, staf, UpdateInput{Name: "Staf A", Role: access.RoleSPV, Division: &mk}); err != nil || !scope {
+		t.Errorf("Manajer menaikkan Staf ke SPV: scope %v, %v", scope, err)
+	}
+	if scope, err := f.svc.Update(ctx, asManajer, staf, UpdateInput{Name: "Staf B", Role: access.RoleSPV, Division: &mk}); err != nil || scope {
+		t.Errorf("ganti nama saja: scope %v, %v", scope, err)
 	}
 
 	// Penanda layanan: akun layanan ditolak; mematikan menuntut peran yang boleh diberikan dan divisinya.

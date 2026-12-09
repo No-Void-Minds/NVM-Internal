@@ -20,12 +20,6 @@ func subjectOf(u sqlc.GetSessionUserRow) access.Subject {
 	return access.Subject{ID: u.ID, Role: u.Role, Division: division, Service: u.IsService}
 }
 
-// moduleRole: peran untuk aturan Whiteboard sampai modul itu pindah ke aturan per divisi (tahap O4). Lihat
-// access.ModuleRole.
-func moduleRole(c *gin.Context) access.Role {
-	return access.ModuleRole(currentUser(c).Role)
-}
-
 // taskRole: peran dasar di modul task (revisi 63 O2). Direksi, Manajer, SPV, dan akun layanan memimpin (aturan
 // Manajer); haknya per task diturunkan task.Actor.On dari divisi task.
 func taskRole(r access.Role) task.Role {

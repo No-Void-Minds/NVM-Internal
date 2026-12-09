@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"nvm-internal/internal/access"
 )
 
 // hubClient membungkus Client dengan pembaca antrean keluarnya.
@@ -18,7 +20,12 @@ type hubClient struct {
 
 func (f wbFixture) hubClient(t *testing.T, h *Hub, a Actor, name string, canWrite bool) hubClient {
 	t.Helper()
-	c := NewClient(a.ID, name, nil, canWrite)
+	// Papan uji fixture ada di Hub (papan bersama), yang ditulis semua kecuali Admin.
+	sub := a.Sub
+	if !canWrite {
+		sub = access.Subject{ID: a.ID, Role: access.RoleAdmin}
+	}
+	c := NewClient(a.ID, name, nil, sub)
 	if !h.Register(c) {
 		t.Fatalf("daftar %s ditolak", name)
 	}

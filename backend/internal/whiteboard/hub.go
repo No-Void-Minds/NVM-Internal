@@ -6,6 +6,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"nvm-internal/internal/access"
 )
 
 // Hub kolaborasi langsung (docs/whiteboard.md bagian 3). Hanya hal sementara yang lewat sini: kehadiran, kursor,
@@ -33,21 +35,25 @@ type Client struct {
 	UserID   int64
 	Name     string
 	AvatarID *string
-	CanWrite bool
-	Send     chan []byte
+	// Sub: peran dan divisi akun, untuk hak tulis per papan (revisi 63 O4). Perubahan peran atau divisi menutup
+	// koneksi (revisi 60), jadi nilai ini tidak basi selama koneksi hidup.
+	Sub  access.Subject
+	Send chan []byte
 	// Kick dipasang transport untuk menutup koneksi (antrean penuh).
 	Kick func(reason string)
 
-	tabID  string
-	board  string
-	idle   bool
-	tokens float64
-	last   time.Time
-	gone   bool
+	tabID string
+	board string
+	// canWrite: hak ubah papan yang sedang dibuka, dihitung ulang setiap join.
+	canWrite bool
+	idle     bool
+	tokens   float64
+	last     time.Time
+	gone     bool
 }
 
-func NewClient(userID int64, name string, avatarID *string, canWrite bool) *Client {
-	return &Client{UserID: userID, Name: name, AvatarID: avatarID, CanWrite: canWrite, Send: make(chan []byte, sendQueue), tokens: ratePerSecond}
+func NewClient(userID int64, name string, avatarID *string, sub access.Subject) *Client {
+	return &Client{UserID: userID, Name: name, AvatarID: avatarID, Sub: sub, Send: make(chan []byte, sendQueue), tokens: ratePerSecond}
 }
 
 type lockState struct {
@@ -268,8 +274,8 @@ type Move struct {
 	H  float64 `json:"h"`
 }
 
-// Handle memproses satu pesan klien. Pesan tidak dikenal dan pesan tulis dari Admin dibuang dengan jawaban
-// "denied", tidak pernah diteruskan.
+// Handle memproses satu pesan klien. Pesan tidak dikenal dibuang; pesan tulis dari klien yang tidak boleh mengubah
+// papan yang dibukanya (Admin, atau papan divisi lain) dijawab "denied" dan tidak pernah diteruskan.
 func (h *Hub) Handle(ctx context.Context, c *Client, raw []byte) {
 	var in In
 	if err := json.Unmarshal(raw, &in); err != nil {
@@ -290,8 +296,8 @@ func (h *Hub) Handle(ctx context.Context, c *Client, raw []byte) {
 	}
 	board := c.board
 	writeOnly := in.T == "select" || in.T == "grab" || in.T == "move" || in.T == "release" || in.T == "draft" || in.T == "unlock" || in.T == "ink" || in.T == "ink_end"
-	if writeOnly && !c.CanWrite {
-		h.send(c, msg{"t": "denied", "for": in.T, "message": "Admin hanya bisa melihat Whiteboard, tidak bisa mengubahnya."})
+	if writeOnly && !c.canWrite {
+		h.send(c, msg{"t": "denied", "for": in.T, "message": ReadOnlyMessage(c.Sub)})
 		return
 	}
 	switch in.T {
@@ -376,7 +382,13 @@ func finite(v float64) bool { return v == v && v > -2*maxCoord && v < 2*maxCoord
 // join memindahkan klien ke papan lain, mengirim daftar kehadiran dan kunci yang sedang berjalan, lalu menyusulkan
 // perubahan sejak last_seq (sinkron ulang setelah putus).
 func (h *Hub) join(ctx context.Context, c *Client, in In) {
-	board, err := h.svc.ResolveBoard(ctx, Actor{ID: c.UserID}, in.Board)
+	actor := Actor{ID: c.UserID, Sub: c.Sub}
+	board, err := h.svc.ResolveBoard(ctx, actor, in.Board)
+	if err != nil {
+		h.send(c, msg{"t": "board_missing", "board": in.Board})
+		return
+	}
+	canWrite, err := h.svc.CanWrite(ctx, actor, board)
 	if err != nil {
 		h.send(c, msg{"t": "board_missing", "board": in.Board})
 		return
@@ -392,6 +404,7 @@ func (h *Hub) join(ctx context.Context, c *Client, in In) {
 	if c.gone {
 		return
 	}
+	c.canWrite = canWrite
 	if c.board != board {
 		h.leave(c)
 		c.board = board
@@ -458,14 +471,13 @@ func (h *Hub) grab(c *Client, board string, ids []string, all bool) {
 // lock memberi kunci lunak satu kartu. Pemegang lain dari akun yang sama (tab lain) bisa diminta menyerahkan kunci
 // dengan force: tab lama diminta menyimpan dan melepas, dan kunci pindah paling lambat transferWait kemudian.
 func (h *Hub) lock(ctx context.Context, c *Client, in In) {
-	if !c.CanWrite {
-		h.mu.Lock()
-		h.send(c, msg{"t": "denied", "for": "lock", "message": "Admin hanya bisa melihat Whiteboard, tidak bisa mengubahnya."})
+	h.mu.Lock()
+	board := c.board
+	if board != "" && !c.canWrite {
+		h.send(c, msg{"t": "denied", "for": "lock", "message": ReadOnlyMessage(c.Sub)})
 		h.mu.Unlock()
 		return
 	}
-	h.mu.Lock()
-	board := c.board
 	h.mu.Unlock()
 	if board == "" {
 		return

@@ -28,7 +28,7 @@ type TemplateFlag struct {
 
 // SetTemplate menandai atau melepas papan sebagai template. Papan akar ditolak.
 func (s *Service) SetTemplate(ctx context.Context, actor Actor, idText string, on bool) (TemplateFlag, error) {
-	id, err := s.boardID(ctx, actor, idText)
+	id, err := s.writeBoard(ctx, actor, idText)
 	if err != nil {
 		return TemplateFlag{}, err
 	}
@@ -102,7 +102,7 @@ type TemplateInput struct {
 // (file_id), seperti salin tempel, jadi tidak ada byte yang disalin; berkas baru dibuang job harian setelah tidak
 // ada kartu yang memakainya. Salinan bukan template.
 func (s *Service) FromTemplate(ctx context.Context, actor Actor, boardText string, in TemplateInput) (Card, error) {
-	boardID, err := s.boardID(ctx, actor, boardText)
+	boardID, err := s.writeBoard(ctx, actor, boardText)
 	if err != nil {
 		return Card{}, err
 	}

@@ -21,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"nvm-internal/internal/access"
 	"nvm-internal/internal/apperr"
 	"nvm-internal/internal/audit"
 	"nvm-internal/internal/db/sqlc"
@@ -70,11 +71,11 @@ func (e *ConflictError) Error() string { return "whiteboard: isi kartu sudah diu
 type Actor struct {
 	ID int64
 	IP *netip.Addr
-	// Manager: Manajer boleh menghapus komentar siapa pun (keputusan bawaan W3); aturan lain sama untuk Staf.
-	Manager bool
+	// Sub: peran dan divisi pelaku; hak tulis dihitung per papan dari divisinya (revisi 63 O4, org.go).
+	Sub access.Subject
 }
 
-func (a Actor) audit() audit.Actor { return audit.Actor{ID: a.ID, IP: a.IP} }
+func (a Actor) audit() audit.Actor { return audit.Actor{ID: a.ID, IP: a.IP, Service: a.Sub.Service} }
 
 type Service struct {
 	pool    *pgxpool.Pool
@@ -315,6 +316,12 @@ type BoardView struct {
 	Crumbs     []Crumb     `json:"crumbs"`
 	Cards      []Card      `json:"cards"`
 	Connectors []Connector `json:"connectors"`
+	// Revisi 63 O4: divisi papan (kosong untuk papan bersama) untuk tanda hanya baca, dan penanda papan divisi.
+	DivisionID     *int64 `json:"division_id"`
+	DivisionName   string `json:"division_name"`
+	IsDivisionHome bool   `json:"is_division_home"`
+	// CanRename: Hub NVM hanya Direksi, papan divisi tidak pernah (judulnya nama divisi), papan lain ikut hak tulis.
+	CanRename bool `json:"can_rename"`
 }
 
 // Board memuat satu papan ("root" untuk papan akar) beserta breadcrumb dan semua kartunya.
@@ -325,6 +332,15 @@ func (s *Service) Board(ctx context.Context, actor Actor, idText string) (BoardV
 	}
 	q := sqlc.New(s.pool)
 	n, err := q.GetWbBoard(ctx, id)
+	if err != nil {
+		return BoardView{}, notFound(err)
+	}
+	if n.IsRoot {
+		if err := s.ensureHomes(ctx, actor, id); err != nil {
+			return BoardView{}, err
+		}
+	}
+	sc, err := q.GetWbBoardScope(ctx, id)
 	if err != nil {
 		return BoardView{}, notFound(err)
 	}
@@ -349,7 +365,10 @@ func (s *Service) Board(ctx context.Context, actor Actor, idText string) (BoardV
 		connectors = append(connectors, connectorOf(sqlc.InsertWbConnectorRow(r)))
 	}
 	return BoardView{ID: idString(n.ID), Title: n.Title, IsRoot: n.IsRoot, IsTemplate: n.IsTemplate, Version: n.Version, Seq: n.Seq, Crumbs: crumbs,
-		Cards: cards, Connectors: connectors}, nil
+		Cards: cards, Connectors: connectors, DivisionID: divisionOf(sc.DivisionID), DivisionName: sc.DivisionName,
+		IsDivisionHome: sc.IsDivisionHome,
+		CanRename: !sc.IsDivisionHome && (!n.IsRoot || actor.Sub.Role == access.RoleDireksi) &&
+			access.CanModify(actor.Sub, divisionOf(sc.DivisionID))}, nil
 }
 
 type BoardTitle struct {
@@ -363,13 +382,24 @@ type BoardTitle struct {
 // RenameBoard mengganti judul papan, termasuk papan akar. Versi basi ditolak 409, supaya judul yang baru diganti
 // orang lain tidak tertimpa diam-diam.
 func (s *Service) RenameBoard(ctx context.Context, actor Actor, idText, title string, version int32) (BoardTitle, error) {
-	id, err := s.boardID(ctx, actor, idText)
+	id, err := s.writeBoard(ctx, actor, idText)
 	if err != nil {
 		return BoardTitle{}, err
 	}
 	title, err = cleanTitle(title)
 	if err != nil {
 		return BoardTitle{}, err
+	}
+	// Hub NVM hanya diganti Direksi; judul papan divisi mengikuti nama divisinya (revisi 63 O4).
+	sc, err := sqlc.New(s.pool).GetWbBoardScope(ctx, id)
+	if err != nil {
+		return BoardTitle{}, notFound(err)
+	}
+	if sc.IsRoot && actor.Sub.Role != access.RoleDireksi {
+		return BoardTitle{}, &ForbiddenError{Message: "Hanya Direksi yang bisa mengganti nama Hub NVM."}
+	}
+	if sc.IsDivisionHome {
+		return BoardTitle{}, ErrHomeFixed
 	}
 	var out BoardTitle
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -495,7 +525,7 @@ type CardInput struct {
 // Id boleh dibuat klien (supaya kartu bisa langsung dipakai sebelum server menjawab), tetapi tidak boleh sudah
 // dipakai, termasuk oleh kartu di Tempat sampah.
 func (s *Service) CreateCard(ctx context.Context, actor Actor, boardText string, in CardInput) (Card, error) {
-	boardID, err := s.boardID(ctx, actor, boardText)
+	boardID, err := s.writeBoard(ctx, actor, boardText)
 	if err != nil {
 		return Card{}, err
 	}
@@ -697,7 +727,7 @@ func rotation(content []byte) int {
 // PatchCards menerapkan perubahan beberapa kartu di satu papan dalam satu transaksi. Posisi, ukuran, urutan, dan
 // warna digabung per field (yang terakhir sampai menang); isi dijaga content_version.
 func (s *Service) PatchCards(ctx context.Context, actor Actor, boardText string, patches []CardPatch) ([]Card, error) {
-	boardID, err := s.boardID(ctx, actor, boardText)
+	boardID, err := s.writeBoard(ctx, actor, boardText)
 	if err != nil {
 		return nil, err
 	}
@@ -858,7 +888,7 @@ type ChecklistOp struct {
 }
 
 func (s *Service) Checklist(ctx context.Context, actor Actor, boardText, cardText string, op ChecklistOp) (Card, error) {
-	boardID, err := s.boardID(ctx, actor, boardText)
+	boardID, err := s.writeBoard(ctx, actor, boardText)
 	if err != nil {
 		return Card{}, err
 	}
@@ -993,7 +1023,7 @@ func applyChecklistOp(c *ChecklistContent, op ChecklistOp) error {
 // jadi ketikan terakhir ikut masuk Tempat sampah dan kembali saat dipulihkan.
 // Papan yang ikut terhapus dikembalikan (id) supaya hub bisa memberi tahu siapa pun yang sedang membukanya.
 func (s *Service) DeleteCards(ctx context.Context, actor Actor, boardText string, ids []string, drafts map[string]json.RawMessage) (string, []string, error) {
-	boardID, err := s.boardID(ctx, actor, boardText)
+	boardID, err := s.writeBoard(ctx, actor, boardText)
 	if err != nil {
 		return "", nil, err
 	}
@@ -1074,6 +1104,9 @@ func (s *Service) DeleteCards(ctx context.Context, actor Actor, boardText string
 			excerpts = append(excerpts, excerpt(r.Plain))
 		}
 		boards := []string{}
+		if err := noHomes(ctx, q, refs); err != nil {
+			return err
+		}
 		if len(refs) > 0 {
 			sub, err := q.TrashWbSubtree(ctx, sqlc.TrashWbSubtreeParams{Ids: refs, ActorID: actor.ID, Batch: batch})
 			if err != nil {
@@ -1113,6 +1146,9 @@ type TrashBatch struct {
 	Connectors int      `json:"connectors"`
 	Excerpts   []string `json:"excerpts"`
 	BlockedBy  string   `json:"blocked_by,omitempty"`
+	// CanRestore: pelaku boleh mengubah papan asal batch ini (revisi 63 O4).
+	CanRestore bool `json:"can_restore"`
+	origins    []pgtype.UUID
 }
 
 type trashData struct {
@@ -1152,6 +1188,7 @@ func (d trashData) batches() []TrashBatch {
 	}
 	for _, c := range d.cards {
 		t := get(c.DeletedBatch, c.DeletedAt, c.DeletedByName)
+		t.origins = append(t.origins, c.BoardID)
 		t.BoardTitle = c.BoardTitle
 		if c.BoardInTrash {
 			t.BlockedBy = c.BoardTitle
@@ -1180,6 +1217,7 @@ func (d trashData) batches() []TrashBatch {
 	}
 	for _, n := range d.connectors {
 		t := get(n.DeletedBatch, n.DeletedAt, n.DeletedByName)
+		t.origins = append(t.origins, n.BoardID)
 		t.Connectors++
 		if t.BoardTitle == "" {
 			t.BoardTitle = n.BoardTitle
@@ -1196,12 +1234,34 @@ func (d trashData) batches() []TrashBatch {
 	return out
 }
 
-func (s *Service) Trash(ctx context.Context) ([]TrashBatch, error) {
-	d, err := loadTrash(ctx, sqlc.New(s.pool))
+func (s *Service) Trash(ctx context.Context, actor Actor) ([]TrashBatch, error) {
+	q := sqlc.New(s.pool)
+	d, err := loadTrash(ctx, q)
 	if err != nil {
 		return nil, err
 	}
-	return d.batches(), nil
+	out := d.batches()
+	ids := []pgtype.UUID{}
+	for _, t := range out {
+		ids = append(ids, t.origins...)
+	}
+	rows, err := q.ListWbBoardDivisions(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	division := map[pgtype.UUID]*int64{}
+	for _, r := range rows {
+		division[r.ID] = divisionOf(r.DivisionID)
+	}
+	for i := range out {
+		out[i].CanRestore = true
+		for _, b := range out[i].origins {
+			if !access.CanModify(actor.Sub, division[b]) {
+				out[i].CanRestore = false
+			}
+		}
+	}
+	return out, nil
 }
 
 type RestoreResult struct {
@@ -1251,6 +1311,9 @@ func (s *Service) Restore(ctx context.Context, actor Actor, batchText string) (R
 			}
 		}
 		for _, b := range bump {
+			if err := mayWrite(ctx, q, actor, b); err != nil {
+				return err
+			}
 			if _, err := q.BumpWbBoardSeq(ctx, b); err != nil {
 				return notFound(err)
 			}

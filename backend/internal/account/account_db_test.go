@@ -110,7 +110,7 @@ func TestLastKeeperProtected(t *testing.T) {
 	if err := f.svc.SetActive(ctx, act(d3), d1, false); !errors.Is(err, ErrLastKeeper) {
 		t.Fatalf("menonaktifkan penjaga terakhir: err %v, mau ErrLastKeeper", err)
 	}
-	err := f.svc.Update(ctx, act(d3), d1, UpdateInput{Name: "Direksi A", Role: access.RoleManager, Division: &f.marketing})
+	_, err := f.svc.Update(ctx, act(d3), d1, UpdateInput{Name: "Direksi A", Role: access.RoleManager, Division: &f.marketing})
 	if !errors.Is(err, ErrLastKeeper) {
 		t.Fatalf("menurunkan penjaga terakhir: err %v, mau ErrLastKeeper", err)
 	}

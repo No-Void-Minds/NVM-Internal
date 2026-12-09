@@ -8,7 +8,7 @@ SELECT id FROM wb_boards WHERE is_root;
 -- name: InsertWbRoot :one
 -- Hanya untuk database tanpa papan akar (test). ON CONFLICT menangani dua permintaan pertama yang bersamaan.
 INSERT INTO wb_boards (is_root, title, created_by, updated_by)
-VALUES (true, 'Whiteboard', @actor_id, @actor_id)
+VALUES (true, 'Hub NVM', @actor_id, @actor_id)
 ON CONFLICT ((true)) WHERE is_root DO NOTHING
 RETURNING id;
 
@@ -33,8 +33,9 @@ WITH RECURSIVE up AS (
 SELECT id, title FROM up ORDER BY depth DESC;
 
 -- name: InsertWbBoard :one
-INSERT INTO wb_boards (parent_id, title, created_by, updated_by)
-VALUES (@parent_id, @title, @actor_id, @actor_id)
+-- Papan baru mewarisi divisi induknya (revisi 63 O4); anak papan bersama tetap bersama.
+INSERT INTO wb_boards (parent_id, title, created_by, updated_by, division_id)
+SELECT @parent_id, @title, @actor_id, @actor_id, p.division_id FROM wb_boards p WHERE p.id = @parent_id
 RETURNING id;
 
 -- name: RenameWbBoard :one
@@ -430,7 +431,7 @@ UPDATE wb_comments SET deleted_at = now(), deleted_by = @actor_id::bigint WHERE 
 
 -- name: ListWbBoards :many
 -- Semua papan hidup untuk pilihan "Pindahkan ke papan"; jumlah papan tim kecil, jadi pohonnya disusun di klien.
-SELECT id, title, parent_id, is_root FROM wb_boards WHERE deleted_at IS NULL ORDER BY lower(title), id;
+SELECT id, title, parent_id, is_root, division_id FROM wb_boards WHERE deleted_at IS NULL ORDER BY lower(title), id;
 
 -- name: MoveWbCards :many
 -- Pindah kartu ke papan lain. Kartu yang tetap berada di kolomnya (kolomnya ikut pindah) mempertahankan column_id;
@@ -572,3 +573,49 @@ SELECT u.id, u.name, u.job_title, u.division_id, COALESCE(d.name, '')::text AS d
 FROM users u
 LEFT JOIN divisions d ON d.id = u.division_id
 WHERE u.id = @id;
+
+-- Revisi 63 O4: Hub NVM dan papan divisi (docs/organisasi.md bagian 3).
+
+-- name: GetWbBoardScope :one
+-- Divisi papan untuk hak tulis; division_id NULL berarti papan bersama.
+SELECT b.division_id, b.is_root, b.is_division_home, coalesce(d.name, '')::text AS division_name
+FROM wb_boards b LEFT JOIN divisions d ON d.id = b.division_id
+WHERE b.id = @id AND b.deleted_at IS NULL;
+
+-- name: ListWbBoardDivisions :many
+SELECT id, division_id FROM wb_boards WHERE id = ANY(@ids::uuid[]);
+
+-- name: CountWbHomes :one
+SELECT count(*) FROM wb_boards WHERE id = ANY(@ids::uuid[]) AND is_division_home;
+
+-- name: SetWbSubtreeDivision :exec
+-- Papan dan semua turunannya, termasuk yang di Tempat sampah, supaya isi yang dipulihkan ikut divisi barunya.
+WITH RECURSIVE sub AS (
+  SELECT b.id FROM wb_boards b WHERE b.id = @id
+  UNION ALL
+  SELECT c.id FROM wb_boards c JOIN sub ON c.parent_id = sub.id
+)
+UPDATE wb_boards SET division_id = sqlc.narg(division_id) WHERE id IN (SELECT id FROM sub);
+
+-- name: ListWbMissingHomes :many
+SELECT d.id, d.name FROM divisions d
+WHERE d.is_active AND NOT EXISTS (
+  SELECT 1 FROM wb_boards b WHERE b.division_id = d.id AND b.is_division_home AND b.deleted_at IS NULL
+)
+ORDER BY lower(d.name), d.id;
+
+-- name: InsertWbHome :one
+INSERT INTO wb_boards (parent_id, title, created_by, updated_by, division_id, is_division_home)
+VALUES (@parent_id, @title, @actor_id, @actor_id, @division_id, true)
+ON CONFLICT (division_id) WHERE is_division_home AND deleted_at IS NULL DO NOTHING
+RETURNING id;
+
+-- name: SyncWbHomeTitles :many
+-- Judul papan divisi mengikuti nama divisinya (nama diganti di halaman Divisi). Mengembalikan papan yang berubah.
+UPDATE wb_boards b SET title = d.name, version = b.version + 1
+FROM divisions d
+WHERE b.is_division_home AND b.division_id = d.id AND b.title <> d.name AND b.deleted_at IS NULL
+RETURNING b.id, b.parent_id;
+
+-- name: WbCardsBottom :one
+SELECT coalesce(max(y + h), 0)::double precision FROM wb_cards WHERE board_id = @board_id AND deleted_at IS NULL;

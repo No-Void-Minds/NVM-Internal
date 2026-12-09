@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"nvm-internal/internal/access"
 	"nvm-internal/internal/testdb"
 )
 
@@ -23,12 +24,14 @@ type wbFixture struct {
 func setupWb(t *testing.T) wbFixture {
 	t.Helper()
 	pool := testdb.Pool(t)
-	div := testdb.Division(t, pool, "Marketing", true)
+	// Divisi nonaktif tidak mendapat papan divisi (revisi 63 O4), jadi Hub test lama tetap kosong. Test O4
+	// mengaktifkannya sendiri (setupO4).
+	div := testdb.Division(t, pool, "Marketing", false)
 	f := wbFixture{
 		pool: pool,
 		svc:  NewService(pool),
-		rina: Actor{ID: testdb.User(t, pool, "rina", "staff", div, true)},
-		nala: Actor{ID: testdb.User(t, pool, "nala", "manager", div, true)},
+		rina: member(testdb.User(t, pool, "rina", "staff", div, true), access.RoleStaff, div),
+		nala: member(testdb.User(t, pool, "nala", "manager", div, true), access.RoleManager, div),
 	}
 	// Test DB dikosongkan lewat TRUNCATE users CASCADE, jadi papan akar dibuat ulang saat pertama dibuka.
 	root, err := f.svc.Board(context.Background(), f.rina, RootID)
@@ -37,6 +40,11 @@ func setupWb(t *testing.T) wbFixture {
 	}
 	f.root = root.ID
 	return f
+}
+
+// member: pelaku berperan dan berdivisi, seperti wbActor di httpapi.
+func member(id int64, role access.Role, division int64) Actor {
+	return Actor{ID: id, Sub: access.Subject{ID: id, Role: role, Division: &division}}
 }
 
 // board membuat papan baru sebagai kartu di papan parent dan mengembalikan kartunya.
@@ -83,7 +91,7 @@ func TestWbPapanBersarang(t *testing.T) {
 	f := setupWb(t)
 	ctx := context.Background()
 	again, err := f.svc.Board(ctx, f.nala, RootID)
-	if err != nil || again.ID != f.root || !again.IsRoot || again.Title != "Whiteboard" {
+	if err != nil || again.ID != f.root || !again.IsRoot || again.Title != "Hub NVM" {
 		t.Fatalf("papan akar kedua kali: %+v %v", again, err)
 	}
 	if n := f.count(t, `SELECT count(*) FROM wb_boards WHERE is_root`); n != 1 {
@@ -100,7 +108,7 @@ func TestWbPapanBersarang(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(view.Crumbs) != 3 || view.Crumbs[0].Title != "Whiteboard" || view.Crumbs[1].Title != "2026" || view.Crumbs[2].Title != "Januari" {
+	if len(view.Crumbs) != 3 || view.Crumbs[0].Title != "Hub NVM" || view.Crumbs[1].Title != "2026" || view.Crumbs[2].Title != "Januari" {
 		t.Fatalf("breadcrumb %+v", view.Crumbs)
 	}
 	root, _ := f.svc.Board(ctx, f.rina, RootID)
@@ -125,7 +133,13 @@ func TestWbPapanBersarang(t *testing.T) {
 	if _, err := f.svc.RenameBoard(ctx, f.nala, jan.Ref.ID, "Tertimpa", 1); !errors.Is(err, ErrStale) {
 		t.Fatalf("versi basi: %v", err)
 	}
-	if _, err := f.svc.RenameBoard(ctx, f.nala, RootID, "Papan tim", 1); err != nil {
+	// Revisi 63 O4: nama Hub NVM hanya diganti Direksi.
+	var fe *ForbiddenError
+	if _, err := f.svc.RenameBoard(ctx, f.nala, RootID, "Papan tim", 1); !errors.As(err, &fe) {
+		t.Fatalf("Manajer mengganti nama Hub: %v", err)
+	}
+	bos := testdb.User(t, f.pool, "bos", "direksi", 0, true)
+	if _, err := f.svc.RenameBoard(ctx, Actor{ID: bos, Sub: access.Subject{ID: bos, Role: access.RoleDireksi}}, RootID, "Papan tim", 1); err != nil {
 		t.Fatalf("ganti judul papan akar: %v", err)
 	}
 	_, err = f.svc.PatchCards(ctx, f.rina, f.root, []CardPatch{{ID: tahun.ID, Content: json.RawMessage(`{}`), BaseContentVersion: 1}})
@@ -253,14 +267,14 @@ func TestWbTempatSampah(t *testing.T) {
 		t.Fatalf("papan akar masih berisi %+v", root.Cards)
 	}
 
-	trash, err := f.svc.Trash(ctx)
+	trash, err := f.svc.Trash(ctx, f.rina)
 	if err != nil || len(trash) != 2 {
 		t.Fatalf("Tempat sampah %+v %v", trash, err)
 	}
 	for _, b := range trash {
 		switch b.Batch {
 		case boardBatch:
-			if strings.Join(b.Boards, ",") != "Kampanye,Desember" || b.Cards != 1 || b.BlockedBy != "" || b.BoardTitle != "Whiteboard" {
+			if strings.Join(b.Boards, ",") != "Kampanye,Desember" || b.Cards != 1 || b.BlockedBy != "" || b.BoardTitle != "Hub NVM" {
 				t.Fatalf("batch papan %+v", b)
 			}
 		case cardBatch:

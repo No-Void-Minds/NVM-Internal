@@ -23,13 +23,11 @@ export type SessionUser = {
   // semua akun layanan, untuk label "AI" di nama dan avatar pelaku.
   is_service: boolean
   service_ids?: number[]
-  // Revisi 63, dihitung server dari paket access. module_role: peran yang dipakai Whiteboard sampai tahap
-  // O4 (Direksi seperti Manajer, SPV seperti Staf). assignable_roles: peran
-  // yang boleh diberikan akun ini di halaman Pengguna.
+  // Revisi 63, dihitung server dari paket access. assignable_roles: peran yang boleh diberikan akun ini di halaman
+  // Pengguna.
   modify_all: boolean
   modify_divisions: number[]
   assignable_roles: Role[]
-  module_role: 'admin' | 'manager' | 'staff'
   // Revisi 63 O2: peran dasar task dan Aktivitas. manager untuk Direksi, Manajer, SPV, dan akun layanan, tetapi hak
   // per task tetap dari can.* dan move_to (dihitung server terhadap divisi task).
   task_role: 'admin' | 'manager' | 'staff'

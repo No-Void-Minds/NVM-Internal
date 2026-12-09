@@ -5,7 +5,8 @@ import { ApiError } from '../../api/client'
 import { listBoards, type BoardOption } from '../../api/whiteboard'
 
 // Pilih papan tujuan untuk kartu terpilih. Papan ditampilkan sebagai pohon (menjorok per tingkat). Papan asal dan
-// papan yang ikut dipindah (beserta isinya) tidak bisa dipilih; server tetap memeriksa siklus dan kedalaman.
+// papan yang ikut dipindah (beserta isinya) tidak bisa dipilih, begitu juga papan divisi lain (can_write dari server,
+// revisi 63 O4); server tetap memeriksa hak, siklus, dan kedalaman.
 const props = defineProps<{
   open: boolean
   current: string
@@ -48,7 +49,7 @@ const tree = computed(() => {
   const walk = (parent: string, depth: number, inBlocked: boolean) => {
     for (const b of kids.get(parent) ?? []) {
       const off = inBlocked || blocked.has(b.id)
-      out.push({ b, depth, disabled: off || b.id === props.current })
+      out.push({ b, depth, disabled: off || b.id === props.current || !b.can_write })
       walk(b.id, depth + 1, off)
     }
   }
@@ -83,7 +84,8 @@ const btn =
             class="size-5 accent-[var(--color-mark)]"
           />
           <span class="min-w-0 break-words">
-            {{ t.b.title }}<template v-if="t.b.id === current"> (papan ini)</template>
+            {{ t.b.title }}<template v-if="t.b.id === current"> (papan ini)</template
+            ><template v-else-if="!t.b.can_write"> (hanya baca)</template>
           </span>
         </label>
       </fieldset>

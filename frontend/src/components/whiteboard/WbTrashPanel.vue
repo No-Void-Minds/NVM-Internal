@@ -104,12 +104,15 @@ const btn =
             <p v-if="b.blocked_by" class="mt-1 text-sm">
               Pulihkan dulu papan "{{ b.blocked_by }}", karena isi ini berada di dalamnya.
             </p>
+            <p v-if="canWrite && !b.can_restore" class="mt-1 text-sm text-ink-muted">
+              Hanya anggota divisi papan "{{ b.board_title }}" yang bisa memulihkannya.
+            </p>
             <p v-if="rowError[b.batch]" role="alert" class="mt-1 text-sm text-danger">
               {{ rowError[b.batch] }}
             </p>
           </div>
           <button
-            v-if="canWrite"
+            v-if="b.can_restore"
             type="button"
             :class="btn"
             class="self-start"

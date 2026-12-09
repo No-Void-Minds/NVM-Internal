@@ -25,7 +25,6 @@ func (s *Server) me(c *gin.Context) {
 	for _, r := range access.AssignableRoles(sub) {
 		roles = append(roles, string(r))
 	}
-	mod := access.ModuleRole(u.Role)
 	c.JSON(http.StatusOK, gin.H{"user": sessionUser{
 		ID:                 u.ID,
 		Name:               u.Name,
@@ -44,7 +43,6 @@ func (s *Server) me(c *gin.Context) {
 		ModifyAll:          all,
 		ModifyDivisions:    divisions,
 		AssignableRoles:    roles,
-		ModuleRole:         string(mod),
 	}})
 }
 
