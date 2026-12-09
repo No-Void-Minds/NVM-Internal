@@ -4,6 +4,7 @@ import { ref } from 'vue'
 import { ApiError } from '../api/client'
 import ProfileForm from '../components/ProfileForm.vue'
 import PushDevices from '../components/PushDevices.vue'
+import NotificationSettings from '../components/NotificationSettings.vue'
 import { useSessionStore } from '../stores/session'
 import { useLogout } from '../composables/useLogout'
 import { MIN_PASSWORD_LENGTH, validateNewPassword } from '../utils/password'
@@ -110,6 +111,10 @@ async function submit() {
 
     <div class="mt-10 border-t border-line pt-6">
       <PushDevices ref="pushDevices" />
+    </div>
+
+    <div class="mt-10 border-t border-line pt-6">
+      <NotificationSettings />
     </div>
 
     <!-- Di layar lebar tombol Keluar ada di header; di ponsel header tidak memuatnya. -->

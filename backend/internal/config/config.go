@@ -29,6 +29,8 @@ type Config struct {
 	VAPIDSubject    string
 	// PushTestHosts: host:port tambahan untuk layanan push tiruan di uji. Ditolak di produksi.
 	PushTestHosts []string
+	// RemindersOff: NOTIF_REMINDER=off mematikan pengingat task terbengkalai untuk semua orang (revisi 64 N4).
+	RemindersOff bool
 }
 
 // Secret menyembunyikan nilainya bila Config tercetak lewat fmt atau slog, supaya kunci privat tidak masuk log.
@@ -68,6 +70,13 @@ func Load() (Config, error) {
 		return Config{}, errors.New("COOKIE_SECURE wajib true di produksi")
 	}
 
+	switch getenv("NOTIF_REMINDER", "on") {
+	case "on":
+	case "off":
+		c.RemindersOff = true
+	default:
+		return Config{}, errors.New("NOTIF_REMINDER harus on atau off")
+	}
 	if c.AppEnv == "production" && len(c.PushTestHosts) > 0 {
 		return Config{}, errors.New("PUSH_TEST_HOSTS hanya untuk uji dan tidak boleh diisi di produksi")
 	}

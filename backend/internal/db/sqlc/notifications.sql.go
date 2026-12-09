@@ -45,6 +45,22 @@ func (q *Queries) DeleteOldNotifications(ctx context.Context, before pgtype.Time
 	return result.RowsAffected(), nil
 }
 
+const getNotificationSettings = `-- name: GetNotificationSettings :one
+SELECT push_muted_kinds, reminder_enabled FROM notification_settings WHERE user_id = $1
+`
+
+type GetNotificationSettingsRow struct {
+	PushMutedKinds  []string
+	ReminderEnabled bool
+}
+
+func (q *Queries) GetNotificationSettings(ctx context.Context, userID int64) (GetNotificationSettingsRow, error) {
+	row := q.db.QueryRow(ctx, getNotificationSettings, userID)
+	var i GetNotificationSettingsRow
+	err := row.Scan(&i.PushMutedKinds, &i.ReminderEnabled)
+	return i, err
+}
+
 const insertNotifications = `-- name: InsertNotifications :exec
 INSERT INTO notifications (user_id, kind, task_id, subtask_id, request_id, actor_id)
 SELECT u.id, $1::varchar, $2::varchar, $3::bigint, $4::bigint,
@@ -81,6 +97,84 @@ func (q *Queries) InsertNotifications(ctx context.Context, arg InsertNotificatio
 		arg.UserIds,
 	)
 	return err
+}
+
+const insertStaleReminders = `-- name: InsertStaleReminders :many
+WITH open_tasks AS (
+  SELECT t.id, t.status, t.division_id, t.requested_by,
+         coalesce((SELECT max(a.occurred_at) FROM audit_logs a WHERE a.entity = 'task' AND a.entity_id = t.id),
+                  t.created_at) AS last_at
+  FROM tasks t
+  WHERE NOT t.is_deleted AND t.status IN ('on_progress', 'ready')
+), stale AS (
+  SELECT o.id, o.status, o.division_id, o.requested_by, o.last_at
+  FROM open_tasks o
+  WHERE (o.status = 'on_progress' AND o.last_at < $3::timestamptz)
+     OR (o.status = 'ready' AND o.last_at < $4::timestamptz)
+), targets AS (
+  -- On Progress: PIC task. Ready: pembuat yang masih di divisi task dan pemimpin divisi task, sama dengan task_ready.
+  SELECT s.id AS task_id, s.last_at, ta.user_id
+  FROM stale s JOIN task_assignees ta ON ta.task_id = s.id
+  WHERE s.status = 'on_progress'
+  UNION
+  SELECT s.id, s.last_at, u.id
+  FROM stale s JOIN users u ON u.division_id = s.division_id
+  WHERE s.status = 'ready' AND (u.id = s.requested_by OR u.role IN ('manager', 'spv'))
+)
+INSERT INTO notifications (user_id, kind, task_id, created_at)
+SELECT g.user_id, 'reminder_stale', g.task_id, $1::timestamptz
+FROM targets g
+JOIN users u ON u.id = g.user_id AND u.is_active
+LEFT JOIN notification_settings ns ON ns.user_id = g.user_id
+WHERE coalesce(ns.reminder_enabled, true)
+  AND (SELECT count(*) FROM notifications n
+       WHERE n.user_id = g.user_id AND n.task_id = g.task_id AND n.kind = 'reminder_stale' AND n.created_at > g.last_at) < 3
+  AND NOT EXISTS (SELECT 1 FROM notifications n
+       WHERE n.user_id = g.user_id AND n.task_id = g.task_id AND n.kind = 'reminder_stale'
+         AND n.created_at > $2::timestamptz)
+ON CONFLICT DO NOTHING
+RETURNING user_id, task_id
+`
+
+type InsertStaleRemindersParams struct {
+	Now            pgtype.Timestamptz
+	RepeatAfter    pgtype.Timestamptz
+	ProgressBefore pgtype.Timestamptz
+	ReadyBefore    pgtype.Timestamptz
+}
+
+type InsertStaleRemindersRow struct {
+	UserID int64
+	TaskID string
+}
+
+// Pengingat task terbengkalai (revisi 64 N4, docs/notifikasi.md bagian 7). "Tanpa perubahan" berarti tidak ada baris
+// audit task sejak ambang, jadi centang sub task, lampiran, dan permintaan ikut dihitung aktivitas. Ulang paling cepat
+// setiap @repeat_after dan paling banyak 3 kali per orang per task sejak aktivitas terakhir; task yang bergerak lagi
+// lalu diam lagi mulai dari nol. Indeks unik harian membuat run ganda di hari yang sama tidak menggandakan.
+func (q *Queries) InsertStaleReminders(ctx context.Context, arg InsertStaleRemindersParams) ([]InsertStaleRemindersRow, error) {
+	rows, err := q.db.Query(ctx, insertStaleReminders,
+		arg.Now,
+		arg.RepeatAfter,
+		arg.ProgressBefore,
+		arg.ReadyBefore,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []InsertStaleRemindersRow{}
+	for rows.Next() {
+		var i InsertStaleRemindersRow
+		if err := rows.Scan(&i.UserID, &i.TaskID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listNotifications = `-- name: ListNotifications :many
@@ -217,6 +311,24 @@ func (q *Queries) ReadyRecipients(ctx context.Context, taskID string) ([]int64, 
 		return nil, err
 	}
 	return items, nil
+}
+
+const saveNotificationSettings = `-- name: SaveNotificationSettings :exec
+INSERT INTO notification_settings (user_id, push_muted_kinds, reminder_enabled)
+VALUES ($1, $2::text[], $3)
+ON CONFLICT (user_id) DO UPDATE
+SET push_muted_kinds = EXCLUDED.push_muted_kinds, reminder_enabled = EXCLUDED.reminder_enabled
+`
+
+type SaveNotificationSettingsParams struct {
+	UserID          int64
+	PushMutedKinds  []string
+	ReminderEnabled bool
+}
+
+func (q *Queries) SaveNotificationSettings(ctx context.Context, arg SaveNotificationSettingsParams) error {
+	_, err := q.db.Exec(ctx, saveNotificationSettings, arg.UserID, arg.PushMutedKinds, arg.ReminderEnabled)
+	return err
 }
 
 const subtaskPICIDs = `-- name: SubtaskPICIDs :many

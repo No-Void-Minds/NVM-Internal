@@ -179,6 +179,8 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 	app.GET("/notifications", s.listNotifications)
 	app.POST("/notifications/read-all", s.readAllNotifications)
 	app.POST("/notifications/:id/read", s.readNotification)
+	app.GET("/notifications/settings", s.getNotificationSettings)
+	app.PUT("/notifications/settings", s.saveNotificationSettings)
 	// Web Push per perangkat (revisi 64 N3).
 	app.GET("/push/key", s.pushKey)
 	app.GET("/push/subscriptions", s.listPushSubscriptions)

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -195,4 +196,60 @@ func (s *Server) listenNotifications(ctx context.Context) error {
 			s.push.Enqueue(id)
 		}
 	}
+}
+
+// Pengaturan notifikasi per orang (revisi 64 N4, docs/notifikasi.md bagian 6). Baris yang belum ada berarti semua
+// aktif. push_muted_kinds hanya memengaruhi Web Push; lonceng tetap menerima semuanya kecuali pengingat yang
+// dimatikan lewat reminder_enabled.
+type notificationSettings struct {
+	PushMutedKinds  []string `json:"push_muted_kinds"`
+	ReminderEnabled *bool    `json:"reminder_enabled"`
+}
+
+var notificationKinds = []string{
+	notify.PICTask, notify.PICSubtask, notify.TaskReady, notify.TaskRevision, notify.TaskCompleted,
+	notify.RequestCheck, notify.RequestDelete, notify.RequestRejected, notify.RequestDone, notify.ReminderStale,
+}
+
+func (s *Server) getNotificationSettings(c *gin.Context) {
+	row, err := sqlc.New(s.pool).GetNotificationSettings(c.Request.Context(), currentUser(c).ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		on := true
+		c.JSON(http.StatusOK, notificationSettings{PushMutedKinds: []string{}, ReminderEnabled: &on})
+		return
+	}
+	if err != nil {
+		s.internalError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, notificationSettings{PushMutedKinds: row.PushMutedKinds, ReminderEnabled: &row.ReminderEnabled})
+}
+
+func (s *Server) saveNotificationSettings(c *gin.Context) {
+	var req notificationSettings
+	if err := c.ShouldBindJSON(&req); err != nil || req.PushMutedKinds == nil || req.ReminderEnabled == nil {
+		writeError(c, http.StatusBadRequest, CodeBadRequest, "Isian tidak terbaca.")
+		return
+	}
+	// Disimpan berurutan tanpa duplikat, supaya isinya tidak bergantung urutan kotak centang di klien.
+	muted := make([]string, 0, len(req.PushMutedKinds))
+	for _, k := range notificationKinds {
+		if slices.Contains(req.PushMutedKinds, k) {
+			muted = append(muted, k)
+		}
+	}
+	for _, k := range req.PushMutedKinds {
+		if !slices.Contains(notificationKinds, k) {
+			writeError(c, http.StatusBadRequest, CodeBadRequest, "Jenis notifikasi tidak dikenal.")
+			return
+		}
+	}
+	err := sqlc.New(s.pool).SaveNotificationSettings(c.Request.Context(), sqlc.SaveNotificationSettingsParams{
+		UserID: currentUser(c).ID, PushMutedKinds: muted, ReminderEnabled: *req.ReminderEnabled,
+	})
+	if err != nil {
+		s.internalError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, notificationSettings{PushMutedKinds: muted, ReminderEnabled: req.ReminderEnabled})
 }

@@ -61,3 +61,52 @@ SELECT count(*) FROM notifications WHERE created_at < @before;
 
 -- name: DeleteOldNotifications :execrows
 DELETE FROM notifications WHERE created_at < @before;
+
+-- name: InsertStaleReminders :many
+-- Pengingat task terbengkalai (revisi 64 N4, docs/notifikasi.md bagian 7). "Tanpa perubahan" berarti tidak ada baris
+-- audit task sejak ambang, jadi centang sub task, lampiran, dan permintaan ikut dihitung aktivitas. Ulang paling cepat
+-- setiap @repeat_after dan paling banyak 3 kali per orang per task sejak aktivitas terakhir; task yang bergerak lagi
+-- lalu diam lagi mulai dari nol. Indeks unik harian membuat run ganda di hari yang sama tidak menggandakan.
+WITH open_tasks AS (
+  SELECT t.id, t.status, t.division_id, t.requested_by,
+         coalesce((SELECT max(a.occurred_at) FROM audit_logs a WHERE a.entity = 'task' AND a.entity_id = t.id),
+                  t.created_at) AS last_at
+  FROM tasks t
+  WHERE NOT t.is_deleted AND t.status IN ('on_progress', 'ready')
+), stale AS (
+  SELECT o.id, o.status, o.division_id, o.requested_by, o.last_at
+  FROM open_tasks o
+  WHERE (o.status = 'on_progress' AND o.last_at < @progress_before::timestamptz)
+     OR (o.status = 'ready' AND o.last_at < @ready_before::timestamptz)
+), targets AS (
+  -- On Progress: PIC task. Ready: pembuat yang masih di divisi task dan pemimpin divisi task, sama dengan task_ready.
+  SELECT s.id AS task_id, s.last_at, ta.user_id
+  FROM stale s JOIN task_assignees ta ON ta.task_id = s.id
+  WHERE s.status = 'on_progress'
+  UNION
+  SELECT s.id, s.last_at, u.id
+  FROM stale s JOIN users u ON u.division_id = s.division_id
+  WHERE s.status = 'ready' AND (u.id = s.requested_by OR u.role IN ('manager', 'spv'))
+)
+INSERT INTO notifications (user_id, kind, task_id, created_at)
+SELECT g.user_id, 'reminder_stale', g.task_id, @now::timestamptz
+FROM targets g
+JOIN users u ON u.id = g.user_id AND u.is_active
+LEFT JOIN notification_settings ns ON ns.user_id = g.user_id
+WHERE coalesce(ns.reminder_enabled, true)
+  AND (SELECT count(*) FROM notifications n
+       WHERE n.user_id = g.user_id AND n.task_id = g.task_id AND n.kind = 'reminder_stale' AND n.created_at > g.last_at) < 3
+  AND NOT EXISTS (SELECT 1 FROM notifications n
+       WHERE n.user_id = g.user_id AND n.task_id = g.task_id AND n.kind = 'reminder_stale'
+         AND n.created_at > @repeat_after::timestamptz)
+ON CONFLICT DO NOTHING
+RETURNING user_id, task_id;
+
+-- name: GetNotificationSettings :one
+SELECT push_muted_kinds, reminder_enabled FROM notification_settings WHERE user_id = @user_id;
+
+-- name: SaveNotificationSettings :exec
+INSERT INTO notification_settings (user_id, push_muted_kinds, reminder_enabled)
+VALUES (@user_id, @push_muted_kinds::text[], @reminder_enabled)
+ON CONFLICT (user_id) DO UPDATE
+SET push_muted_kinds = EXCLUDED.push_muted_kinds, reminder_enabled = EXCLUDED.reminder_enabled;

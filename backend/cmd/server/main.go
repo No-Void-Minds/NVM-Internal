@@ -12,7 +12,9 @@ import (
 
 	"nvm-internal/internal/config"
 	"nvm-internal/internal/db"
+	"nvm-internal/internal/db/sqlc"
 	"nvm-internal/internal/httpapi"
+	"nvm-internal/internal/notify"
 )
 
 func main() {
@@ -99,6 +101,11 @@ func run(cfg config.Config, log *slog.Logger) error {
 	go server.RunOccurrences(ctx, log, 5*time.Minute)
 	go server.RunNotifyListener(ctx, log)
 	go server.RunPush(ctx)
+	if cfg.RemindersOff {
+		log.Info("pengingat task terbengkalai mati (NOTIF_REMINDER=off)")
+	} else {
+		go notify.RunReminderTicker(ctx, sqlc.New(pool), log, 5*time.Minute)
+	}
 
 	serveErr := make(chan error, 1)
 	go func() {

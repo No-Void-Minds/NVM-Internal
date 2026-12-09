@@ -1,4 +1,4 @@
-import { apiGet, apiPost } from './client'
+import { apiGet, apiPost, apiPut } from './client'
 
 // Lonceng notifikasi (revisi 64). Semua endpoint memakai akun yang login.
 export type NotificationKind =
@@ -50,4 +50,16 @@ export function markNotificationRead(id: number) {
 
 export function markAllNotificationsRead() {
   return apiPost<void>('/notifications/read-all')
+}
+
+// Revisi 64 N4: pengaturan per orang. push_muted_kinds hanya untuk Web Push; reminder_enabled juga mematikan
+// pengingat di lonceng.
+export type NotificationSettings = { push_muted_kinds: NotificationKind[]; reminder_enabled: boolean }
+
+export function getNotificationSettings() {
+  return apiGet<NotificationSettings>('/notifications/settings')
+}
+
+export function saveNotificationSettings(s: NotificationSettings) {
+  return apiPut<NotificationSettings>('/notifications/settings', s)
 }

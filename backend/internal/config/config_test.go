@@ -63,3 +63,18 @@ func TestVAPIDHarusLengkap(t *testing.T) {
 		t.Fatalf("VAPID kosong semua ditolak: %v", err)
 	}
 }
+
+func TestNotifReminder(t *testing.T) {
+	setVAPID(t, "development", "")
+	for v, off := range map[string]bool{"": false, "on": false, "off": true} {
+		t.Setenv("NOTIF_REMINDER", v)
+		c, err := Load()
+		if err != nil || c.RemindersOff != off {
+			t.Errorf("%q: off %v, err %v", v, c.RemindersOff, err)
+		}
+	}
+	t.Setenv("NOTIF_REMINDER", "mati")
+	if _, err := Load(); err == nil {
+		t.Error("nilai tidak dikenal diterima")
+	}
+}

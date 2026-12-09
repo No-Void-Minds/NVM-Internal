@@ -41,6 +41,8 @@ services:
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      # Pengingat task terbengkalai (revisi 64 N4): off mematikannya untuk semua orang.
+      NOTIF_REMINDER: ${NOTIF_REMINDER:-on}
     # Dimiliki UID 65532 (user nonroot di image distroless), lihat docs/runbook-deploy.md.
     volumes:
       - /srv/nvm-internal/storage:/data/storage

@@ -788,3 +788,14 @@ sed -i '/^VAPID_PUBLIC_KEY=/d; /^VAPID_PRIVATE_KEY=/d' deploy/.env
 - Keluar akun, ganti password, reset password, Cabut semua sesi, dan menonaktifkan akun: semua langganan akun itu, karena sesi di semua perangkat berakhir. Perangkat yang login lagi dengan akun yang sama mendaftar ulang sendiri; akun lain di PC yang sama tidak ikut terdaftar.
 - Jawaban 404 atau 410 dari layanan push.
 - Job maintenance harian: perangkat yang tidak membuka aplikasi lebih dari 90 hari (`perangkat_push_lama` di laporan).
+
+### Pengingat task terbengkalai (revisi 64 N4)
+
+Backend mengirim pengingat sendiri, tanpa cron: diperiksa setiap 5 menit, sekali per hari kerja mulai pukul 08.00 WIB (`docs/notifikasi.md` bagian 7). Log backend mencatat `pengingat task terbengkalai dikirim` beserta jumlahnya.
+
+```bash
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml logs backend | grep 'pengingat task terbengkalai'
+```
+
+Mematikan untuk semua orang: tambahkan `NOTIF_REMINDER=off` ke `deploy/.env`, lalu buat ulang backend di sesi SSH baru seperti langkah VAPID di atas. Nilai selain `on` dan `off` membuat backend menolak start. Setiap orang juga bisa mematikannya sendiri di Profil.
+

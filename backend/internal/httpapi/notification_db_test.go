@@ -286,3 +286,53 @@ func TestPermintaanLewatAPI(t *testing.T) {
 		t.Fatalf("riwayat task tanpa permintaan: %v", actions)
 	}
 }
+
+// Revisi 64 N4: pengaturan notifikasi per orang. Bawaan semua aktif, jenis tidak dikenal 400, simpan berurutan tanpa
+// duplikat, dan hanya milik sendiri.
+func TestPengaturanNotifikasi(t *testing.T) {
+	s := startServer(t)
+	testdb.User(t, s.pool, "staf.a", "staff", s.division, true)
+	testdb.User(t, s.pool, "staf.b", "staff", s.division, true)
+	a := s.login(t, "staf.a", testdb.Password)
+	b := s.login(t, "staf.b", testdb.Password)
+	type settings struct {
+		Muted    []string `json:"push_muted_kinds"`
+		Reminder *bool    `json:"reminder_enabled"`
+	}
+	read := func(c *http.Client) settings {
+		t.Helper()
+		var out settings
+		if code := s.sendJSON(t, c, http.MethodGet, "/api/notifications/settings", "", &out); code != 200 {
+			t.Fatalf("baca: %d", code)
+		}
+		return out
+	}
+	if got := read(a); got.Muted == nil || len(got.Muted) != 0 || got.Reminder == nil || !*got.Reminder {
+		t.Fatalf("bawaan: %+v", got)
+	}
+	for _, body := range []string{
+		`{"push_muted_kinds":["pic_task","bukan_jenis"],"reminder_enabled":true}`,
+		`{"push_muted_kinds":["pic_task"]}`,
+		`{"reminder_enabled":false}`,
+	} {
+		if code, out := s.rawSend(t, a, http.MethodPut, "/api/notifications/settings", body); code != 400 {
+			t.Errorf("%s: %d %s", body, code, out)
+		}
+	}
+	body := `{"push_muted_kinds":["reminder_stale","pic_task","reminder_stale"],"reminder_enabled":false}`
+	if code := s.call(t, a, http.MethodPut, "/api/notifications/settings", body); code != 200 {
+		t.Fatalf("simpan: %d", code)
+	}
+	if got := read(a); fmt.Sprint(got.Muted) != "[pic_task reminder_stale]" || *got.Reminder {
+		t.Errorf("tersimpan: %+v", got)
+	}
+	if got := read(b); len(got.Muted) != 0 || !*got.Reminder {
+		t.Errorf("pengaturan orang lain ikut berubah: %+v", got)
+	}
+	if code := s.call(t, a, http.MethodPut, "/api/notifications/settings", `{"push_muted_kinds":[],"reminder_enabled":true}`); code != 200 {
+		t.Fatalf("ubah lagi: %d", code)
+	}
+	if got := read(a); len(got.Muted) != 0 || !*got.Reminder {
+		t.Errorf("ubah lagi: %+v", got)
+	}
+}
