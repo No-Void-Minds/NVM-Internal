@@ -1,0 +1,168 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"nvm-internal/internal/db/sqlc"
+	"nvm-internal/internal/notify"
+)
+
+// Lonceng notifikasi (revisi 64, docs/notifikasi.md bagian 4). Semua rute memakai akun yang login, tidak pernah id
+// akun dari URL.
+
+const (
+	notifPageSize = 20
+	notifPageMax  = 50
+)
+
+type notificationItem struct {
+	ID           int64     `json:"id"`
+	Kind         string    `json:"kind"`
+	TaskID       string    `json:"task_id"`
+	TaskTitle    string    `json:"task_title"`
+	TaskDeleted  bool      `json:"task_deleted"`
+	SubtaskTitle *string   `json:"subtask_title"`
+	ActorName    *string   `json:"actor_name"`
+	CreatedAt    time.Time `json:"created_at"`
+	Read         bool      `json:"read"`
+}
+
+func (s *Server) listNotifications(c *gin.Context) {
+	ctx := c.Request.Context()
+	userID := currentUser(c).ID
+	limit := notifPageSize
+	if v := c.Query("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > notifPageMax {
+			writeError(c, http.StatusBadRequest, CodeBadRequest, "Jumlah notifikasi per halaman 1 sampai 50.")
+			return
+		}
+		limit = n
+	}
+	var before pgtype.Int8
+	if v := c.Query("before"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 1 {
+			writeError(c, http.StatusBadRequest, CodeBadRequest, "Penanda halaman notifikasi tidak dikenal.")
+			return
+		}
+		before = pgtype.Int8{Int64: n, Valid: true}
+	}
+	q := sqlc.New(s.pool)
+	// Satu baris lebih untuk tahu apakah masih ada halaman berikutnya.
+	rows, err := q.ListNotifications(ctx, sqlc.ListNotificationsParams{UserID: userID, Before: before, Lim: int32(limit + 1)})
+	if err != nil {
+		s.internalError(c, err)
+		return
+	}
+	unread, err := q.CountUnreadNotifications(ctx, userID)
+	if err != nil {
+		s.internalError(c, err)
+		return
+	}
+	var next *int64
+	if len(rows) > limit {
+		rows = rows[:limit]
+		next = &rows[limit-1].ID
+	}
+	items := make([]notificationItem, len(rows))
+	for i, r := range rows {
+		items[i] = notificationItem{
+			ID: r.ID, Kind: r.Kind, TaskID: r.TaskID, TaskTitle: r.TaskTitle, TaskDeleted: r.TaskDeleted,
+			SubtaskTitle: textPtr(r.SubtaskTitle), ActorName: textPtr(r.ActorName),
+			CreatedAt: r.CreatedAt.Time, Read: r.ReadAt.Valid,
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"items": items, "unread": unread, "next_before": next})
+}
+
+func (s *Server) readNotification(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id < 1 {
+		writeError(c, http.StatusNotFound, CodeNotFound, "Notifikasi tidak ditemukan.")
+		return
+	}
+	userID := currentUser(c).ID
+	_, err = sqlc.New(s.pool).MarkNotificationRead(c.Request.Context(), sqlc.MarkNotificationReadParams{ID: id, UserID: userID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(c, http.StatusNotFound, CodeNotFound, "Notifikasi tidak ditemukan.")
+		return
+	}
+	if err != nil {
+		s.internalError(c, err)
+		return
+	}
+	s.sendUnread(c.Request.Context(), userID)
+	c.Status(http.StatusNoContent)
+}
+
+func (s *Server) readAllNotifications(c *gin.Context) {
+	userID := currentUser(c).ID
+	if err := sqlc.New(s.pool).MarkAllNotificationsRead(c.Request.Context(), userID); err != nil {
+		s.internalError(c, err)
+		return
+	}
+	s.sendUnread(c.Request.Context(), userID)
+	c.Status(http.StatusNoContent)
+}
+
+// sendUnread mengirim jumlah belum dibaca ke semua tab penerima, termasuk tab lain milik orang yang sama yang baru
+// saja menandai dibaca. Isi notifikasi tidak ikut; klien mengambilnya lewat REST.
+func (s *Server) sendUnread(ctx context.Context, userID int64) {
+	n, err := sqlc.New(s.pool).CountUnreadNotifications(ctx, userID)
+	if err != nil {
+		s.log.Warn("hitung notifikasi belum dibaca", "err", err)
+		return
+	}
+	b, _ := json.Marshal(gin.H{"t": "notif", "unread": n})
+	s.live.publishTo(userID, b)
+}
+
+// RunNotifyListener mendengarkan kanal pg_notify dari trigger notifications_announce dan meneruskan jumlah belum
+// dibaca ke penerimanya. Koneksi yang putus disambung ulang; notifikasi yang terlewat selama putus tetap ada di
+// database, dan klien mengambil ulang jumlahnya setiap kali WebSocket tersambung lagi.
+func (s *Server) RunNotifyListener(ctx context.Context, log *slog.Logger) {
+	for ctx.Err() == nil {
+		if err := s.listenNotifications(ctx); err != nil && ctx.Err() == nil {
+			log.Warn("pendengar notifikasi terputus, menyambung ulang", "err", err)
+			select {
+			case <-ctx.Done():
+			case <-time.After(3 * time.Second):
+			}
+		}
+	}
+}
+
+func (s *Server) listenNotifications(ctx context.Context) error {
+	pc, err := s.pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	// Dilepas dari pool supaya koneksi yang sedang LISTEN tidak dipakai query lain.
+	conn := pc.Hijack()
+	defer conn.Close(context.Background())
+	if _, err := conn.Exec(ctx, "LISTEN "+notify.Channel); err != nil {
+		return err
+	}
+	for {
+		n, err := conn.WaitForNotification(ctx)
+		if err != nil {
+			return err
+		}
+		uid, _, _ := strings.Cut(n.Payload, " ")
+		if id, err := strconv.ParseInt(uid, 10, 64); err == nil {
+			s.sendUnread(ctx, id)
+		}
+	}
+}

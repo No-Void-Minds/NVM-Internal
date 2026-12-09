@@ -16,6 +16,7 @@ import (
 	"nvm-internal/internal/apperr"
 	"nvm-internal/internal/audit"
 	"nvm-internal/internal/db/sqlc"
+	"nvm-internal/internal/notify"
 )
 
 var (
@@ -156,6 +157,10 @@ func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (stri
 			return err
 		}
 		if err := addTaskPICs(ctx, q, actor.ID, id, picIDs); err != nil {
+			return err
+		}
+		// Sebelum sub task, supaya PIC task yang juga PIC sub task hanya mendapat satu notifikasi.
+		if err := notify.Send(ctx, q, notify.Event{Kind: notify.PICTask, TaskID: id, ActorID: actor.ID, To: picIDs}); err != nil {
 			return err
 		}
 		snaps, err := createSubtasks(ctx, q, actor, id, f.dueDate, subs, in.Subtasks)

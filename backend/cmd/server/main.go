@@ -93,6 +93,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 	// tidak ada langkah deploy tambahan. Aman bila ada dua instance: pembuatnya idempoten.
 	// Revisi 47: ticker berjalan lewat Server supaya kemunculan baru ikut disiarkan ke papan yang terbuka.
 	go server.RunOccurrences(ctx, log, 5*time.Minute)
+	go server.RunNotifyListener(ctx, log)
 
 	serveErr := make(chan error, 1)
 	go func() {

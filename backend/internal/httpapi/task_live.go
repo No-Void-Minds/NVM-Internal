@@ -107,6 +107,25 @@ func (h *taskLive) publish(ev taskEvent) {
 	}
 }
 
+// publishTo mengirim pesan hanya ke koneksi milik satu pengguna (lonceng notifikasi, revisi 64). Aturan antrean
+// penuh sama dengan publish.
+func (h *taskLive) publishTo(userID int64, b []byte) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for c := range h.clients {
+		if c.userID != userID {
+			continue
+		}
+		select {
+		case c.send <- b:
+		default:
+			if c.kick != nil {
+				go c.kick("Koneksi terlalu lambat, menyambung ulang.")
+			}
+		}
+	}
+}
+
 // taskSocket membuka koneksi realtime papan task. Satu koneksi per tab dipakai bersama papan, Arsip, dan detail.
 func (s *Server) taskSocket(c *gin.Context) {
 	if !wsOriginOK(c) {

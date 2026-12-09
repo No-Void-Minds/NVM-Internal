@@ -4,6 +4,7 @@ import { RouterLink, useRoute } from 'vue-router'
 import UserAvatar from './UserAvatar.vue'
 import ThemeToggle from './ThemeToggle.vue'
 import BrandLogo from './BrandLogo.vue'
+import NotificationBell from './NotificationBell.vue'
 import { useSessionStore } from '../stores/session'
 import { useLogout } from '../composables/useLogout'
 import { roleLabel, type Role } from '../utils/roles'
@@ -171,7 +172,9 @@ const contentWidth = computed(() =>
           </RouterLink>
         </nav>
 
-        <div v-if="session.user" class="ml-auto hidden items-center gap-3 xl:flex">
+        <!-- Lonceng tampil di semua lebar (revisi 64); di bawah 1280 px satu-satunya isi kanan top bar. -->
+        <NotificationBell v-if="session.user" class="ml-auto" />
+        <div v-if="session.user" class="hidden items-center gap-3 xl:flex">
           <a
             v-if="dashboardUrl"
             :href="dashboardUrl"
@@ -206,8 +209,9 @@ const contentWidth = computed(() =>
             size="md"
             decorative
           />
-          <!-- Di lebar md tujuh item navigasi Manajer dan Admin tidak muat bersama nama; nama tetap dibaca pembaca layar. -->
-          <span class="sr-only text-right text-sm leading-tight lg:not-sr-only">
+          <!-- Nama dan peran baru tampil mulai 1536 px: di 1280 px sebelas item menu Direksi, lonceng (revisi 64), dan nama
+               meluap 64 px (Admin 42 px). Foto tetap tampil; nama tetap dibaca pembaca layar. -->
+          <span class="sr-only text-right text-sm leading-tight 2xl:not-sr-only">
             <span class="block font-medium">{{ session.user.name }}</span>
             <span class="block text-ink-muted">{{ roleLabel(session.user.role) }}</span>
           </span>

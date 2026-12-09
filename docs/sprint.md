@@ -2046,6 +2046,17 @@ Audit operasi garis (sebelum revisi 55):
 
 **Hasil:** revisi 58 selesai, dirilis ke produksi 2026-12-01 bersama 57a sampai 57d1, commit `ac1cb3a`; migrasi produksi di versi 30, grants tidak berubah.
 
+## Sprint 12v: Notifikasi (revisi 64)
+
+**Tujuan:** lonceng notifikasi, Web Push, permintaan dari PIC ke pembuat task, notifikasi otomatis kejadian task, dan pengingat task terbengkalai. Rancangan dan aturan lengkap di `docs/notifikasi.md`. Dikerjakan sebelum O6 (Sprint 12u), supaya ikut gerbang akhir dan rilis yang sama.
+
+- [x] S12v-N0 Rancangan `docs/notifikasi.md`, tanpa kode. Menunggu persetujuan Rifky.
+- [x] S12v-N1 Migrasi 000036 (keempat tabel sekaligus, satu migrasi untuk revisi 64), grants (`notifications` mendapat DELETE, empat belas tabel), notifikasi otomatis jadi PIC task dan sub task, Ready, revisi, dan Completed (`internal/notify`, dipanggil di transaksi yang sama dari `Create`, `Update`, `setSubtaskPIC`, dan `Move`), API lonceng, `publishTo` di `/tasks/ws`, pendengar `pg_notify`, lonceng di navbar, pembersihan 90 hari oleh job maintenance. Test: `TestNotifikasiOtomatis`, `TestNotifikasiReadyPembuatPindahDivisi`, `TestNotifikasiLonceng`, `TestRunMenghapusNotifikasiLama`, `TestTurunNaik000036`, E2E `scripts/e2e/uji-r64-n1.mjs`.
+- [ ] S12v-N2 Permintaan "Minta dicek" dan "Minta dihapus".
+- [ ] S12v-N3 Web Push.
+- [ ] S12v-N4 Pengingat dan pengaturan per pengguna.
+- [ ] S12v-N5 Uji lengkap dan Delivery Gate.
+
 ## Sprint 12u: Aplikasi untuk seluruh perusahaan (revisi 63)
 
 **Tujuan:** aplikasi dipakai seluruh perusahaan: divisi sebagai tim, peran Direksi dan SPV, lihat semua divisi tetapi ubah hanya divisi sendiri, data lama ke Commerce. Rancangan lengkap, matriks hak, model data, rencana migrasi, dan pertanyaan terbuka ada di `docs/organisasi.md` (O0).
@@ -2094,7 +2105,7 @@ Audit operasi garis (sebelum revisi 55):
   - [x] O5-05 Akses Timeline dan Notes ke Staf mengikuti jawaban 7 (sudah sejak O3), diuji lewat form Pengguna oleh Manajer untuk Staf divisi lain.
   - [x] O5-06 Laporan akun uji `deploy/sql/laporan-akun-uji.sql` (runbook bagian 5); data uji dev `scripts/e2e/data-uji-o5.mjs` dan `scripts/data-uji-o5-hapus.sql`.
   - [x] O5-07 Test: `TestListFilterDivisi` (baru), `TestDeactivatedDivisionKeepsUsers` disesuaikan (ditolak selama ada akun aktif, boleh sesudahnya). `pra-deploy.sh` 311 PASS. E2E `uji-r63-o5.mjs` (1280 dan 360 px) 66 pemeriksaan hijau, kontras jumlah anggota 5,73:1; E2E menemukan nama dan jumlah di kepala kelompok tanpa spasi ("Marketing5 anggota", juga bagi pembaca layar), sudah diperbaiki. Regresi (sesi tersimpan, 8082 dan 5175, data uji O5 terpasang) dibanding run sebelum O5: `uji-r60.mjs` 51 dan 51, `uji-kunci.mjs` 48 dan 48, `uji-r63-o1.mjs` 52 menjadi 55, `uji-lebar.mjs` (360, 768, 1024, 1280) 290 menjadi 326, semuanya hijau. Tambahan o1 datang dari pemeriksaan "Manajer lain" yang hanya jalan bila ada Manajer aktif lain (sekarang ada Manajer UJI O5); tambahan uji-lebar dari halaman Pengguna, Pengaturan, dan Audit log untuk Manajer di empat lebar (36). Penyesuaian uji: o1 mencari "Tanpa divisi" di kepala kelompok, bukan di baris (perilaku O5); r60 mengirim divisi task untuk akun layanan (sudah merah sejak O2, aturan O2: akun tanpa divisi memilih divisi task); uji-lebar di bawah 768 px hanya memeriksa halaman utama Whiteboard karena sidebar alat papan baru ada mulai 768 (skrip semula untuk 768 dan 1024). Temuan lama, tidak diubah: menu baris yang baru ditutup masih memudar di belakang dialog Ubah sampai dialog ditutup (kosmetik).
-- [ ] S12u-O6 Gerbang akhir (migrasi 000036 membuang tabel cadangan).
+- [ ] S12u-O6 Gerbang akhir (migrasi 000037 membuang tabel cadangan; 000036 dipakai notifikasi revisi 64).
 
 **Keputusan:** daftar keputusan Rifky 2026-12-08 ada di `docs/organisasi.md` bagian "Ringkasan keputusan", jawaban 13 pertanyaan di bagian 9, dan penyesuaian O1 di "Riwayat keputusan". Yang diuji Sprint 13 dari O1:
 - Urutan level Direksi > Admin > Manajer > SPV > Staf. Direksi mengelola semua akun kecuali dirinya; Admin: Manajer, SPV, Staf, AI; Manajer: SPV, Staf, AI di semua divisi; AI: SPV dan Staf; SPV dan Staf tidak ada. Berlaku untuk semua aksi kelola akun dan penanda layanan.
@@ -2428,10 +2439,11 @@ Masih terbuka: uji restart Windows di PC tim (S14-18), salinan backup ke luar VM
 | 61 | 2026-12-08 | Penanda akun layanan boleh diubah Manajer manusia juga, tidak hanya Admin; akun layanan dan akun sendiri tetap ditolak | Sprint 12s (S12s-10) |
 | 62 | 2026-12-08 | Task: pembuat task (requested_by) menyetujui task buatannya seperti Manajer, Ready ke Completed dan Ready kembali ke On Progress, juga bila sekaligus PIC; buka kembali Completed tetap hanya Manajer | Sprint 12t |
 | 63 | 2026-12-08 | Aplikasi untuk seluruh perusahaan: divisi sebagai tim, peran Direksi dan SPV, semua melihat semua divisi tetapi mengubah hanya divisinya, task tidak lintas divisi, Whiteboard Hub NVM dengan papan divisi, data lama ke Commerce. Tahap O0 (rancangan) dulu. Jawaban 13 pertanyaan dan O1 (peran Direksi dan SPV, aturan level, migrasi 000032) 2026-12-08 | Sprint 12u, `docs/organisasi.md` |
+| 64 | 2026-12-09 | Notifikasi: lonceng di navbar dengan realtime ke penerima, Web Push ke Notification Center lewat service worker dan VAPID, permintaan "Minta dicek" dan "Minta dihapus" dari PIC ke pembuat task dengan alasan wajib, notifikasi otomatis (jadi PIC, Ready, revisi, Completed), pengingat task terbengkalai yang bisa dimatikan. Dikerjakan sebelum O6 revisi 63. Tahap N0 (rancangan) dulu | Sprint 12v, `docs/notifikasi.md` |
 | 33b | 2026-11-20 | Poles tampilan kartu Aktivitas: tombol rantai pindah ke celah antar isian dan jadi ikon kecil tanpa bingkai, tombol mati tidak dirender, jam tersambung menyatu dengan jam kepalanya, status simpan punya baris tetap, Tambah berkas di sel tabel tanpa bingkai | Sprint 12c |
 | 5 | 2026-11-16 | NVM-Internal publik di `https://novoidminds.xyz`, bukan LAN-only. NVM Launcher (`https://dash.novoidminds.xyz`) dan Remotion Studio (`https://studio.novoidminds.xyz`) di PC tim dijaga Caddy forward_auth ke NVM-Internal, jadi hanya akun NVM-Internal yang sudah login yang bisa masuk | Sprint 12 (kode) dan 14 (pemasangan) |
 
-SRS v1.0 belum memuat keenam puluh tiga revisi (revisi 5 di S14-17). SRS diperbarui sebelum UAT supaya checklist AC sesuai aplikasi.
+SRS v1.0 belum memuat keenam puluh empat revisi (revisi 5 di S14-17). SRS diperbarui sebelum UAT supaya checklist AC sesuai aplikasi.
 
 ## Menunggu jawaban Manajer
 

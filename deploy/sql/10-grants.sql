@@ -21,7 +21,8 @@ GRANT DELETE ON
   wb_cards,              -- job maintenance: Tempat sampah Whiteboard lebih dari 30 hari (migrasi 000023)
   wb_connectors,         -- job maintenance: garis penghubung di Tempat sampah lebih dari 30 hari (migrasi 000024)
   wb_files,              -- job maintenance: berkas Whiteboard yang tidak dipakai kartu mana pun (migrasi 000024)
-  wb_link_previews       -- job maintenance: cache pratinjau tautan lebih dari 7 hari (migrasi 000024)
+  wb_link_previews,      -- job maintenance: cache pratinjau tautan lebih dari 7 hari (migrasi 000024)
+  notifications          -- job maintenance: notifikasi lonceng lebih dari 90 hari (migrasi 000036, revisi 64)
 TO nvm_internal_app;
 
 -- daily_activities (migrasi 000016, revisi 21) sengaja tidak ada di daftar DELETE: sel yang dikosongkan
@@ -48,6 +49,11 @@ TO nvm_internal_app;
 -- wb_connectors, wb_files, dan wb_link_previews (migrasi 000024, Whiteboard W3) juga hanya dihapus oleh job
 -- maintenance. wb_comments sengaja tidak diberi DELETE: komentar dihapus lewat deleted_at, dan barisnya ikut hilang
 -- lewat ON DELETE CASCADE saat kartunya dihapus permanen. Daftar DELETE sekarang tiga belas tabel.
+
+-- notifications (migrasi 000036, revisi 64) hanya dihapus job maintenance setelah 90 hari. task_requests dan
+-- notification_settings sengaja tanpa DELETE: permintaan adalah riwayat, pengaturan hanya diubah lewat UPDATE.
+-- push_subscriptions mendapat DELETE di tahap N3, saat kode yang menghapusnya ada. Daftar DELETE sekarang empat belas
+-- tabel.
 
 -- Bukti untuk runbook: daftar tabel yang boleh dihapus app.
 SELECT table_name FROM information_schema.role_table_grants

@@ -163,6 +163,10 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 	manage.POST("/labels/:id/deactivate", s.setLabelActive(false))
 	manage.POST("/labels/:id/activate", s.setLabelActive(true))
 	app.GET("/tasks", s.listTasks)
+	// Revisi 64: lonceng notifikasi. Jumlah belum dibaca dikirim lewat /tasks/ws hanya ke penerimanya.
+	app.GET("/notifications", s.listNotifications)
+	app.POST("/notifications/read-all", s.readAllNotifications)
+	app.POST("/notifications/:id/read", s.readNotification)
 	// Revisi 47: koneksi realtime papan task. Event disiarkan middleware taskEvent di rute yang mengubah task.
 	app.GET("/tasks/ws", s.taskSocket)
 	app.GET("/board", s.board)

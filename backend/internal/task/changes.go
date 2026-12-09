@@ -11,6 +11,7 @@ import (
 	"nvm-internal/internal/apperr"
 	"nvm-internal/internal/audit"
 	"nvm-internal/internal/db/sqlc"
+	"nvm-internal/internal/notify"
 )
 
 // ErrLabelOutOfScope berarti Staf mencoba memasang label milik divisi lain (FR-TASK-21).
@@ -142,7 +143,11 @@ func (s *Service) Update(ctx context.Context, actor Actor, id string, in UpdateI
 						return err
 					}
 				}
-				if err := addTaskPICs(ctx, q, actor.ID, id, without(picIDs, oldPICs)); err != nil {
+				added := without(picIDs, oldPICs)
+				if err := addTaskPICs(ctx, q, actor.ID, id, added); err != nil {
+					return err
+				}
+				if err := notify.Send(ctx, q, notify.Event{Kind: notify.PICTask, TaskID: id, ActorID: actor.ID, To: added}); err != nil {
 					return err
 				}
 			}

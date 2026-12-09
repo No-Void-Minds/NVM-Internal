@@ -23,6 +23,10 @@ type Listener = { event: (e: TaskEvent) => void; reconnect: () => void }
 // dibuka.
 export const liveDisconnected = ref(false)
 
+// Revisi 64: jumlah notifikasi belum dibaca dari server, dikirim hanya ke koneksi milik penerima. null sampai lonceng
+// memuatnya lewat REST atau pesan pertama datang.
+export const unreadNotifications = ref<number | null>(null)
+
 const listeners = new Set<Listener>()
 let socket: WbSocket | null = null
 let opened = false
@@ -41,6 +45,10 @@ function start() {
   opened = false
   socket = new WbSocket(socketURL(), {
     message: (m) => {
+      if (m.t === 'notif' && typeof m.unread === 'number') {
+        unreadNotifications.value = m.unread
+        return
+      }
       if (m.t !== 'task' || typeof m.task_id !== 'string') return
       const e = m as unknown as TaskEvent
       // Perubahan dari tab ini sendiri sudah ditangani halaman yang memicunya.
@@ -69,6 +77,7 @@ function stop() {
   socket?.stop()
   socket = null
   liveDisconnected.value = false
+  unreadNotifications.value = null
 }
 
 // Dipanggil di setup komponen. Koneksi ditutup sedetik setelah pendengar terakhir pergi, supaya pindah dari papan

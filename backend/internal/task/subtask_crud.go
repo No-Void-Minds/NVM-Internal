@@ -13,6 +13,7 @@ import (
 	"nvm-internal/internal/apperr"
 	"nvm-internal/internal/audit"
 	"nvm-internal/internal/db/sqlc"
+	"nvm-internal/internal/notify"
 )
 
 // Revisi 7: Manajer memilih PIC task, lalu PIC mana pun boleh menyusun sub task dan menugaskannya ke
@@ -88,8 +89,13 @@ func setSubtaskPIC(ctx context.Context, q *sqlc.Queries, actor Actor, taskID str
 	if picID == 0 {
 		return nil
 	}
-	return q.AddSubtaskAssignee(ctx, sqlc.AddSubtaskAssigneeParams{
+	if err := q.AddSubtaskAssignee(ctx, sqlc.AddSubtaskAssigneeParams{
 		SubtaskID: subtaskID, UserID: picID, AssignedBy: actor.ID,
+	}); err != nil {
+		return err
+	}
+	return notify.Send(ctx, q, notify.Event{
+		Kind: notify.PICSubtask, TaskID: taskID, SubtaskID: subtaskID, ActorID: actor.ID, To: []int64{picID},
 	})
 }
 

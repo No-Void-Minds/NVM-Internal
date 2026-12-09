@@ -292,7 +292,7 @@ Langkah per tahap (nomor perkiraan, berurutan sesudah 000031):
 | 000033_org_tasks_activity | O2 | Cari Commerce dengan `lower(name) = 'commerce'`; berhenti dengan galat bila tidak tepat satu baris (jawaban 2), tanpa membuat baris baru dan tanpa mengubah akun. `tasks.division_id` semua task (termasuk yang dihapus lunak) ke Commerce, nilai lama ke cadangan; `task_series.division_id` dan `daily_activities.division_id` ditambah, diisi Commerce, lalu NOT NULL. | Kembalikan `tasks.division_id` dari cadangan; buang dua kolom. |
 | 000034_org_timeline | O3 | `timeline_events.division_id` dan `timeline_notes.division_id` ditambah, diisi Commerce, NOT NULL. | Buang kolom. |
 | 000035_org_whiteboard | O4 | `wb_boards.division_id` dan `is_division_home`; judul akar ke "Hub NVM" (judul lama ke cadangan); buat papan divisi untuk setiap divisi; pindahkan semua papan anak akar, kartu, dan penghubung di akar ke papan Commerce (posisi tetap); isi `division_id` seluruh subtree Commerce. | Pindahkan isi papan Commerce kembali ke akar; buang papan divisi buatan migrasi; kembalikan judul; buang kolom. |
-| 000036_org_backup_drop | O6 | Buang `org_migration_backup`. | Buat ulang tabel kosong (cadangan tidak bisa dipulihkan; dicatat di runbook). |
+| 000037_org_backup_drop | O6 | Buang `org_migration_backup`. | Buat ulang tabel kosong (cadangan tidak bisa dipulihkan; dicatat di runbook). |
 
 Keamanan di produksi:
 
@@ -349,7 +349,7 @@ Pengaman PIC lama (O2): aturan "PIC dan penerima sub task satu divisi dengan tas
 | O3 Timeline, Notes, Kehadiran | Migrasi 000034. Filter divisi, tulis per divisi, akses revisi 38 per divisi, urutan notes per divisi. | timeline, aktivitasmundur regresi. |
 | O4 Whiteboard | Migrasi 000035. Hub NVM, papan divisi, hak tulis per papan di REST dan hub, pindah papan antarsubtree. | wb1 sampai wb5, uji-kursor, uji-wss, uji-restart regresi; latihan migrasi dengan backup produksi. |
 | O5 Pengguna, Divisi, Audit log | Halaman Pengguna dan Divisi dirombak, filter divisi di Audit log, laporan akun uji. | uji-lebar 360, 768, 1024, 1280 px; Delivery Gate. |
-| O6 Gerbang akhir | Migrasi 000036. Gerbang akhir penuh seperti rilis sebelumnya, ditambah satu skenario lima divisi dan 50 akun di DB dev. | Gerbang akhir penuh; uji performa A/B papan task dan Aktivitas dengan 50 akun. |
+| O6 Gerbang akhir | Migrasi 000037 (000036 dipakai notifikasi revisi 64, `docs/notifikasi.md`). Gerbang akhir penuh seperti rilis sebelumnya, ditambah satu skenario lima divisi dan 50 akun di DB dev. | Gerbang akhir penuh; uji performa A/B papan task dan Aktivitas dengan 50 akun. |
 
 Sprint 13 (pengujian) tetap terpisah. Test yang ditulis di O1 sampai O6 hanya untuk aturan baru dan test lama yang aturannya berubah.
 

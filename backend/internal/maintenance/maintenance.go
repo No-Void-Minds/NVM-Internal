@@ -27,6 +27,9 @@ const (
 	// orphanGrace melindungi berkas yang sedang ditulis: lampiran sudah ada di disk sebelum transaksinya selesai,
 	// dan foto ditulis sebelum database diubah.
 	orphanGrace = time.Hour
+	// NotificationRetention: notifikasi lonceng lebih tua dari ini dihapus, sudah dibaca atau belum (revisi 64).
+	// Notifikasi hanya penunjuk; riwayat lengkapnya ada di riwayat task dan audit log.
+	NotificationRetention = 90 * 24 * time.Hour
 )
 
 // loginActions adalah jejak login yang boleh dihapus setelah 1 tahun. Ganti password dan perubahan akun tidak
@@ -37,6 +40,7 @@ type Report struct {
 	DryRun            bool
 	ExpiredSessions   int64
 	OldLoginAuditLogs int64
+	OldNotifications  int64
 	// WhiteboardBatches: jumlah batch Tempat sampah Whiteboard yang dihapus permanen (atau akan, saat dry run).
 	WhiteboardBatches int
 	OrphanAttachments []string
@@ -70,6 +74,16 @@ func Run(ctx context.Context, pool *pgxpool.Pool, store *storage.Store, now time
 	}
 	if err != nil {
 		return r, fmt.Errorf("audit log login: %w", err)
+	}
+
+	notifBefore := ts(now.Add(-NotificationRetention))
+	if dryRun {
+		r.OldNotifications, err = q.CountOldNotifications(ctx, notifBefore)
+	} else {
+		r.OldNotifications, err = q.DeleteOldNotifications(ctx, notifBefore)
+	}
+	if err != nil {
+		return r, fmt.Errorf("notifikasi lama: %w", err)
 	}
 
 	// Sebelum pembersih berkas yatim: berkas Whiteboard (W3) yang barisnya terhapus di sini ikut dibersihkan

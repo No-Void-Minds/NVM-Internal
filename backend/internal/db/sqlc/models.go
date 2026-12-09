@@ -355,6 +355,25 @@ type Label struct {
 	CreatedAt  pgtype.Timestamptz
 }
 
+type Notification struct {
+	ID        int64
+	UserID    int64
+	Kind      string
+	TaskID    string
+	SubtaskID pgtype.Int8
+	RequestID pgtype.Int8
+	ActorID   pgtype.Int8
+	CreatedAt pgtype.Timestamptz
+	ReadAt    pgtype.Timestamptz
+}
+
+type NotificationSetting struct {
+	UserID          int64
+	PushMutedKinds  []string
+	ReminderEnabled bool
+	UpdatedAt       pgtype.Timestamptz
+}
+
 type OrgCommerce struct {
 	ID int64
 }
@@ -372,6 +391,17 @@ type OrgMigrationBackup struct {
 	RowID string
 	Col   string
 	Old   pgtype.Text
+}
+
+type PushSubscription struct {
+	ID          int64
+	UserID      int64
+	Endpoint    string
+	P256dh      string
+	Auth        string
+	DeviceLabel string
+	CreatedAt   pgtype.Timestamptz
+	LastSeenAt  pgtype.Timestamptz
 }
 
 type SubtaskAssignee struct {
@@ -427,6 +457,19 @@ type TaskAttachment struct {
 type TaskLabel struct {
 	TaskID  string
 	LabelID int64
+}
+
+type TaskRequest struct {
+	ID          int64
+	TaskID      string
+	Kind        string
+	RequestedBy int64
+	Reason      string
+	Status      string
+	ResolvedBy  pgtype.Int8
+	ResolveNote pgtype.Text
+	CreatedAt   pgtype.Timestamptz
+	ResolvedAt  pgtype.Timestamptz
 }
 
 type TaskSeries struct {

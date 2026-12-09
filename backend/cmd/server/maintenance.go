@@ -37,6 +37,7 @@ func runMaintenance(cfg config.Config, log *slog.Logger, args []string) error {
 		"dry_run", r.DryRun,
 		"sesi_kedaluwarsa", r.ExpiredSessions,
 		"audit_login_lama", r.OldLoginAuditLogs,
+		"notifikasi_lama", r.OldNotifications,
 		"whiteboard_hapus_permanen", r.WhiteboardBatches,
 		"lampiran_yatim", len(r.OrphanAttachments),
 		"foto_yatim", len(r.OrphanAvatars),

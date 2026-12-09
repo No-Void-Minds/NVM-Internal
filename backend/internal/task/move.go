@@ -9,6 +9,7 @@ import (
 	"nvm-internal/internal/apperr"
 	"nvm-internal/internal/audit"
 	"nvm-internal/internal/db/sqlc"
+	"nvm-internal/internal/notify"
 )
 
 // ErrInvalidMove berarti perpindahan itu tidak ada di alur status (mis. Requested langsung ke Completed).
@@ -121,6 +122,9 @@ func (s *Service) Move(ctx context.Context, actor Actor, id string, version int3
 			return err
 		}
 		res = MoveResult{Version: row.Version, Status: to, Solved: row}
+		if err := notifyMove(ctx, q, actor.ID, id, from, to, reopened); err != nil {
+			return err
+		}
 
 		after := map[string]any{"status": to}
 		switch {
@@ -141,6 +145,41 @@ func (s *Service) Move(ctx context.Context, actor Actor, id string, version int3
 			map[string]any{"status": from}, after)
 	})
 	return res, err
+}
+
+// notifyMove menulis notifikasi perpindahan status (docs/notifikasi.md bagian 3). Buka kembali Completed dan
+// Requested ke On Progress tidak menghasilkan notifikasi.
+func notifyMove(ctx context.Context, q *sqlc.Queries, actorID int64, id string, from, to Status, reopened []SubtaskRef) error {
+	var (
+		kind string
+		ids  []int64
+		err  error
+	)
+	switch {
+	case to == Ready:
+		kind = notify.TaskReady
+		ids, err = q.ReadyRecipients(ctx, id)
+	case from == Ready && to == OnProgress:
+		kind = notify.TaskRevision
+		if ids, err = q.ListAssigneeIDs(ctx, id); err == nil && len(reopened) > 0 {
+			subIDs := make([]int64, len(reopened))
+			for i, r := range reopened {
+				subIDs[i] = r.ID
+			}
+			var subPICs []int64
+			subPICs, err = q.SubtaskPICIDs(ctx, subIDs)
+			ids = append(ids, subPICs...)
+		}
+	case to == Completed:
+		kind = notify.TaskCompleted
+		ids, err = q.TaskAndSubtaskPICIDs(ctx, id)
+	default:
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return notify.Send(ctx, q, notify.Event{Kind: kind, TaskID: id, ActorID: actorID, To: ids})
 }
 
 // pickRevisionSubtasks memeriksa pilihan sub task yang dibuka lagi: setiap id harus ada di cands (sub task
