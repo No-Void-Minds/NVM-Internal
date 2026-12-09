@@ -122,7 +122,8 @@ Aturan umum:
 - **Siapa boleh meminta:** PIC task atau PIC sub task, dari divisi mana pun (PIC lama beda divisi masih tersimpan sejak O2). Pembuat task sendiri tidak bisa meminta.
 - **Status task yang boleh:**
   - Requested, On Progress, Ready untuk kedua jenis.
-  - Task Completed atau terhapus ditolak 409 "Task ini sudah selesai atau dihapus."
+  - Task Completed ditolak 409 "Task ini sudah Completed, jadi tidak menerima permintaan lagi." Task terhapus menjawab 404 seperti rute task lain.
+  - Permintaan jenis yang sama dari orang yang sama yang masih terbuka ditolak 409 "Permintaan ini sudah terkirim dan masih menunggu."
 - **Alasan:** wajib, 1 sampai 500 karakter setelah dipangkas. Bila kosong, 400 "Tulis alasan permintaanmu."
 - **Penanggap:**
   - Pembuat task, bila ia akun aktif, divisinya sama dengan divisi task, dan masih punya hak pembuat (`Actor.Creator`).
@@ -400,4 +401,9 @@ Pilihan bawaan ada di kurung. Rifky memilih semua pilihan bawaan (lihat Riwayat 
 - 2026-12-09, N1: lonceng tampil di semua lebar, di kanan top bar. Panel di 768 px ke atas berupa kotak 384 px di bawah lonceng, di bawahnya lembar selebar layar di bawah top bar. Panel yang terbuka memuat ulang daftar hanya bila jumlah belum dibaca bertambah, supaya halaman yang sudah dimuat bertahap tidak terpotong saat item ditandai dibaca.
 - 2026-12-09, N1 (ditemukan E2E): panel lonceng tertutup sendiri setiap kali tombol di dalamnya hilang setelah diklik (tandai dibaca, Tandai semua dibaca, Coba lagi), karena focus jatuh ke body dan dianggap keluar panel. Sekarang panel hanya tertutup bila focus pindah ke elemen lain di luar panel, ada klik di luar panel, Escape, tombol tutup, atau pindah halaman; focus dipindah ke tombol buka item atau judul panel sebelum tombolnya hilang.
 - 2026-12-09, N1 (ditemukan regresi uji-r63-o1): lonceng menambah 60 px di top bar, dan di 1280 px menu Direksi meluap 64 px (Admin 42 px). Nama dan peran di top bar sekarang baru tampil mulai 1536 px; foto profil tetap tampil, dan nama tetap terbaca pembaca layar.
+- 2026-12-09, N2: yang boleh menindaklanjuti permintaan adalah pembuat task (selama `Actor.Creator` berlaku) dan pemimpin divisi task, yaitu peran Manajer di sistem hak (Direksi, Manajer, SPV, dan AI) yang berada di divisi task. Admin tidak bisa meminta maupun menindaklanjuti.
+- 2026-12-09, N2: "Minta dicek" selesai (`done`) saat orang yang boleh menindaklanjuti memindah status task ke mana pun. Pindah status oleh orang lain (mis. PIC memindah ke Ready) tidak menutupnya.
+- 2026-12-09, N2: saat task dipindah ke Completed, semua permintaan terbuka ditutup dengan status `closed` dan pemintanya tetap mendapat notifikasi `request_done`, dengan teks "Permintaanmu ditutup karena task sudah Completed." di lonceng.
+- 2026-12-09, N2: penolakan bisa dilakukan langsung dari lonceng (tombol "Tolak permintaan" hanya bila server mengirim `can_resolve`), selain dari detail task. Dialognya ada di dalam panel, jadi Escape di dialog hanya menutup dialog.
+- 2026-12-09, N2: Audit log global hanya menulis jenis permintaan, tanpa alasan. Alasan tampil di riwayat task, yang memang hanya bisa dibuka orang yang boleh melihat task itu.
 - 2026-12-09, N0: kunci VAPID hanya di `deploy/.env` di VM. Berkas itu diabaikan git lewat pola `.env` di `.gitignore` dan tidak pernah ter-track; izinnya 600 sejak pemasangan awal (runbook bagian 2). Langkah pembuatan kunci di runbook (N3) tidak mencetak kunci.

@@ -85,9 +85,13 @@ func (q *Queries) InsertNotifications(ctx context.Context, arg InsertNotificatio
 
 const listNotifications = `-- name: ListNotifications :many
 SELECT n.id, n.kind, n.task_id, t.title AS task_title, t.is_deleted AS task_deleted, n.subtask_id,
-       st.title AS subtask_title, actor.name AS actor_name, n.created_at, n.read_at
+       st.title AS subtask_title, actor.name AS actor_name, n.created_at, n.read_at,
+       t.division_id AS task_division_id, t.requested_by AS task_requested_by,
+       n.request_id, r.kind AS request_kind, r.status AS request_status, r.reason AS request_reason,
+       r.resolve_note AS request_resolve_note
 FROM notifications n
 JOIN tasks t ON t.id = n.task_id
+LEFT JOIN task_requests r ON r.id = n.request_id
 LEFT JOIN task_subtasks st ON st.id = n.subtask_id
 LEFT JOIN users actor ON actor.id = n.actor_id
 WHERE n.user_id = $1 AND ($2::bigint IS NULL OR n.id < $2::bigint)
@@ -102,16 +106,23 @@ type ListNotificationsParams struct {
 }
 
 type ListNotificationsRow struct {
-	ID           int64
-	Kind         string
-	TaskID       string
-	TaskTitle    string
-	TaskDeleted  bool
-	SubtaskID    pgtype.Int8
-	SubtaskTitle pgtype.Text
-	ActorName    pgtype.Text
-	CreatedAt    pgtype.Timestamptz
-	ReadAt       pgtype.Timestamptz
+	ID                 int64
+	Kind               string
+	TaskID             string
+	TaskTitle          string
+	TaskDeleted        bool
+	SubtaskID          pgtype.Int8
+	SubtaskTitle       pgtype.Text
+	ActorName          pgtype.Text
+	CreatedAt          pgtype.Timestamptz
+	ReadAt             pgtype.Timestamptz
+	TaskDivisionID     int64
+	TaskRequestedBy    int64
+	RequestID          pgtype.Int8
+	RequestKind        pgtype.Text
+	RequestStatus      pgtype.Text
+	RequestReason      pgtype.Text
+	RequestResolveNote pgtype.Text
 }
 
 func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsParams) ([]ListNotificationsRow, error) {
@@ -134,6 +145,13 @@ func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsPa
 			&i.ActorName,
 			&i.CreatedAt,
 			&i.ReadAt,
+			&i.TaskDivisionID,
+			&i.TaskRequestedBy,
+			&i.RequestID,
+			&i.RequestKind,
+			&i.RequestStatus,
+			&i.RequestReason,
+			&i.RequestResolveNote,
 		); err != nil {
 			return nil, err
 		}

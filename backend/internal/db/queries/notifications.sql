@@ -31,9 +31,13 @@ SELECT user_id FROM subtask_assignees WHERE subtask_id = ANY(@subtask_ids::bigin
 
 -- name: ListNotifications :many
 SELECT n.id, n.kind, n.task_id, t.title AS task_title, t.is_deleted AS task_deleted, n.subtask_id,
-       st.title AS subtask_title, actor.name AS actor_name, n.created_at, n.read_at
+       st.title AS subtask_title, actor.name AS actor_name, n.created_at, n.read_at,
+       t.division_id AS task_division_id, t.requested_by AS task_requested_by,
+       n.request_id, r.kind AS request_kind, r.status AS request_status, r.reason AS request_reason,
+       r.resolve_note AS request_resolve_note
 FROM notifications n
 JOIN tasks t ON t.id = n.task_id
+LEFT JOIN task_requests r ON r.id = n.request_id
 LEFT JOIN task_subtasks st ON st.id = n.subtask_id
 LEFT JOIN users actor ON actor.id = n.actor_id
 WHERE n.user_id = @user_id AND (sqlc.narg(before)::bigint IS NULL OR n.id < sqlc.narg(before)::bigint)

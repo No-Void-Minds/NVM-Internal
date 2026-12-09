@@ -161,3 +161,128 @@ func TestNotifikasiLonceng(t *testing.T) {
 		t.Fatalf("task terhapus: %+v", after.Items)
 	}
 }
+
+// Revisi 64 N2: permintaan lewat API. can_request dan can_resolve dari server, 201, 409, 403, 400, 404, tolak, dan
+// keadaan permintaan di item lonceng penanggap dan peminta.
+func TestPermintaanLewatAPI(t *testing.T) {
+	s := startNotifyServer(t)
+	testdb.User(t, s.pool, "manajer.a", "manager", s.division, true)
+	picID := testdb.User(t, s.pool, "staf.a", "staff", s.division, true)
+	testdb.User(t, s.pool, "staf.b", "staff", s.division, true)
+	manager := s.login(t, "manajer.a", testdb.Password)
+	pic := s.login(t, "staf.a", testdb.Password)
+	other := s.login(t, "staf.b", testdb.Password)
+
+	var created struct {
+		ID string `json:"id"`
+	}
+	body := fmt.Sprintf(`{"title":"Brosur","urgency":"low","pic_ids":[%d]}`, picID)
+	if code := s.sendJSON(t, manager, http.MethodPost, "/api/tasks", body, &created); code != http.StatusCreated {
+		t.Fatalf("buat task: %d", code)
+	}
+	type detail struct {
+		Task struct {
+			CanRequest []string `json:"can_request"`
+			Requests   []struct {
+				ID         int64  `json:"id"`
+				Status     string `json:"status"`
+				CanResolve bool   `json:"can_resolve"`
+			} `json:"requests"`
+			History []struct {
+				Action string `json:"action"`
+			} `json:"history"`
+		} `json:"task"`
+	}
+	get := func(c *http.Client) detail {
+		t.Helper()
+		var d detail
+		if code := s.sendJSON(t, c, http.MethodGet, "/api/tasks/"+created.ID, "", &d); code != 200 {
+			t.Fatalf("detail: %d", code)
+		}
+		return d
+	}
+	if d := get(pic); fmt.Sprint(d.Task.CanRequest) != "[check delete]" {
+		t.Fatalf("can_request PIC: %v", d.Task.CanRequest)
+	}
+	if d := get(other); len(d.Task.CanRequest) != 0 {
+		t.Fatalf("can_request bukan PIC: %v", d.Task.CanRequest)
+	}
+	if d := get(manager); len(d.Task.CanRequest) != 0 {
+		t.Fatalf("can_request pembuat: %v", d.Task.CanRequest)
+	}
+	path := "/api/tasks/" + created.ID + "/requests"
+	for _, tc := range []struct {
+		c    *http.Client
+		body string
+		want int
+	}{
+		{other, `{"kind":"check","reason":"cek"}`, http.StatusForbidden},
+		{pic, `{"kind":"check","reason":" "}`, http.StatusBadRequest},
+		{pic, `{"kind":"check","reason":"Sudah siap dicek"}`, http.StatusCreated},
+		{pic, `{"kind":"check","reason":"lagi"}`, http.StatusConflict},
+	} {
+		if code := s.call(t, tc.c, http.MethodPost, path, tc.body); code != tc.want {
+			t.Fatalf("%s: %d, mau %d", tc.body, code, tc.want)
+		}
+	}
+	d := get(pic)
+	if fmt.Sprint(d.Task.CanRequest) != "[delete]" || len(d.Task.Requests) != 1 || d.Task.Requests[0].CanResolve {
+		t.Fatalf("detail PIC sesudah meminta: %+v", d.Task)
+	}
+	rid := d.Task.Requests[0].ID
+	if d := get(manager); !d.Task.Requests[0].CanResolve {
+		t.Fatalf("pembuat tidak bisa menanggapi")
+	}
+
+	var l struct {
+		Items []struct {
+			Kind    string `json:"kind"`
+			Request *struct {
+				Status      string  `json:"status"`
+				Reason      string  `json:"reason"`
+				ResolveNote *string `json:"resolve_note"`
+				CanResolve  bool    `json:"can_resolve"`
+			} `json:"request"`
+		} `json:"items"`
+	}
+	s.sendJSON(t, manager, http.MethodGet, "/api/notifications", "", &l)
+	if len(l.Items) == 0 || l.Items[0].Kind != "request_check" || l.Items[0].Request == nil ||
+		!l.Items[0].Request.CanResolve || l.Items[0].Request.Reason != "Sudah siap dicek" {
+		t.Fatalf("lonceng penanggap: %+v", l.Items)
+	}
+
+	reject := func(c *http.Client, id, body string) int {
+		return s.call(t, c, http.MethodPost, path+"/"+id+"/reject", body)
+	}
+	if code := reject(manager, "abc", `{"reason":"x"}`); code != http.StatusNotFound {
+		t.Fatalf("id permintaan rusak: %d", code)
+	}
+	if code := reject(manager, "999999", `{"reason":"x"}`); code != http.StatusNotFound {
+		t.Fatalf("permintaan tidak ada: %d", code)
+	}
+	if code := reject(pic, fmt.Sprint(rid), `{"reason":"x"}`); code != http.StatusForbidden {
+		t.Fatalf("peminta menolak sendiri: %d", code)
+	}
+	if code := reject(manager, fmt.Sprint(rid), `{"reason":"Belum ada foto produk"}`); code != http.StatusNoContent {
+		t.Fatalf("tolak: %d", code)
+	}
+	if code := reject(manager, fmt.Sprint(rid), `{"reason":"lagi"}`); code != http.StatusConflict {
+		t.Fatalf("tolak dua kali: %d", code)
+	}
+	s.sendJSON(t, pic, http.MethodGet, "/api/notifications", "", &l)
+	if len(l.Items) == 0 || l.Items[0].Kind != "request_rejected" || l.Items[0].Request == nil ||
+		l.Items[0].Request.CanResolve || l.Items[0].Request.ResolveNote == nil || *l.Items[0].Request.ResolveNote != "Belum ada foto produk" {
+		t.Fatalf("lonceng peminta: %+v", l.Items)
+	}
+	s.sendJSON(t, manager, http.MethodGet, "/api/notifications", "", &l)
+	if l.Items[0].Request.CanResolve || l.Items[0].Request.Status != "rejected" {
+		t.Fatalf("lonceng penanggap sesudah ditolak: %+v", l.Items[0].Request)
+	}
+	actions := map[string]bool{}
+	for _, h := range get(pic).Task.History {
+		actions[h.Action] = true
+	}
+	if !actions["task_request_created"] || !actions["task_request_rejected"] {
+		t.Fatalf("riwayat task tanpa permintaan: %v", actions)
+	}
+}

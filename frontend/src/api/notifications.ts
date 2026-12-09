@@ -23,6 +23,15 @@ export type NotificationItem = {
   actor_name: string | null
   created_at: string
   read: boolean
+  // Revisi 64 N2: keadaan permintaan saat ini untuk notifikasi request_*.
+  request: {
+    id: number
+    kind: 'check' | 'delete'
+    status: 'open' | 'done' | 'rejected' | 'closed'
+    reason: string
+    resolve_note: string | null
+    can_resolve: boolean
+  } | null
 }
 
 export type NotificationPage = { items: NotificationItem[]; unread: number; next_before: number | null }

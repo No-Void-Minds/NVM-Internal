@@ -112,6 +112,9 @@ type taskDetail struct {
 	Attachments          []attachmentDetail `json:"attachments"`
 	Subtasks             []subtaskItem      `json:"subtasks"`
 	Series               *seriesItem        `json:"series"`
+	// Revisi 64: permintaan ke pembuat task, terbaru dulu, dan jenis yang masih bisa dikirim pelaku.
+	Requests   []taskRequestItem `json:"requests"`
+	CanRequest []string          `json:"can_request"`
 }
 
 type createTaskRequest struct {
@@ -211,6 +214,15 @@ func (s *Server) getTask(c *gin.Context) {
 		isPIC, mineSubs = false, nil
 	}
 	isCreator := actor.Creator(t.RequestedBy)
+	reqs, err := s.tasks.ListRequests(c.Request.Context(), id)
+	if err != nil {
+		s.internalError(c, err)
+		return
+	}
+	related := d.IsPIC(actor.ID) || len(d.MySubtasks(actor.ID)) > 0
+	out.Requests = requestItems(reqs, task.CanResolve(actor, t.RequestedBy))
+	out.CanRequest = canRequestKinds(reqs, actor.ID,
+		actor.Role != task.RoleAdmin && task.CanRequest(related, false, actor.ID == t.RequestedBy, task.Status(t.Status)))
 	out.Can, out.RevisionSubtasks = task.MoveOptions(actor.Role, isPIC, isCreator, mineSubs, task.Status(t.Status))
 	out.RevisionNoteRequired = task.RevisionNoteRequired(actor.Role, isPIC, len(mineSubs) > 0, isCreator)
 	if out.RevisionNoteRequired {
@@ -328,6 +340,14 @@ func (s *Server) writeTaskError(c *gin.Context, err error) {
 	switch {
 	case errors.As(err, &ve):
 		writeError(c, http.StatusBadRequest, CodeBadRequest, ve.Message)
+	case errors.Is(err, task.ErrRequestNotFound):
+		writeError(c, http.StatusNotFound, CodeNotFound, "Permintaan tidak ditemukan.")
+	case errors.Is(err, task.ErrRequestOpen):
+		writeError(c, http.StatusConflict, CodeConflict, "Permintaan ini sudah terkirim dan masih menunggu.")
+	case errors.Is(err, task.ErrRequestResolved):
+		writeError(c, http.StatusConflict, CodeConflict, "Permintaan ini sudah ditindaklanjuti. Muat ulang untuk melihat keadaan terbaru.")
+	case errors.Is(err, task.ErrRequestTaskClosed):
+		writeError(c, http.StatusConflict, CodeConflict, "Task ini sudah Completed, jadi tidak menerima permintaan lagi.")
 	case errors.Is(err, task.ErrNotFound):
 		writeError(c, http.StatusNotFound, CodeNotFound, "Task tidak ditemukan.")
 	case errors.Is(err, pgx.ErrNoRows):

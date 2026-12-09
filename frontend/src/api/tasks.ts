@@ -136,6 +136,31 @@ export type TaskDetail = TaskSummary & {
   history: TaskHistoryItem[]
   attachments: TaskAttachment[]
   subtasks: TaskSubtask[]
+  // Revisi 64: permintaan ke pembuat task (terbaru dulu) dan jenis yang masih bisa dikirim pengguna ini.
+  requests: TaskRequest[]
+  can_request: TaskRequestKind[]
+}
+
+export type TaskRequestKind = 'check' | 'delete'
+export type TaskRequest = {
+  id: number
+  kind: TaskRequestKind
+  status: 'open' | 'done' | 'rejected' | 'closed'
+  reason: string
+  resolve_note: string | null
+  requested_by: { id: number; name: string }
+  resolved_by_name: string | null
+  created_at: string
+  resolved_at: string | null
+  can_resolve: boolean
+}
+
+export function createTaskRequest(id: string, kind: TaskRequestKind, reason: string) {
+  return apiPost<{ id: number }>(`/tasks/${id}/requests`, { kind, reason })
+}
+
+export function rejectTaskRequest(id: string, requestId: number, reason: string) {
+  return apiPost<void>(`/tasks/${id}/requests/${requestId}/reject`, { reason })
 }
 
 export type TaskFields = {

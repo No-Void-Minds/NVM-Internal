@@ -2052,7 +2052,7 @@ Audit operasi garis (sebelum revisi 55):
 
 - [x] S12v-N0 Rancangan `docs/notifikasi.md`, tanpa kode. Menunggu persetujuan Rifky.
 - [x] S12v-N1 Migrasi 000036 (keempat tabel sekaligus, satu migrasi untuk revisi 64), grants (`notifications` mendapat DELETE, empat belas tabel), notifikasi otomatis jadi PIC task dan sub task, Ready, revisi, dan Completed (`internal/notify`, dipanggil di transaksi yang sama dari `Create`, `Update`, `setSubtaskPIC`, dan `Move`), API lonceng, `publishTo` di `/tasks/ws`, pendengar `pg_notify`, lonceng di navbar, pembersihan 90 hari oleh job maintenance. Test: `TestNotifikasiOtomatis`, `TestNotifikasiReadyPembuatPindahDivisi`, `TestNotifikasiLonceng`, `TestRunMenghapusNotifikasiLama`, `TestTurunNaik000036`, E2E `scripts/e2e/uji-r64-n1.mjs`.
-- [ ] S12v-N2 Permintaan "Minta dicek" dan "Minta dihapus".
+- [x] S12v-N2 Permintaan "Minta dicek" dan "Minta dihapus": `POST /api/tasks/:id/requests` dan `POST /api/tasks/:id/requests/:requestId/reject` (`internal/task/requests.go`), penanggap pembuat lalu pemimpin divisi lalu Direksi di satu query, satu permintaan terbuka per jenis per orang per task (409), permintaan selesai saat task dihapus atau dipindah oleh penanggap, ditutup saat Completed, empat aksi audit baru di kategori task, detail task membawa `requests` dan `can_request`, bagian "Permintaan ke pembuat" di detail task, tolak dari lonceng. Keputusan di `docs/notifikasi.md` Riwayat keputusan. Test: `TestPermintaanKePembuat`, `TestPermintaanLewatAPI`, E2E `scripts/e2e/uji-r64-n2.mjs`.
 - [ ] S12v-N3 Web Push.
 - [ ] S12v-N4 Pengingat dan pengaturan per pengguna.
 - [ ] S12v-N5 Uji lengkap dan Delivery Gate.

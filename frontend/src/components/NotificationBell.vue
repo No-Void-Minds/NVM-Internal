@@ -4,6 +4,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import LoadingSkeleton from './LoadingSkeleton.vue'
+import BaseDialog from './BaseDialog.vue'
 import {
   listNotifications,
   markAllNotificationsRead,
@@ -11,6 +12,7 @@ import {
   type NotificationItem,
 } from '../api/notifications'
 import { ApiError } from '../api/client'
+import { rejectTaskRequest } from '../api/tasks'
 import { unreadNotifications, useTaskLive } from '../utils/taskLive'
 import { formatDateTime } from '../utils/format'
 
@@ -164,6 +166,62 @@ async function markAll() {
   }
 }
 
+// Revisi 64 N2: Tolak langsung dari lonceng. Dialognya bagian dari root lonceng di DOM (tampil di top layer lewat
+// showModal), jadi focus dan klik di dalamnya tidak dianggap keluar dari panel.
+const rejecting = ref<NotificationItem | null>(null)
+const rejectReason = ref('')
+const rejectError = ref('')
+const rejectBusy = ref(false)
+function startReject(n: NotificationItem) {
+  rejecting.value = n
+  rejectReason.value = ''
+  rejectError.value = ''
+}
+async function submitReject() {
+  const n = rejecting.value
+  if (!n?.request) return
+  const reason = rejectReason.value.trim()
+  if (!reason) {
+    rejectError.value = 'Tulis alasan penolakan.'
+    return
+  }
+  rejectBusy.value = true
+  try {
+    await rejectTaskRequest(n.task_id, n.request.id, reason)
+    n.request.status = 'rejected'
+    n.request.can_resolve = false
+    rejecting.value = null
+    await markRead(n)
+    panel.value?.querySelector<HTMLElement>('h2')?.focus()
+  } catch (e) {
+    rejectError.value = message(e)
+  } finally {
+    rejectBusy.value = false
+  }
+}
+
+// Escape di dalam dialog Tolak hanya menutup dialognya.
+function onEscape(e: KeyboardEvent) {
+  if ((e.target as HTMLElement | null)?.closest('dialog')) return
+  close(true)
+}
+
+const requestState: Record<string, string> = {
+  done: 'Sudah ditindaklanjuti.',
+  rejected: 'Sudah ditolak.',
+  closed: 'Ditutup karena task Completed.',
+}
+
+function requestLine(n: NotificationItem): string {
+  const r = n.request
+  if (!r) return ''
+  if (n.kind === 'request_rejected') return r.resolve_note ? `Alasan penolakan: ${r.resolve_note}` : ''
+  if (n.kind === 'request_check' || n.kind === 'request_delete') {
+    return `Alasan: ${r.reason}${r.status === 'open' ? '' : ` ${requestState[r.status] ?? ''}`}`
+  }
+  return ''
+}
+
 function describe(n: NotificationItem): string {
   const who = n.actor_name ?? 'Sistem'
   switch (n.kind) {
@@ -186,7 +244,9 @@ function describe(n: NotificationItem): string {
     case 'request_rejected':
       return `${who} menolak permintaanmu.`
     case 'request_done':
-      return `Permintaanmu sudah ditindaklanjuti ${who}.`
+      return n.request?.status === 'closed'
+        ? 'Permintaanmu ditutup karena task sudah Completed.'
+        : `Permintaanmu sudah ditindaklanjuti ${who}.`
     case 'reminder_stale':
       return 'Task ini belum berubah beberapa hari.'
   }
@@ -195,7 +255,7 @@ function describe(n: NotificationItem): string {
 </script>
 
 <template>
-  <div ref="root" class="relative" @focusout="onFocusOut" @keydown.esc="close(true)">
+  <div ref="root" class="relative" @focusout="onFocusOut" @keydown.esc="onEscape">
     <button
       ref="toggle"
       type="button"
@@ -290,7 +350,7 @@ function describe(n: NotificationItem): string {
             <li
               v-for="n in items"
               :key="n.id"
-              class="flex items-start gap-1 pr-1"
+              class="flex flex-wrap items-start gap-x-1 pr-1"
               :data-read="n.read"
               data-testid="notif-item"
             >
@@ -313,6 +373,9 @@ function describe(n: NotificationItem): string {
                   </span>
                   <span class="block text-sm break-words text-ink-muted">
                     {{ n.task_deleted ? 'Task sudah dihapus.' : describe(n) }}
+                  </span>
+                  <span v-if="!n.task_deleted && requestLine(n)" class="block text-sm break-words">
+                    {{ requestLine(n) }}
                   </span>
                   <span class="block text-xs text-ink-muted">{{ formatDateTime(n.created_at) }}</span>
                 </span>
@@ -337,6 +400,15 @@ function describe(n: NotificationItem): string {
                   <path d="M5 12l5 5L20 7" />
                 </svg>
               </button>
+              <div v-if="n.request?.can_resolve" class="w-full pb-3 pl-9">
+                <button
+                  type="button"
+                  class="inline-flex min-h-11 items-center rounded-card border border-line px-3 text-sm font-medium hover:bg-canvas"
+                  @click="startReject(n)"
+                >
+                  Tolak permintaan
+                </button>
+              </div>
             </li>
           </ul>
           <p v-if="actionError" role="alert" class="px-4 py-2 text-sm text-danger">{{ actionError }}</p>
@@ -353,5 +425,43 @@ function describe(n: NotificationItem): string {
         </div>
       </section>
     </Transition>
+
+    <BaseDialog :open="rejecting !== null" title="Tolak permintaan" @close="rejecting = null">
+      <form id="notif-reject-form" novalidate @submit.prevent="submitReject">
+        <p v-if="rejectError" role="alert" class="mb-3 rounded-card bg-danger-bg p-3 text-sm text-danger">
+          {{ rejectError }}
+        </p>
+        <p class="mb-3 text-sm break-words">
+          {{ rejecting?.task_id }} {{ rejecting?.task_title }}. {{ rejecting ? requestLine(rejecting) : '' }}
+        </p>
+        <label for="notif-reject-reason" class="block text-sm font-medium">Alasan penolakan</label>
+        <textarea
+          id="notif-reject-reason"
+          v-model="rejectReason"
+          rows="4"
+          maxlength="500"
+          autofocus
+          class="mt-1 block w-full rounded-card border border-line bg-surface px-3 py-2"
+        />
+        <p class="mt-1 text-sm text-ink-muted">Alasan dikirim ke peminta dan tampil di riwayat task.</p>
+      </form>
+      <template #footer>
+        <button
+          type="button"
+          class="inline-flex min-h-11 items-center rounded-card border border-line px-4 font-medium hover:bg-canvas"
+          @click="rejecting = null"
+        >
+          Batal
+        </button>
+        <button
+          type="submit"
+          form="notif-reject-form"
+          class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover disabled:opacity-60"
+          :disabled="rejectBusy"
+        >
+          Tolak permintaan
+        </button>
+      </template>
+    </BaseDialog>
   </div>
 </template>

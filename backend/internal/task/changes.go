@@ -391,6 +391,10 @@ func (s *Service) deleteTask(ctx context.Context, actor Actor, id string, versio
 		if err := audit.Change(ctx, q, actor.auditActor(), "task_deleted", "task", id, map[string]any{"title": cur.Title}, nil); err != nil {
 			return err
 		}
+		// Revisi 64: permintaan terbuka di task ini selesai bersama hapusnya.
+		if err := closeRequests(ctx, q, actor, id, "done", RequestCheck, RequestDelete); err != nil {
+			return err
+		}
 		if !stop {
 			return nil
 		}

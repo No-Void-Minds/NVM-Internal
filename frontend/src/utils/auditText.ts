@@ -161,6 +161,15 @@ export function describeAudit(e: AuditEntry, divisionName: (id: number) => strin
       return `Mengubah PIC sub task "${str(after.title)}" di ${e.target?.id ?? ''}`
     case 'task_pics_changed':
       return `Mengubah PIC task ${e.target?.id ?? ''}`
+    // Revisi 64. Alasan tidak ditulis di audit log; ia ada di riwayat task.
+    case 'task_request_created':
+      return `Minta task ${e.target?.id ?? ''} ${after.kind === 'delete' ? 'dihapus' : 'dicek'}`
+    case 'task_request_rejected':
+      return `Menolak permintaan ${after.kind === 'delete' ? 'hapus' : 'cek'} di ${e.target?.id ?? ''}`
+    case 'task_request_done':
+      return `Menindaklanjuti permintaan ${after.kind === 'delete' ? 'hapus' : 'cek'} di ${e.target?.id ?? ''}`
+    case 'task_request_closed':
+      return `Menutup permintaan ${after.kind === 'delete' ? 'hapus' : 'cek'} di ${e.target?.id ?? ''} karena Completed`
     // Kejadian lama dari sebelum revisi 7. Teksnya dipertahankan untuk riwayat yang sudah tercatat.
     case 'subtask_assignees_changed':
       return `Mengubah PIC sub task "${str(after.title)}" di ${e.target?.id ?? ''}`

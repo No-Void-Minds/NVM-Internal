@@ -16,6 +16,7 @@ import (
 
 	"nvm-internal/internal/db/sqlc"
 	"nvm-internal/internal/notify"
+	"nvm-internal/internal/task"
 )
 
 // Lonceng notifikasi (revisi 64, docs/notifikasi.md bagian 4). Semua rute memakai akun yang login, tidak pernah id
@@ -36,6 +37,17 @@ type notificationItem struct {
 	ActorName    *string   `json:"actor_name"`
 	CreatedAt    time.Time `json:"created_at"`
 	Read         bool      `json:"read"`
+	// Request: permintaan yang dirujuk notifikasi jenis request_* (revisi 64 N2), keadaannya saat ini.
+	Request *notifRequest `json:"request"`
+}
+
+type notifRequest struct {
+	ID          int64   `json:"id"`
+	Kind        string  `json:"kind"`
+	Status      string  `json:"status"`
+	Reason      string  `json:"reason"`
+	ResolveNote *string `json:"resolve_note"`
+	CanResolve  bool    `json:"can_resolve"`
 }
 
 func (s *Server) listNotifications(c *gin.Context) {
@@ -76,12 +88,23 @@ func (s *Server) listNotifications(c *gin.Context) {
 		rows = rows[:limit]
 		next = &rows[limit-1].ID
 	}
+	actor := taskActor(c)
 	items := make([]notificationItem, len(rows))
 	for i, r := range rows {
 		items[i] = notificationItem{
 			ID: r.ID, Kind: r.Kind, TaskID: r.TaskID, TaskTitle: r.TaskTitle, TaskDeleted: r.TaskDeleted,
 			SubtaskTitle: textPtr(r.SubtaskTitle), ActorName: textPtr(r.ActorName),
 			CreatedAt: r.CreatedAt.Time, Read: r.ReadAt.Valid,
+		}
+		if r.RequestID.Valid {
+			open := r.RequestStatus.String == "open" && !r.TaskDeleted
+			// Tombol Tolak hanya di notifikasi untuk penanggap, dihitung dengan aturan yang sama dengan service.
+			asked := r.Kind == notify.RequestCheck || r.Kind == notify.RequestDelete
+			items[i].Request = &notifRequest{
+				ID: r.RequestID.Int64, Kind: r.RequestKind.String, Status: r.RequestStatus.String,
+				Reason: r.RequestReason.String, ResolveNote: textPtr(r.RequestResolveNote),
+				CanResolve: open && asked && task.CanResolve(actor.On(r.TaskDivisionID, false), r.TaskRequestedBy),
+			}
 		}
 	}
 	c.JSON(http.StatusOK, gin.H{"items": items, "unread": unread, "next_before": next})

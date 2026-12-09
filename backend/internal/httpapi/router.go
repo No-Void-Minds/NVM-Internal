@@ -186,6 +186,9 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 	app.PUT("/tasks/:id/labels", ubah, s.setTaskLabels)
 	app.PUT("/tasks/:id/deliverable", ubah, s.setTaskDeliverable)
 	app.POST("/tasks/:id/move", pindah, s.moveTask)
+	// Revisi 64: permintaan dari PIC ke pembuat task. Siaran ubah membuat detail yang terbuka memuat ulang.
+	app.POST("/tasks/:id/requests", ubah, s.createTaskRequest)
+	app.POST("/tasks/:id/requests/:requestId/reject", ubah, s.rejectTaskRequest)
 	app.POST("/tasks/:id/attachments", ubah, s.uploadAttachment)
 	app.GET("/tasks/:id/attachments/:attachmentId", s.downloadAttachment)
 	app.DELETE("/tasks/:id/attachments/:attachmentId", ubah, s.deleteAttachment)

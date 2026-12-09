@@ -102,6 +102,15 @@ export function describeTaskHistory(h: TaskHistoryItem): string {
       return 'mengubah jadwal dan templat task berulang'
     case 'series_stopped':
       return 'menghentikan pengulangan'
+    // Revisi 64: permintaan dari PIC ke pembuat task. Alasannya tampil lewat historyNote.
+    case 'task_request_created':
+      return `minta task ini ${requestWord(after.kind)}`
+    case 'task_request_rejected':
+      return `menolak permintaan ${requestWord(after.kind)}`
+    case 'task_request_done':
+      return `menindaklanjuti permintaan ${requestWord(after.kind)}`
+    case 'task_request_closed':
+      return `menutup permintaan ${requestWord(after.kind)} karena task Completed`
     case 'occurrence_created':
       return `membuat kemunculan ${after.occurrence_date ? formatDay(String(after.occurrence_date)) : ''}`.trim()
     default:
@@ -109,8 +118,13 @@ export function describeTaskHistory(h: TaskHistoryItem): string {
   }
 }
 
+function requestWord(kind: unknown): string {
+  return kind === 'delete' ? 'dihapus' : 'dicek'
+}
+
 export function historyNote(h: TaskHistoryItem): string | null {
-  const note = h.new_value?.note
+  // Alasan permintaan dan penolakan disimpan di kunci reason (revisi 64).
+  const note = h.action.startsWith('task_request_') ? h.new_value?.reason : h.new_value?.note
   return typeof note === 'string' && note ? note : null
 }
 

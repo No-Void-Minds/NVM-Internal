@@ -125,6 +125,18 @@ func (s *Service) Move(ctx context.Context, actor Actor, id string, version int3
 		if err := notifyMove(ctx, q, actor.ID, id, from, to, reopened); err != nil {
 			return err
 		}
+		// Revisi 64: penanggap yang memindah status (menyetujui, mengembalikan, atau ke Ready) menindaklanjuti
+		// "Minta dicek"; Completed menutup semua permintaan yang tersisa.
+		if CanResolve(actor, cur.RequestedBy) {
+			if err := closeRequests(ctx, q, actor, id, "done", RequestCheck); err != nil {
+				return err
+			}
+		}
+		if to == Completed {
+			if err := closeRequests(ctx, q, actor, id, "closed", RequestCheck, RequestDelete); err != nil {
+				return err
+			}
+		}
 
 		after := map[string]any{"status": to}
 		switch {

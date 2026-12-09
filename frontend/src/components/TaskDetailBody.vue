@@ -22,7 +22,11 @@ import {
   setSubtaskDone,
   setTaskDeliverable,
   setTaskLabels,
+  createTaskRequest,
+  rejectTaskRequest,
   type TaskDetail,
+  type TaskRequest,
+  type TaskRequestKind,
   type TaskSubtask,
 } from '../api/tasks'
 import type { LabelItem } from '../api/labels'
@@ -538,6 +542,65 @@ async function confirmDelete() {
   )
   deleteOpen.value = false
   if (ok) emit('close')
+}
+
+// Revisi 64: permintaan dari PIC ke pembuat task. Hak kirim (can_request) dan hak tanggap (can_resolve) dari server.
+const requestWord: Record<TaskRequestKind, string> = { check: 'dicek', delete: 'dihapus' }
+const openRequests = computed(() => task.value?.requests.filter((r) => r.status === 'open') ?? [])
+const requestKind = ref<TaskRequestKind | null>(null)
+const requestReason = ref('')
+const requestError = ref('')
+function startRequest(kind: TaskRequestKind) {
+  requestKind.value = kind
+  requestReason.value = ''
+  requestError.value = ''
+}
+// Galat ditampilkan di dialognya sendiri, bukan di bar atas yang tertutup dialog.
+async function submitInDialog(action: () => Promise<unknown>, success: string, error: { value: string }) {
+  const ok = await run(action, success)
+  if (!ok) {
+    error.value = actionError.value ?? 'Gagal menyimpan. Coba lagi.'
+    actionError.value = null
+  }
+  return ok
+}
+async function submitRequest() {
+  const t = task.value
+  const kind = requestKind.value
+  if (!t || !kind) return
+  const reason = requestReason.value.trim()
+  if (!reason) {
+    requestError.value = 'Tulis alasan permintaanmu.'
+    return
+  }
+  const sent = `Permintaan ${kind === 'check' ? 'cek' : 'hapus'} ${t.id} terkirim.`
+  if (await submitInDialog(() => createTaskRequest(t.id, kind, reason), sent, requestError))
+    requestKind.value = null
+}
+
+const rejectTarget = ref<TaskRequest | null>(null)
+const rejectReason = ref('')
+const rejectError = ref('')
+function startReject(r: TaskRequest) {
+  rejectTarget.value = r
+  rejectReason.value = ''
+  rejectError.value = ''
+}
+async function submitReject() {
+  const t = task.value
+  const r = rejectTarget.value
+  if (!t || !r) return
+  const reason = rejectReason.value.trim()
+  if (!reason) {
+    rejectError.value = 'Tulis alasan penolakan.'
+    return
+  }
+  const ok = await submitInDialog(
+    () => rejectTaskRequest(t.id, r.id, reason),
+    `Permintaan ${r.requested_by.name} ditolak.`,
+    rejectError,
+  )
+  if (ok) rejectTarget.value = null
 }
 
 const subtaskPercent = computed(() => {
@@ -1239,6 +1302,51 @@ const buttonSecondary =
       </div>
 
       <div class="min-w-0 space-y-6">
+        <section v-if="task.can_request.length || openRequests.length" data-testid="task-requests">
+          <component :is="sectionTag" class="font-semibold">Permintaan ke pembuat</component>
+          <ul v-if="openRequests.length" class="mt-2 space-y-3">
+            <li
+              v-for="r in openRequests"
+              :key="r.id"
+              class="rounded-card border border-line p-3 text-sm"
+              data-testid="task-request"
+            >
+              <p>
+                <span class="font-medium">{{ r.requested_by.name }}</span> minta task ini
+                {{ requestWord[r.kind] }}.
+              </p>
+              <p class="mt-1 border-l-2 border-line pl-2 break-words">Alasan: {{ r.reason }}</p>
+              <p class="mt-1 text-ink-muted">{{ formatDateTime(r.created_at) }}</p>
+              <p v-if="r.can_resolve && r.kind === 'check'" class="mt-1 text-ink-muted">
+                Permintaan ini selesai saat kamu memindah status task.
+              </p>
+              <div v-if="r.can_resolve" class="mt-2 flex flex-wrap gap-2">
+                <button
+                  v-if="r.kind === 'delete' && task.can.delete"
+                  type="button"
+                  class="inline-flex min-h-11 items-center rounded-card border border-line px-4 font-medium text-urgent hover:bg-canvas"
+                  @click="openDelete"
+                >
+                  Hapus task
+                </button>
+                <button type="button" :class="buttonSecondary" @click="startReject(r)">Tolak</button>
+              </div>
+            </li>
+          </ul>
+          <p v-else class="mt-2 text-sm text-ink-muted">Belum ada permintaan yang menunggu.</p>
+          <div v-if="task.can_request.length" class="mt-3 flex flex-wrap gap-2">
+            <button
+              v-for="k in task.can_request"
+              :key="k"
+              type="button"
+              :class="buttonSecondary"
+              @click="startRequest(k)"
+            >
+              {{ k === 'check' ? 'Minta dicek' : 'Minta dihapus' }}
+            </button>
+          </div>
+        </section>
+
         <section>
           <div class="flex items-center justify-between gap-3">
             <component :is="sectionTag" class="font-semibold">Label</component>
@@ -1412,6 +1520,65 @@ const buttonSecondary =
         <button type="button" :class="buttonSecondary" @click="revisionOpen = false">Batal</button>
         <button type="submit" form="revision-form" :class="buttonPrimary" :disabled="busy">
           {{ subtaskRevision ? 'Kembalikan ke On Progress' : 'Kembalikan' }}
+        </button>
+      </template>
+    </BaseDialog>
+
+    <BaseDialog
+      :open="requestKind !== null"
+      :title="requestKind === 'delete' ? 'Minta task ini dihapus' : 'Minta task ini dicek'"
+      @close="requestKind = null"
+    >
+      <form id="request-form" novalidate @submit.prevent="submitRequest">
+        <p v-if="requestError" role="alert" class="mb-3 rounded-card bg-danger-bg p-3 text-sm text-danger">
+          {{ requestError }}
+        </p>
+        <label for="request-reason" class="block text-sm font-medium">Alasan</label>
+        <textarea
+          id="request-reason"
+          v-model="requestReason"
+          rows="4"
+          maxlength="500"
+          autofocus
+          class="mt-1 block w-full rounded-card border border-line bg-surface px-3 py-2"
+        />
+        <p class="mt-1 text-sm text-ink-muted">
+          Dikirim ke pembuat task, atau ke pemimpin divisinya bila pembuat sudah tidak di divisi ini. Alasan
+          tampil di riwayat task. Maksimal 500 karakter.
+        </p>
+      </form>
+      <template #footer>
+        <button type="button" :class="buttonSecondary" @click="requestKind = null">Batal</button>
+        <button type="submit" form="request-form" :class="buttonPrimary" :disabled="busy">
+          Kirim permintaan
+        </button>
+      </template>
+    </BaseDialog>
+
+    <BaseDialog
+      :open="rejectTarget !== null"
+      :title="`Tolak permintaan ${rejectTarget?.requested_by.name ?? ''}`"
+      @close="rejectTarget = null"
+    >
+      <form id="reject-form" novalidate @submit.prevent="submitReject">
+        <p v-if="rejectError" role="alert" class="mb-3 rounded-card bg-danger-bg p-3 text-sm text-danger">
+          {{ rejectError }}
+        </p>
+        <label for="reject-reason" class="block text-sm font-medium">Alasan penolakan</label>
+        <textarea
+          id="reject-reason"
+          v-model="rejectReason"
+          rows="4"
+          maxlength="500"
+          autofocus
+          class="mt-1 block w-full rounded-card border border-line bg-surface px-3 py-2"
+        />
+        <p class="mt-1 text-sm text-ink-muted">Alasan dikirim ke peminta dan tampil di riwayat task.</p>
+      </form>
+      <template #footer>
+        <button type="button" :class="buttonSecondary" @click="rejectTarget = null">Batal</button>
+        <button type="submit" form="reject-form" :class="buttonPrimary" :disabled="busy">
+          Tolak permintaan
         </button>
       </template>
     </BaseDialog>
