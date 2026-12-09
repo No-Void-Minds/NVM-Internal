@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# Latihan migrasi 000032 sampai 000036 dengan backup produksi terbaru (runbook bagian 10), dari awal sampai bersih.
+# Backup berisi data asli dan hash kata sandi: skrip tidak pernah mencetak URL, password, atau isi baris. Yang dicetak
+# hanya nama file dump, versi migrasi, dan diff snapshot scripts/latihan-migrasi.sql (nama tabel, jumlah, hash).
+# Database latihan dan ~/latihan-nvm selalu dihapus di akhir, juga saat gagal atau Ctrl+C.
+#
+# Pakai, dari root repo di laptop (MSYS2), di commit yang akan dirilis: ./scripts/latihan-migrasi.sh
+# DATABASE_URL diambil dari lingkungan, atau dari backend/.env bila kosong. Password postgres ditanya sekali.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+VM=nvmadmin@192.168.68.69
+DB=nvm_internal_latihan
+DIR="$HOME/latihan-nvm"
+
+die() { echo "BERHENTI: $*" >&2; exit 1; }
+# migrate mencetak URL lengkap di sebagian pesan galatnya.
+mask() { sed -E 's#postgres(ql)?://[^ ]*#***#g'; }
+
+for cmd in ssh scp sha256sum psql pg_restore migrate diff; do
+  command -v "$cmd" >/dev/null || die "perintah $cmd tidak ditemukan"
+done
+[ -f scripts/latihan-migrasi.sql ] && [ -d backend/migrations ] || die "jalankan dari root repo"
+
+if [ -z "${DATABASE_URL:-}" ]; then
+  set -a
+  . backend/.env
+  set +a
+fi
+[ -n "${DATABASE_URL:-}" ] || die "DATABASE_URL kosong"
+
+# Ganti nama database saja, query string (mis. sslmode) dipertahankan. Password yang memuat / ? atau # tanpa
+# di-encode membuat pola gagal, dan itu sengaja ditolak daripada menebak.
+re='^(postgres(ql)?://([^/?#]+))/([^/?#]+)(\?.*)?$'
+[[ $DATABASE_URL =~ $re ]] || die "DATABASE_URL tidak berbentuk postgres://.../<database>"
+hostport="${BASH_REMATCH[3]##*@}"
+L="${BASH_REMATCH[1]}/$DB${BASH_REMATCH[5]}"
+[[ $L =~ $re ]] && [ "${BASH_REMATCH[4]}" = "$DB" ] || die "nama database latihan bukan $DB"
+# Database latihan dibuat lewat postgres di server lokal, jadi URL dev harus menunjuk server yang sama.
+PGH="${hostport%%:*}"
+PGP=5432
+[[ $hostport == *:* ]] && PGP="${hostport##*:}"
+case "$PGH" in localhost | 127.0.0.1) ;; *) die "host DATABASE_URL bukan localhost, latihan hanya di PostgreSQL laptop" ;; esac
+
+read -rsp "Password postgres (lokal, tidak disimpan): " pgpw
+echo
+pgsu() { PGPASSWORD="$pgpw" psql -X -q -At -v ON_ERROR_STOP=1 -U postgres -h "$PGH" -p "$PGP" -d postgres "$@"; }
+pgsu -c "SELECT 1" >/dev/null || die "login postgres gagal"
+
+cleanup() {
+  local rc=$? left=0
+  set +e
+  trap - EXIT INT TERM
+  echo
+  echo "== Bersih-bersih"
+  pgsu -c "DROP DATABASE IF EXISTS $DB WITH (FORCE)" >/dev/null
+  rm -rf "$DIR"
+  n=$(pgsu -c "SELECT count(*) FROM pg_database WHERE datname = '$DB'")
+  if [ "$n" = 0 ]; then echo "database $DB: terhapus"; else echo "database $DB: MASIH ADA" >&2; left=1; fi
+  if [ ! -e "$DIR" ]; then echo "folder ~/latihan-nvm: terhapus"; else echo "folder ~/latihan-nvm: MASIH ADA" >&2; left=1; fi
+  unset pgpw L DATABASE_URL
+  [ "$left" = 0 ] || { echo "Belum bersih, hapus manual (runbook bagian 10)." >&2; rc=1; }
+  exit "$rc"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+echo "== 1. Ambil backup terbaru dari VM"
+mkdir -p "$DIR"
+chmod 700 "$DIR"
+D=$(ssh "$VM" 'ls -t /srv/nvm-internal/backup/db-*.dump | head -n 1')
+# Nama dari VM dipakai lagi di perintah ssh, jadi bentuknya dibatasi.
+[[ $D =~ ^/srv/nvm-internal/backup/db-[A-Za-z0-9._-]+\.dump$ ]] || die "nama dump tidak dikenal"
+echo "dump: $D"
+# scp ke nama relatif: path Windows (C:/...) di argumen bisa terbaca sebagai host oleh scp.
+(cd "$DIR" && scp -q "$VM:$D" prod.dump)
+chmod 600 "$DIR/prod.dump"
+h_vm=$(ssh "$VM" "sha256sum -- '$D'" | cut -d' ' -f1)
+h_lp=$(sha256sum "$DIR/prod.dump" | cut -d' ' -f1)
+[ -n "$h_vm" ] && [ "$h_vm" = "$h_lp" ] || die "sha256 dump di VM dan laptop berbeda"
+echo "sha256 cocok"
+
+echo "== 2. Pulihkan ke $DB"
+pgsu -c "CREATE DATABASE $DB OWNER nvm_dev"
+# Role produksi (nvm_internal_migrator, nvm_internal_app) tidak ada di laptop.
+pg_restore -d "$L" --no-owner --no-privileges --exit-on-error "$DIR/prod.dump" 2>&1 | mask
+echo "pulih"
+
+echo "== 3. Naik, turun sampai 31, naik lagi"
+snap() {
+  psql -X -q -At -v ON_ERROR_STOP=1 -d "$L" -f scripts/latihan-migrasi.sql >"$DIR/$1.txt"
+  echo "snapshot $1: $(head -n 1 "$DIR/$1.txt")"
+}
+expect() { [ "$(head -n 1 "$DIR/$1.txt")" = "versi|$2|dirty=false" ] || die "snapshot $1 bukan versi $2 bersih"; }
+snap 31-awal
+expect 31-awal 31
+migrate -path backend/migrations -database "$L" up 2>&1 | mask
+snap 36-naik
+expect 36-naik 36
+migrate -path backend/migrations -database "$L" goto 31 2>&1 | mask
+snap 31-turun
+expect 31-turun 31
+migrate -path backend/migrations -database "$L" up 2>&1 | mask
+snap 36-naik2
+expect 36-naik2 36
+
+echo "== 4. Bandingkan"
+ok=1
+echo "-- 31-awal lawan 31-turun"
+if diff "$DIR/31-awal.txt" "$DIR/31-turun.txt"; then
+  echo "31: SAMA"
+else
+  echo "31: BERBEDA (turun tidak mengembalikan data)"
+  ok=0
+fi
+echo "-- 36-naik lawan 36-naik2"
+diff "$DIR/36-naik.txt" "$DIR/36-naik2.txt" || true
+# Naik kedua membuat ulang papan divisi dengan id baru, jadi hanya baris wb_* yang boleh berbeda, dan jumlah baris
+# setiap tabel tetap sama.
+other=$(diff "$DIR/36-naik.txt" "$DIR/36-naik2.txt" | grep -E '^[<>] ' |
+  grep -vE '^[<>] (tabel\|wb_|wb_boards\.parent_id\||wb_cards\.board_id\|)' || true)
+counts=$(diff <(grep '^tabel|' "$DIR/36-naik.txt" | cut -d'|' -f1-3) <(grep '^tabel|' "$DIR/36-naik2.txt" | cut -d'|' -f1-3) || true)
+if [ -z "$other" ] && [ -z "$counts" ]; then
+  echo "36: SESUAI (hanya id papan wb_* berbeda, jumlah baris sama)"
+else
+  echo "36: TIDAK SESUAI (ada perbedaan di luar papan wb_* atau jumlah baris berubah)"
+  ok=0
+fi
+echo "-- 31-awal lawan 36-naik"
+diff "$DIR/31-awal.txt" "$DIR/36-naik.txt" || true
+
+[ "$ok" = 1 ] || die "hasil latihan tidak sesuai, jangan rilis"
+echo
+echo "LATIHAN LOLOS"

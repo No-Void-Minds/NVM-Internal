@@ -610,6 +610,100 @@ Dua `rilis.sh` tidak bisa jalan bersamaan (`flock` pada `deploy/.rilis.lock`). I
 
 `--kembali` memasang lagi image `:sebelum` dan menjalankan ulang container tanpa build. Bila entri rilis terakhir di log punya migrasi, skrip memperingatkan bahwa skema tidak ikut kembali. Bila rilis terakhir `BERHASIL` dan repo masih di commit barunya, repo ikut dikembalikan ke commit lama, supaya rilis berikutnya melihat `origin/main` sebagai hal baru.
 
+### Latihan migrasi dengan salinan produksi (revisi 63 O6)
+
+Sebelum rilis yang membawa migrasi 000032 sampai 000036, migrasinya dilatih di laptop dengan backup produksi terbaru: naik, turun sampai 31, lalu naik lagi. Backup itu berisi data asli dan hash kata sandi, jadi:
+
+- Simpan hanya di `~/latihan-nvm` (di luar repo, izin 700), jangan disalin ke tempat lain dan jangan dibuka isinya.
+- Database latihan bernama `nvm_internal_latihan`, terpisah dari `nvm_internal` (dev) dan `nvm_internal_test`. Backend dev dan `pra-deploy.sh` tidak pernah menyentuhnya.
+- Yang dibandingkan dan ditempel ke laporan hanya keluaran `scripts/latihan-migrasi.sql`: nama tabel, jumlah baris, hash isi, dan hitungan per id. Tidak ada isi baris.
+
+Cara utama: `./scripts/latihan-migrasi.sh` dari root repo di laptop (MSYS2), di commit yang akan dirilis. Skrip itu menjalankan langkah 1 sampai 4 di bawah dengan user SSH `nvmadmin`, menanyakan password postgres lokal sekali (tidak disimpan), menolak jalan bila host `DATABASE_URL` bukan localhost atau nama database latihan bukan `nvm_internal_latihan`, berhenti di galat pertama, mencetak diff beserta vonisnya (`31: SAMA`, `36: SESUAI`, lalu `LATIHAN LOLOS`), dan selalu menghapus database latihan serta `~/latihan-nvm` di akhir, juga saat gagal atau Ctrl+C. Langkah manual di bawah untuk memahami isinya atau bila skrip tidak bisa dipakai. `<user>` adalah user SSH di VM.
+
+```bash
+# 1. Ambil backup terbaru dari VM. Folder hanya untuk user sendiri.
+mkdir -p ~/latihan-nvm && chmod 700 ~/latihan-nvm
+D=$(ssh <user>@192.168.68.69 'ls -t /srv/nvm-internal/backup/db-*.dump | head -n 1'); echo "$D"
+scp "<user>@192.168.68.69:$D" ~/latihan-nvm/prod.dump
+ssh <user>@192.168.68.69 "sha256sum '$D'" | cut -d' ' -f1; sha256sum ~/latihan-nvm/prod.dump | cut -d' ' -f1   # harus sama
+
+# 2. Database latihan terpisah, dipulihkan sebagai nvm_dev. --no-owner dan --no-privileges karena role produksi
+#    (nvm_internal_migrator, nvm_internal_app) tidak ada di laptop.
+psql -U postgres -h localhost -c "CREATE DATABASE nvm_internal_latihan OWNER nvm_dev"
+set -a; . backend/.env; set +a
+L="${DATABASE_URL%/*}/nvm_internal_latihan?sslmode=disable"   # URL dev dengan nama database diganti; tidak dicetak
+pg_restore -d "$L" --no-owner --no-privileges --exit-on-error ~/latihan-nvm/prod.dump && echo PULIH
+
+# 3. Snapshot di versi 31, lalu naik, turun sampai 31, dan naik lagi, dengan snapshot setiap tahap.
+snap() { psql -X -q -At -v ON_ERROR_STOP=1 -d "$L" -f scripts/latihan-migrasi.sql > ~/latihan-nvm/$1.txt && head -n 1 ~/latihan-nvm/$1.txt; }
+snap 31-awal                                                    # versi|31|dirty=false
+migrate -path backend/migrations -database "$L" up 2>&1 | sed -E 's#postgres(ql)?://[^ ]*#***#g'
+snap 36-naik                                                    # versi|36|dirty=false
+migrate -path backend/migrations -database "$L" goto 31 2>&1 | sed -E 's#postgres(ql)?://[^ ]*#***#g'
+snap 31-turun                                                   # versi|31|dirty=false
+migrate -path backend/migrations -database "$L" up 2>&1 | sed -E 's#postgres(ql)?://[^ ]*#***#g'
+snap 36-naik2                                                   # versi|36|dirty=false
+
+# 4. Bandingkan. Keluaran diff ini boleh ditempel ke laporan.
+cd ~/latihan-nvm
+diff 31-awal.txt 31-turun.txt && echo "31: SAMA"
+diff 36-naik.txt 36-naik2.txt
+diff 31-awal.txt 36-naik.txt
+cd -
+```
+
+Hasil yang diharapkan:
+
+- `31-awal` dan `31-turun` sama persis: `31: SAMA`. Turun mengembalikan setiap baris dan kolom, kecuali `updated_at` (trigger) serta `version`, `seq`, dan `resync_seq` papan akar Whiteboard, yang memang dinaikkan migrasi dan sengaja tidak di-hash.
+- `36-naik` dan `36-naik2` hanya berbeda di baris `tabel|wb_*` dan `wb_*.board_id` atau `parent_id`: papan divisi dibuat ulang dengan id baru saat naik kedua. Jumlah baris setiap tabel sama.
+- `31-awal` ke `36-naik`: tabel baru `org_migration_backup`, `notifications`, `task_requests`, `push_subscriptions`, `notification_settings` (empat terakhir kosong); `tasks.division_id` semuanya satu id (Commerce); `users.division_id` NULL untuk Admin dan akun layanan; papan anak akar pindah ke papan Commerce; hash judul akar berubah (Hub NVM). Jumlah baris tabel lama tidak berubah, kecuali `wb_boards` dan `wb_cards`, yang masing-masing bertambah satu baris per divisi aktif ditambah Commerce (papan divisi dan kartunya di Hub).
+
+Bila `migrate` berhenti dengan galat atau versi tercatat `dirty`, catat pesannya (tanpa URL) dan jangan rilis. Hapus database latihan, lalu ulangi dari langkah 2 setelah migrasinya diperbaiki.
+
+Sesudah selesai, hapus semuanya dari laptop:
+
+```bash
+psql -U postgres -h localhost -c "DROP DATABASE nvm_internal_latihan"
+rm -rf ~/latihan-nvm
+unset L D
+psql -U postgres -h localhost -Atc "SELECT count(*) FROM pg_database WHERE datname = 'nvm_internal_latihan'"   # 0
+ls ~/latihan-nvm 2>&1 | head -n 1                                                                          # No such file
+```
+
+`rm` di MSYS2 tidak lewat Recycle Bin. Bila backup sempat disalin lewat Explorer, kosongkan juga Recycle Bin.
+
+### Daftar periksa rilis revisi 63 dan 64
+
+Rilis ini menaikkan migrasi 000032 sampai 000036. Migrasi 000037 (membuang `org_migration_backup`) sengaja tidak ikut: cadangan itu yang dipakai migrasi turun bila harus mundur di hari-hari pertama. 000037 dibuat di rilis tersendiri setelah sekitar dua minggu stabil (`docs/organisasi.md` bagian 5 dan 8).
+
+Sebelum rilis:
+
+- [ ] Gerbang akhir dari salinan bersih hasil commit lolos (`docs/sprint.md` S12u-O6), dan job CI `pra-deploy` commit target hijau.
+- [ ] Latihan migrasi di atas selesai dengan hasil yang diharapkan, dan salinan produksi sudah dihapus dari laptop.
+- [ ] `deploy/.env`: `NOTIF_REMINDER=off` tepat satu baris (bagian 12 "Rilis pertama revisi 64"), izin `600`:
+
+  ```bash
+  cd /srv/nvm-internal
+  grep '^NOTIF_REMINDER=' deploy/.env     # NOTIF_REMINDER=off
+  stat -c '%a %U' deploy/.env             # 600 dan pemiliknya user deploy
+  ```
+
+- [ ] Jaringan keluar ke layanan push (bagian 12 "Cek jaringan keluar"): ketiga host menjawab kode HTTP, bukan `000`.
+
+Rilis:
+
+- [ ] `./deploy/rilis.sh --uji`, lalu `./deploy/rilis.sh`. Ringkasan harus menyebut migrasi 000032 sampai 000036, dan tidak ada 000037. Versi produksi sesudahnya 36, tidak dirty; keluaran grants memuat lima belas tabel DELETE.
+
+Sesudah rilis:
+
+- [ ] Log backend memuat `pengingat task terbengkalai mati`.
+- [ ] Direksi pertama: `jadikan-direksi <username>` (bagian 5 "Direksi pertama"), lalu login sebagai akun itu dan buka halaman Pengguna.
+- [ ] Laporan akun uji (bagian 5 "Laporan akun uji"). Akun yang memang akun uji dinonaktifkan lewat halaman Pengguna.
+- [ ] Kunci VAPID produksi dibuat di VM (bagian 12 "Membuat kunci"), `chmod 600 deploy/.env` lagi, backend dibuat ulang di sesi SSH baru, log memuat `Web Push aktif`.
+- [ ] Header `/sw.js` di 127.0.0.1:8094 dan lewat Cloudflare: `cache-control: no-cache`, `cf-cache-status` bukan HIT; aset lain tetap seperti sebelumnya (bagian 12 "Cek jaringan keluar dan service worker").
+- [ ] Uji push manual di Chrome, Edge, dan Firefox (bagian 12 "Uji di perangkat nyata"): muncul di Notification Center saat tab tertutup, klik membuka task, Matikan menghentikan notifikasi.
+- [ ] Pengingat dinyalakan (`NOTIF_REMINDER=on`) hanya setelah tim dikabari dan task lama dirapikan (bagian 12 "Rilis pertama revisi 64", langkah 3 sampai 5).
+
 ### Darurat (manual)
 
 Hanya bila `rilis.sh` tidak bisa dipakai, misalnya GitHub API tidak bisa dihubungi saat perbaikan mendesak. Langkah ini tidak mengecek CI, jadi jalankan `./scripts/pra-deploy.sh` di laptop dulu.
