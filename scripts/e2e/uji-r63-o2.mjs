@@ -138,7 +138,8 @@ try {
     expect(await p.getByRole("button", { name: /Ekspor/ }).first().isVisible(), `${W} tombol ekspor Manajer`, "tidak tampil");
     if (outsider) {
       await p.locator("#aktivitas-divisi").selectOption(String(outsider.division_id));
-      await p.waitForLoadState("networkidle");
+      // networkidle bisa selesai sebelum request divisi baru dikirim; dengan data 50 akun tombol lama masih tampil.
+      await p.getByRole("button", { name: /Ekspor/ }).first().waitFor({ state: "detached", timeout: 8000 }).catch(() => {});
       expect((await p.getByRole("button", { name: /Ekspor/ }).count()) === 0, `${W} ekspor divisi lain tersembunyi`, "tampil");
     }
     l = await layout(p);

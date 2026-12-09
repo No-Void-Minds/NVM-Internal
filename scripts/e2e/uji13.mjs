@@ -1853,7 +1853,8 @@ async function checkActivityFiles(width) {
   const sebelum = await page.locator("input[type=file]").count();
   expect(sebelum > 0, "paste", "input berkas tidak ditemukan");
   await page.evaluate(async (b64) => {
-    const area = document.querySelector("textarea");
+    // Di dalam main: sejak revisi 64 dialog tolak permintaan di lonceng (selalu ada di DOM) punya textarea juga.
+    const area = document.querySelector("main textarea");
     if (!area) throw new Error("textarea tidak ada");
     const bin = atob(b64);
     const bytes = new Uint8Array(bin.length);
@@ -3980,7 +3981,18 @@ async function wbNoScroll(page) {
 // Revisi 49: field berformat (judul, butir, sel, teks bentuk) memasang editor saat difokus, jadi diklik dulu; locator
 // yang sama lalu menunjuk editornya (label sama).
 async function fillRich(loc, text) {
+  const label = await loc.getAttribute("aria-label");
   await loc.click();
+  // Editor field dipasang saat diklik. Mengisi sebelum editornya fokus tidak mengganti teks lama (gerbang O6: nama
+  // kelas tersimpan "KelasPesanan" sesekali di run panjang).
+  await loc
+    .page()
+    .waitForFunction(
+      (l) => document.activeElement?.getAttribute("aria-label") === l && document.activeElement.classList.contains("ProseMirror"),
+      label,
+      { timeout: 5000 },
+    )
+    .catch(() => {});
   await loc.fill(text);
 }
 const caretAt = (loc, offset) =>
@@ -5426,6 +5438,15 @@ async function checkWbDobel(width) {
     pt = await wordAt(`[data-card="${head.id}"]`, "besar");
     await ps.mouse.dblclick(pt.x, pt.y);
     await ps.getByLabel("Teks judul").waitFor({ timeout: 10000 });
+    // Sama dengan catatan di atas: focus editor judul baru diterapkan di frame berikutnya, dan "Y" yang diketik
+    // sebelumnya hilang (gerbang O6: gagal sesekali di run panjang).
+    await ps
+      .getByLabel("Teks judul")
+      .evaluate((el) => new Promise((done) => {
+        const t0 = performance.now();
+        const tick = () => (el.contains(document.activeElement) || performance.now() - t0 > 5000 ? done() : requestAnimationFrame(tick));
+        tick();
+      }));
     await ps.keyboard.type("Y");
     await ps.keyboard.press("Enter");
     await wbSaved(ps);
@@ -6164,7 +6185,7 @@ async function checkWb5(width) {
       await ps.locator(`[data-card="${cls.id}"]`).dblclick();
       const name = ps.getByRole("textbox", { name: "Nama kelas" });
       expect(await name.waitFor({ timeout: 5000 }).then(() => true, () => false), "kelas edit", "isian kelas tidak terbuka");
-      await name.fill("Pesanan");
+      await fillRich(name, "Pesanan");
       await ps.getByRole("textbox", { name: "Atribut kelas, satu per baris" }).click();
       // Editor field dipasang saat diklik; ketik setelah fokus berpindah ke editornya.
       await ps.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Atribut kelas, satu per baris" && document.activeElement.classList.contains("ProseMirror"), null, { timeout: 5000 }).catch(() => {});
