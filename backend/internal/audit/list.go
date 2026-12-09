@@ -61,7 +61,10 @@ type Filter struct {
 	To       *time.Time
 	ActorID  *int64
 	Category string
-	Page     int // dimulai dari 1
+	// Divisi pelaku saat ini; NoDivision untuk Direksi, Admin, akun layanan, dan baris tanpa pelaku.
+	Division   *int64
+	NoDivision bool
+	Page       int // dimulai dari 1
 }
 
 // List mengambil satu halaman audit log, terbaru di atas. Satu baris lebih diminta dari ukuran
@@ -78,9 +81,13 @@ func List(ctx context.Context, q *sqlc.Queries, f Filter) ([]sqlc.ListAuditLogsR
 	page := max(f.Page, 1)
 
 	p := sqlc.ListAuditLogsParams{
-		Actions:   actions,
-		RowLimit:  PageSize + 1,
-		RowOffset: int32((page - 1) * PageSize),
+		Actions:    actions,
+		RowLimit:   PageSize + 1,
+		RowOffset:  int32((page - 1) * PageSize),
+		NoDivision: f.NoDivision,
+	}
+	if f.Division != nil {
+		p.DivisionID = pgtype.Int8{Int64: *f.Division, Valid: true}
 	}
 	if f.From != nil {
 		p.FromTime = pgtype.Timestamptz{Time: *f.From, Valid: true}

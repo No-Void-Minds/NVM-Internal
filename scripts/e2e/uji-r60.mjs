@@ -159,7 +159,8 @@ try {
 
   // 5. Jejak cocom: task (riwayat) dan komentar serta kursor Whiteboard, dilihat Staf dan Admin.
   const stafMe = (await call(sApi.ctx, "GET", "/auth/me")).body.user;
-  const t = await call(cocom, "POST", "/tasks", { title: `E2E r60 ${Date.now()}`, urgency: "medium", pic_ids: [stafMe.id], label_ids: [], subtasks: [] });
+  // Sejak O2 akun layanan (tanpa divisi) memilih divisi task; dipakai divisi Staf PIC-nya.
+  const t = await call(cocom, "POST", "/tasks", { title: `E2E r60 ${Date.now()}`, urgency: "medium", division_id: stafMe.division_id, pic_ids: [stafMe.id], label_ids: [], subtasks: [] });
   expect(t.status === 201, "akun layanan membuat task", `${t.status}`);
   const holder = (await sApi.call("POST", "/whiteboard/boards/root/cards", { kind: "board", title: `E2E r60 ${Date.now()}`, x: 9900, y: 16000, w: 200, h: 120 })).body.card;
   holders.push(holder);

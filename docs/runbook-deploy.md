@@ -151,6 +151,15 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml run --rm \
   --entrypoint /usr/local/bin/jadikan-direksi backend <username>
 ```
 
+### Laporan akun uji (revisi 63 O5)
+
+Hanya membaca. Menampilkan akun di luar Commerce (termasuk yang tanpa divisi) dengan jejak pemakaiannya, lalu divisi selain Commerce dengan jumlah akun aktifnya. Akun yang memang akun uji dinonaktifkan lewat halaman Pengguna; divisi baru bisa dinonaktifkan setelah tidak punya akun aktif.
+
+```bash
+cd /srv/nvm-internal
+docker exec -i -e PGOPTIONS="-c default_transaction_read_only=on" nvm-internal-postgres   psql -U nvm_internal_migrator -d nvm_internal_prod < deploy/sql/laporan-akun-uji.sql
+```
+
 ## 6. Cloudflare
 
 Keadaan setelah deploy 2026-11-17 (Zero Trust, Networks, Tunnels):

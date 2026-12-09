@@ -9,6 +9,9 @@ ORDER BY d.is_active DESC, lower(d.name);
 -- name: GetDivisionForUpdate :one
 SELECT id, name, is_active FROM divisions WHERE id = @id FOR UPDATE;
 
+-- name: CountActiveDivisionUsers :one
+SELECT count(*)::int FROM users WHERE division_id = @id::bigint AND is_active;
+
 -- name: CreateDivision :one
 INSERT INTO divisions (name) VALUES (@name) RETURNING id;
 

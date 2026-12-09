@@ -1,4 +1,5 @@
-// Audit luapan di 768 dan 1024 px (gerbang akhir Whiteboard W5): halaman utama dan semua panel Whiteboard untuk Staf
+// Audit luapan di 768 dan 1024 px (gerbang akhir Whiteboard W5; O5 menambah 360 dan 1280 lewat E2E_WIDTHS serta
+// halaman Pengguna, Pengaturan, dan Audit log untuk Manajer): halaman utama dan semua panel Whiteboard untuk Staf
 // dan Manajer. Lolos bila tidak ada gulir horizontal, tidak ada tombol terlihat di bawah 44 px, tidak ada galat
 // console, dan halaman Whiteboard tidak bisa digulir. Membuat satu papan uji berisi bentuk dan garis lalu memindahkannya
 // ke Tempat sampah.
@@ -70,12 +71,19 @@ try {
       page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
       page.on("pageerror", (e) => errors.push(e.message));
       const at = (w) => `${width} ${role} ${w}`;
-      for (const path of ["/task", "/arsip", "/aktivitas", "/timeline"]) {
+      // O5: halaman Pengguna, Pengaturan (Divisi), dan Audit log hanya untuk Manajer ke atas.
+      const pages = ["/task", "/arsip", "/aktivitas", "/timeline", ...(role === "Manajer" ? ["/pengguna", "/pengaturan", "/audit-log"] : [])];
+      for (const path of pages) {
         await page.goto(BASE + path);
         await check(page, at(path), errors);
       }
       await page.goto(BASE + "/whiteboard");
       await check(page, at("whiteboard akar"), errors, true);
+      // Panel papan (sidebar alat, bar pilihan) baru ada mulai 768 px; di 360 cukup halaman utama.
+      if (width < 768) {
+        await ctx.close();
+        continue;
+      }
       await page.goto(BASE + `/whiteboard/${board}`);
       await page.waitForFunction(() => document.querySelector("[data-testid=wb-save]")?.textContent?.trim() === "Tersimpan", null, { timeout: 15000 }).catch(() => {});
       await check(page, at("papan bentuk"), errors, true);

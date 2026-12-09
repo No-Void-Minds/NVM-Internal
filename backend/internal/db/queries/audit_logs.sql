@@ -15,5 +15,8 @@ WHERE (sqlc.narg(from_time)::timestamptz IS NULL OR a.occurred_at >= sqlc.narg(f
   AND (sqlc.narg(to_time)::timestamptz IS NULL OR a.occurred_at < sqlc.narg(to_time)::timestamptz)
   AND (sqlc.narg(actor_id)::bigint IS NULL OR a.user_id = sqlc.narg(actor_id)::bigint)
   AND (cardinality(@actions::text[]) = 0 OR a.action = ANY(@actions::text[]))
+  -- Divisi pelaku saat ini (O5); "Tanpa divisi" juga mencakup baris tanpa pelaku (Sistem, login gagal).
+  AND (sqlc.narg(division_id)::bigint IS NULL OR actor.division_id = sqlc.narg(division_id)::bigint)
+  AND (NOT @no_division::boolean OR actor.division_id IS NULL)
 ORDER BY a.occurred_at DESC, a.id DESC
 LIMIT @row_limit::int OFFSET @row_offset::int;

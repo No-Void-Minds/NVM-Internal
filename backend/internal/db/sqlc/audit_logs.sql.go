@@ -27,17 +27,22 @@ WHERE ($1::timestamptz IS NULL OR a.occurred_at >= $1::timestamptz)
   AND ($2::timestamptz IS NULL OR a.occurred_at < $2::timestamptz)
   AND ($3::bigint IS NULL OR a.user_id = $3::bigint)
   AND (cardinality($4::text[]) = 0 OR a.action = ANY($4::text[]))
+  -- Divisi pelaku saat ini (O5); "Tanpa divisi" juga mencakup baris tanpa pelaku (Sistem, login gagal).
+  AND ($5::bigint IS NULL OR actor.division_id = $5::bigint)
+  AND (NOT $6::boolean OR actor.division_id IS NULL)
 ORDER BY a.occurred_at DESC, a.id DESC
-LIMIT $6::int OFFSET $5::int
+LIMIT $8::int OFFSET $7::int
 `
 
 type ListAuditLogsParams struct {
-	FromTime  pgtype.Timestamptz
-	ToTime    pgtype.Timestamptz
-	ActorID   pgtype.Int8
-	Actions   []string
-	RowOffset int32
-	RowLimit  int32
+	FromTime   pgtype.Timestamptz
+	ToTime     pgtype.Timestamptz
+	ActorID    pgtype.Int8
+	Actions    []string
+	DivisionID pgtype.Int8
+	NoDivision bool
+	RowOffset  int32
+	RowLimit   int32
 }
 
 type ListAuditLogsRow struct {
@@ -65,6 +70,8 @@ func (q *Queries) ListAuditLogs(ctx context.Context, arg ListAuditLogsParams) ([
 		arg.ToTime,
 		arg.ActorID,
 		arg.Actions,
+		arg.DivisionID,
+		arg.NoDivision,
 		arg.RowOffset,
 		arg.RowLimit,
 	)

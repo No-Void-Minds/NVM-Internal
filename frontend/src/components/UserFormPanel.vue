@@ -15,10 +15,14 @@ const session = useSessionStore()
 const isEdit = computed(() => props.user !== null)
 // Pilihan peran dari assignable_roles server (aturan level revisi 63). Peran akun yang sedang diubah tetap tampil
 // walau tidak boleh diberikan pelaku, supaya form tidak diam-diam mengganti perannya; server tetap memeriksa.
+// Peran akun layanan tetap Manajer selama penandanya menyala (server menolak peran lain).
 const roles = computed(() =>
-  allRoles.filter((r) => session.user?.assignable_roles.includes(r) || r === props.user?.role),
+  props.user?.is_service
+    ? allRoles.filter((r) => r === props.user?.role)
+    : allRoles.filter((r) => session.user?.assignable_roles.includes(r) || r === props.user?.role),
 )
-const showDivision = computed(() => roleHasDivision(role.value))
+// Akun layanan berperan Manajer tetapi tidak berdivisi (O1), jadi pilihan divisinya disembunyikan juga.
+const showDivision = computed(() => roleHasDivision(role.value) && !props.user?.is_service)
 
 const name = ref('')
 const username = ref('')
@@ -173,7 +177,9 @@ const optionClass =
         </div>
       </fieldset>
 
-      <p v-if="!showDivision" class="text-sm text-ink-muted">{{ roleLabel(role) }} tidak terikat divisi.</p>
+      <p v-if="!showDivision" class="text-sm text-ink-muted">
+        {{ user?.is_service ? 'Akun layanan' : roleLabel(role) }} tidak terikat divisi.
+      </p>
       <fieldset v-else>
         <legend class="text-sm font-medium">Divisi</legend>
         <div class="mt-1 grid grid-cols-2 gap-2">

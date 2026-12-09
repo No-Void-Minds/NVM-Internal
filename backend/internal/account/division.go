@@ -3,6 +3,7 @@ package account
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -79,6 +80,17 @@ func (s *Service) SetDivisionActive(ctx context.Context, actor Actor, id int64, 
 		}
 		if d.IsActive == active {
 			return nil
+		}
+		// O5: divisi nonaktif tidak punya papan divisi dan tidak bisa dipilih, jadi anggotanya yang masih aktif
+		// dipindah atau dinonaktifkan dulu (jawaban 10).
+		if !active {
+			n, err := q.CountActiveDivisionUsers(ctx, id)
+			if err != nil {
+				return err
+			}
+			if n > 0 {
+				return invalid(fmt.Sprintf("Divisi %s masih punya %d akun aktif. Pindahkan atau nonaktifkan akunnya dulu di halaman Pengguna.", d.Name, n))
+			}
 		}
 		if err := q.SetDivisionActive(ctx, sqlc.SetDivisionActiveParams{ID: id, IsActive: active}); err != nil {
 			return err

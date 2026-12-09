@@ -59,6 +59,29 @@ const filtered = computed(() => {
       (!statusFilter.value || u.status === statusFilter.value),
   )
 })
+// O5: kelompok per divisi (urutan dari /divisions: aktif dulu, lalu nama), "Tanpa divisi" untuk Direksi, Admin,
+// dan akun layanan di akhir. Jumlah anggota dihitung dari semua akun, supaya filter terlihat memotong kelompoknya.
+type Group = { key: string; name: string; inactive: boolean; users: UserItem[]; total: number }
+const groups = computed<Group[]>(() => {
+  const byKey = new Map<string, Group>()
+  const add = (key: string, name: string, inactive: boolean) => {
+    if (!byKey.has(key)) byKey.set(key, { key, name, inactive, users: [], total: 0 })
+  }
+  for (const d of divisions.value) add(String(d.id), d.name, !d.is_active)
+  add('none', 'Tanpa divisi', false)
+  for (const u of users.value) {
+    const key = u.division_id === null ? 'none' : String(u.division_id)
+    add(key, u.division_name || `Divisi #${u.division_id}`, false)
+    byKey.get(key)!.total++
+  }
+  for (const u of filtered.value)
+    byKey.get(u.division_id === null ? 'none' : String(u.division_id))!.users.push(u)
+  return [...byKey.values()].filter((g) => g.users.length > 0)
+})
+function memberCount(g: Group): string {
+  return g.users.length === g.total ? `${g.total} anggota` : `${g.users.length} dari ${g.total} anggota`
+}
+
 // Kolom cari tidak dihitung: jumlah ini untuk tombol Filter yang dilipat di ponsel.
 const activeFilterCount = computed(
   () => [roleFilter.value, divisionFilter.value, statusFilter.value].filter((v) => v !== '').length,
@@ -409,21 +432,33 @@ const buttonSecondary =
       </div>
 
       <template v-else>
-        <!-- Tujuh kolom baru muat tanpa terpotong mulai sekitar 1024px; di bawah itu tiap akun jadi kartu. -->
+        <!-- Enam kolom baru muat tanpa terpotong mulai sekitar 1024px; di bawah itu tiap akun jadi kartu. -->
         <table class="mt-3 hidden w-full border-collapse border border-line bg-surface text-left lg:table">
           <thead class="border-b border-line text-sm text-ink-muted">
             <tr>
               <th scope="col" class="px-4 py-3 font-medium">Nama</th>
               <th scope="col" class="px-4 py-3 font-medium">Username</th>
               <th scope="col" class="px-4 py-3 font-medium">Peran</th>
-              <th scope="col" class="px-4 py-3 font-medium">Divisi</th>
               <th scope="col" class="px-4 py-3 font-medium">Status</th>
               <th scope="col" class="px-4 py-3 font-medium">Login terakhir</th>
               <th scope="col" class="px-4 py-3"><span class="sr-only">Aksi</span></th>
             </tr>
           </thead>
-          <tbody>
-            <tr v-for="u in filtered" :key="u.id" class="border-b border-line last:border-b-0">
+          <!-- Kepala kelompok menempel di atas layar saat digulir; halaman digulir di window, jadi top-0. -->
+          <tbody v-for="g in groups" :key="g.key" :data-group="g.key">
+            <tr>
+              <th
+                scope="colgroup"
+                colspan="6"
+                class="sticky top-0 z-10 border-y border-line bg-canvas px-4 py-2 text-left"
+                data-testid="user-group-head"
+              >
+                <span class="font-semibold">{{ g.name }}</span>
+                <span v-if="g.inactive" class="text-ink-muted">{{ ' ' }}(nonaktif)</span>
+                {{ ' ' }}<span class="ml-1 text-sm font-normal text-ink-muted">{{ memberCount(g) }}</span>
+              </th>
+            </tr>
+            <tr v-for="u in g.users" :key="u.id" class="border-b border-line last:border-b-0">
               <td class="px-4 py-2">
                 <span class="flex items-center gap-2">
                   <UserAvatar :user-id="u.id" :name="u.name" :avatar-id="u.avatar_id" size="sm" decorative />
@@ -433,9 +468,6 @@ const buttonSecondary =
               </td>
               <td class="px-4 py-2 text-ink-muted">{{ u.username }}</td>
               <td class="px-4 py-2">{{ roleLabel(u.role) }}</td>
-              <td class="px-4 py-2" :class="{ 'text-ink-muted': !u.division_name }">
-                {{ u.division_name || 'Tanpa divisi' }}
-              </td>
               <td class="px-4 py-2">
                 <span class="rounded-chip px-2 py-0.5 text-sm font-medium" :class="statusClass[u.status]">
                   {{ statusLabel[u.status] }}
@@ -451,28 +483,44 @@ const buttonSecondary =
           </tbody>
         </table>
 
-        <ul class="mt-3 space-y-3 lg:hidden">
-          <li v-for="u in filtered" :key="u.id" class="rounded-card border border-line bg-surface p-4">
-            <div class="flex items-start justify-between gap-3">
-              <UserAvatar :user-id="u.id" :name="u.name" :avatar-id="u.avatar_id" size="md" decorative />
-              <div class="min-w-0 flex-1">
-                <p class="font-medium">{{ u.name }} <AiBadge :user-id="u.id" class="align-middle" /></p>
-                <p class="break-words text-sm text-ink-muted">{{ u.username }}</p>
-              </div>
-              <RowMenu v-if="actionsFor(u).length" :items="actionsFor(u)" :label="`Aksi untuk ${u.name}`" />
-            </div>
-            <p class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-              <span class="rounded-chip px-2 py-0.5 font-medium" :class="statusClass[u.status]">
-                {{ statusLabel[u.status] }}
-              </span>
-              <span>{{ roleLabel(u.role) }}</span>
-              <span>{{ u.division_name || 'Tanpa divisi' }}</span>
-            </p>
-            <p class="mt-2 text-sm text-ink-muted">
-              Login terakhir: {{ u.last_login_at ? formatDateTime(u.last_login_at) : 'belum pernah' }}
-            </p>
-          </li>
-        </ul>
+        <div class="mt-3 lg:hidden">
+          <section v-for="g in groups" :key="g.key" :data-group="g.key" :aria-labelledby="`grup-${g.key}`">
+            <h2
+              :id="`grup-${g.key}`"
+              class="sticky top-0 z-10 flex flex-wrap items-baseline gap-x-2 bg-canvas py-2"
+              data-testid="user-group-head"
+            >
+              <span class="font-semibold">{{ g.name }}</span>
+              <span v-if="g.inactive" class="text-ink-muted">{{ ' ' }}(nonaktif)</span>
+              {{ ' ' }}<span class="text-sm font-normal text-ink-muted">{{ memberCount(g) }}</span>
+            </h2>
+            <ul class="space-y-3 pb-4">
+              <li v-for="u in g.users" :key="u.id" class="rounded-card border border-line bg-surface p-4">
+                <div class="flex items-start justify-between gap-3">
+                  <UserAvatar :user-id="u.id" :name="u.name" :avatar-id="u.avatar_id" size="md" decorative />
+                  <div class="min-w-0 flex-1">
+                    <p class="font-medium">{{ u.name }} <AiBadge :user-id="u.id" class="align-middle" /></p>
+                    <p class="break-words text-sm text-ink-muted">{{ u.username }}</p>
+                  </div>
+                  <RowMenu
+                    v-if="actionsFor(u).length"
+                    :items="actionsFor(u)"
+                    :label="`Aksi untuk ${u.name}`"
+                  />
+                </div>
+                <p class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                  <span class="rounded-chip px-2 py-0.5 font-medium" :class="statusClass[u.status]">
+                    {{ statusLabel[u.status] }}
+                  </span>
+                  <span>{{ roleLabel(u.role) }}</span>
+                </p>
+                <p class="mt-2 text-sm text-ink-muted">
+                  Login terakhir: {{ u.last_login_at ? formatDateTime(u.last_login_at) : 'belum pernah' }}
+                </p>
+              </li>
+            </ul>
+          </section>
+        </div>
       </template>
     </template>
 

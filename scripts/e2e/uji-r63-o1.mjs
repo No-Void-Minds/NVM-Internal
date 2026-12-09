@@ -3,7 +3,7 @@
 // menampilkan Direksi dan "Tanpa divisi", baris akun sendiri dan akun setara atau di atas tanpa menu; pilihan peran
 // di form mengikuti assignable_roles dan divisi disembunyikan untuk Direksi dan Admin; API menolak 403 dengan pesan
 // level; Manajer membuat SPV; dialog "Matikan akun layanan" meminta peran dan divisi; tata letak tanpa gulir
-// horizontal dan tap target 44 px; kontras "Tanpa divisi".
+// horizontal dan tap target 44 px; kontras teks jumlah di kepala kelompok "Tanpa divisi" (O5).
 //
 // Prasyarat di dev: DB sudah migrasi 000032 dan satu akun dijadikan Direksi dengan
 // `go run ./cmd/jadikan-direksi <username>` (dari backend). Akun uji "uji.spv" dibuat Manajer bila belum ada, kata
@@ -93,9 +93,11 @@ try {
     const own = rowOf(p, d.username).first();
     await own.waitFor({ timeout: 10000 });
     const ownText = await own.textContent();
-    expect(ownText.includes("Direksi") && ownText.includes("Tanpa divisi"), `${W} baris Direksi`, ownText);
+    // Sejak O5 "Tanpa divisi" menjadi kepala kelompok, bukan isi baris.
+    const group = p.locator('[data-group="none"]').filter({ visible: true }).first();
+    expect(ownText.includes("Direksi") && (await group.getByText(d.username).count()) > 0, `${W} baris Direksi di kelompok Tanpa divisi`, ownText);
     expect((await own.getByRole("button", { name: /Aksi/ }).count()) === 0, `${W} baris sendiri tanpa menu`, "menu tampil");
-    const muted = own.getByText("Tanpa divisi").first();
+    const muted = group.getByTestId("user-group-head").locator("span").last();
     const ratio = await contrastOf(muted);
     expect(ratio >= 4.5, `${W} kontras Tanpa divisi`, `${ratio.toFixed(2)}:1`);
     expect((await rowOf(p, me.admin.username).first().getByRole("button", { name: /Aksi/ }).count()) === 1, `${W} Direksi mengelola Admin`, "menu tidak tampil");

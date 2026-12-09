@@ -9,6 +9,17 @@ import (
 	"context"
 )
 
+const countActiveDivisionUsers = `-- name: CountActiveDivisionUsers :one
+SELECT count(*)::int FROM users WHERE division_id = $1::bigint AND is_active
+`
+
+func (q *Queries) CountActiveDivisionUsers(ctx context.Context, id int64) (int32, error) {
+	row := q.db.QueryRow(ctx, countActiveDivisionUsers, id)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createDivision = `-- name: CreateDivision :one
 INSERT INTO divisions (name) VALUES ($1) RETURNING id
 `

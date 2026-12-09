@@ -253,16 +253,31 @@ const buttonSecondary =
       :title="`Nonaktifkan divisi ${deactivateTarget?.name ?? ''}?`"
       @close="deactivateTarget = null"
     >
-      <p>
-        Divisi ini tidak bisa dipilih lagi untuk akun baru. {{ deactivateTarget?.active_users ?? 0 }} pengguna
-        aktif di dalamnya tetap di divisi ini.
+      <!-- O5: server menolak divisi yang masih berisi akun aktif, jadi alasannya ditampilkan sebelum mencoba. -->
+      <p v-if="deactivateTarget?.active_users" data-testid="division-blocked">
+        Divisi ini masih punya {{ deactivateTarget.active_users }} akun aktif. Pindahkan akun itu ke divisi
+        lain atau nonaktifkan dulu di halaman Pengguna, lalu nonaktifkan divisinya.
+      </p>
+      <p v-else>
+        Divisi ini tidak bisa dipilih lagi untuk akun baru, dan papan divisinya di Whiteboard tetap ada untuk
+        dibaca.
       </p>
       <p v-if="deactivateError" role="alert" class="mt-3 rounded-card bg-danger-bg p-3 text-sm text-danger">
         {{ deactivateError }}
       </p>
       <template #footer>
-        <button type="button" :class="buttonSecondary" @click="deactivateTarget = null">Batal</button>
+        <button type="button" :class="buttonSecondary" @click="deactivateTarget = null">
+          {{ deactivateTarget?.active_users ? 'Tutup' : 'Batal' }}
+        </button>
+        <RouterLink
+          v-if="deactivateTarget?.active_users"
+          to="/pengguna"
+          class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover active:translate-y-px"
+        >
+          Buka halaman Pengguna
+        </RouterLink>
         <button
+          v-else
           type="button"
           :disabled="deactivating"
           class="inline-flex min-h-11 items-center rounded-card bg-urgent px-4 font-medium text-on-urgent active:translate-y-px disabled:opacity-60"

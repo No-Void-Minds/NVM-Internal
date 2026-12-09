@@ -45,6 +45,7 @@ const categories: { value: AuditCategory; label: string }[] = [
 const monthFilter = ref('')
 const userFilter = ref<number | ''>('')
 const categoryFilter = ref<AuditCategory | ''>('')
+const divisionFilter = ref<number | 'none' | ''>('')
 const page = ref(1)
 
 const entries = ref<AuditEntry[]>([])
@@ -55,10 +56,9 @@ const loadState = ref<'loading' | 'ready' | 'error'>('loading')
 const loadError = ref('')
 let requestSeq = 0
 
-const hasFilter = computed(() => !!monthFilter.value || userFilter.value !== '' || !!categoryFilter.value)
-const activeFilterCount = computed(
-  () => [monthFilter.value, userFilter.value, categoryFilter.value].filter((v) => v !== '').length,
-)
+const filters = [monthFilter, userFilter, categoryFilter, divisionFilter]
+const activeFilterCount = computed(() => filters.filter((f) => f.value !== '').length)
+const hasFilter = computed(() => activeFilterCount.value > 0)
 
 function divisionName(id: number): string {
   return divisions.value.find((d) => d.id === id)?.name ?? `divisi #${id}`
@@ -82,6 +82,7 @@ async function load() {
       to: month?.end.toISOString(),
       userId: userFilter.value === '' ? undefined : userFilter.value,
       category: categoryFilter.value || undefined,
+      division: divisionFilter.value === '' ? undefined : divisionFilter.value,
     })
     if (seq !== requestSeq) return
     entries.value = res.entries
@@ -95,7 +96,7 @@ async function load() {
   }
 }
 
-watch([monthFilter, userFilter, categoryFilter], () => {
+watch(filters, () => {
   page.value = 1
   void load()
 })
@@ -109,6 +110,7 @@ function clearFilters() {
   monthFilter.value = ''
   userFilter.value = ''
   categoryFilter.value = ''
+  divisionFilter.value = ''
 }
 
 onMounted(async () => {
@@ -129,7 +131,7 @@ const pagerButton =
   <section>
     <PageHeader
       title="Audit Log"
-      description="Catatan siapa melakukan apa, kapan, dan dari alamat IP mana. Hanya bisa dibaca."
+      description="Catatan siapa melakukan apa, kapan, dan dari alamat IP mana. Hanya bisa dibaca. Filter divisi memakai divisi pelaku saat ini."
     />
 
     <FilterToolbar
@@ -150,6 +152,14 @@ const pagerButton =
         <select id="audit-user" v-model="userFilter" :class="filterControl">
           <option value="">Semua pengguna</option>
           <option v-for="u in users" :key="u.id" :value="u.id">{{ u.name }}</option>
+        </select>
+      </div>
+      <div>
+        <label for="audit-division" class="sr-only">Divisi pelaku</label>
+        <select id="audit-division" v-model="divisionFilter" :class="filterControl">
+          <option value="">Semua divisi</option>
+          <option v-for="d in divisions" :key="d.id" :value="d.id">{{ d.name }}</option>
+          <option value="none">Tanpa divisi</option>
         </select>
       </div>
       <div>

@@ -19,6 +19,8 @@ export type AuditFilter = {
   to?: string
   userId?: number
   category?: AuditCategory
+  // Divisi pelaku saat ini (O5); 'none' untuk Direksi, Admin, akun layanan, dan baris Sistem.
+  division?: number | 'none'
   page: number
 }
 
@@ -30,5 +32,6 @@ export function listAuditLogs(f: AuditFilter): Promise<AuditPage> {
   if (f.to) params.set('to', f.to)
   if (f.userId !== undefined) params.set('user_id', String(f.userId))
   if (f.category) params.set('category', f.category)
+  if (f.division !== undefined) params.set('division', String(f.division))
   return apiGet<AuditPage>(`/audit-logs?${params}`)
 }
