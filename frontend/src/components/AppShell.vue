@@ -5,6 +5,7 @@ import UserAvatar from './UserAvatar.vue'
 import ThemeToggle from './ThemeToggle.vue'
 import BrandLogo from './BrandLogo.vue'
 import NotificationBell from './NotificationBell.vue'
+import PushPrompt from './PushPrompt.vue'
 import { useSessionStore } from '../stores/session'
 import { useLogout } from '../composables/useLogout'
 import { roleLabel, type Role } from '../utils/roles'
@@ -239,6 +240,8 @@ const contentWidth = computed(() =>
         {{ logoutError }}
       </p>
     </header>
+
+    <PushPrompt :inner="[gutter, contentWidth]" />
 
     <!-- Padding bawah di mobile memberi ruang untuk bottom nav dan area aman layar. -->
     <!-- Rute kanvas (Whiteboard) mengisi sisa layar tanpa padding; tingginya diatur .wb-main di style.css. -->
