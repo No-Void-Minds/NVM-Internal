@@ -205,10 +205,10 @@ func CanLead(s Subject, division int64) bool {
 	return (s.Role == RoleManager || s.Role == RoleSPV) && s.Division != nil && *s.Division == division
 }
 
-// ModuleRole: peran yang dipakai aturan modul (task, Aktivitas, Timeline, Whiteboard) sampai tahap O2 sampai O4
-// memindahkan modul itu ke CanModify dan CanLead. Direksi memakai aturan Manajer (semua divisi, sama dengan
-// tujuan akhirnya). SPV memakai aturan Staf sampai O2, supaya SPV tidak mendapat hak Manajer di divisi lain
-// sebelum pembatasan per divisi ada.
+// ModuleRole: peran yang dipakai aturan Whiteboard sampai tahap O4 memindahkannya ke CanModify (task dan
+// Aktivitas pindah di O2, Timeline di O3). Direksi memakai aturan Manajer (semua divisi, sama dengan tujuan
+// akhirnya). SPV memakai aturan Staf, supaya SPV tidak mendapat hak Manajer di divisi lain sebelum pembatasan per
+// divisi ada.
 func ModuleRole(r Role) Role {
 	switch r {
 	case RoleDireksi:

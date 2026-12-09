@@ -13,7 +13,8 @@ import {
   type TimelineEvent,
 } from '../utils/timeline'
 
-// Satu form untuk Buat kartu dan Ubah (revisi 30). Hanya Manajer yang membukanya; backend tetap memeriksa haknya.
+// Satu form untuk Buat kartu dan Ubah (revisi 30). Dibuka bila server mengizinkan (can_write atau can_edit, per
+// divisi sejak revisi 63 O3); backend tetap memeriksa haknya.
 const props = defineProps<{
   open: boolean
   // null untuk kartu baru.
@@ -22,6 +23,8 @@ const props = defineProps<{
   date: string
   people: Person[] | null
   peopleError: string
+  // Divisi kartu baru (divisi yang dilihat atau divisi sendiri). Kartu lama tetap di divisinya.
+  division?: number
 }>()
 const emit = defineEmits<{ close: []; saved: [date: string, message: string] }>()
 
@@ -54,11 +57,14 @@ watch(
 )
 
 const isAbsence = computed(() => category.value === 'kehadiran')
-// Akun yang sudah nonaktif tetap tampil di pilihan saat mengubah kartu lamanya, supaya pilihannya tidak kosong.
+// Orang di kartu lama yang sudah nonaktif atau pindah divisi tetap tampil di pilihan saat mengubah kartunya,
+// supaya pilihannya tidak kosong. Server tetap menolak menyimpannya bila akunnya nonaktif atau divisinya lain.
 const options = computed(() => {
   const list = props.people ?? []
   const u = props.event?.user
-  return u && !list.some((p) => p.id === u.id) ? [{ id: u.id, name: `${u.name} (nonaktif)` }, ...list] : list
+  return u && !list.some((p) => p.id === u.id)
+    ? [{ id: u.id, name: `${u.name} (nonaktif atau pindah divisi)` }, ...list]
+    : list
 })
 
 async function submit() {
@@ -72,6 +78,7 @@ async function submit() {
     end_date: endDate.value,
     user_id: isAbsence.value ? userId.value : 0,
     absence_type: isAbsence.value ? absence.value : '',
+    division_id: props.event ? undefined : props.division,
   }
   try {
     if (props.event) await updateTimelineEvent(props.event.id, input)

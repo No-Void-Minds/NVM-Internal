@@ -20,8 +20,8 @@ func subjectOf(u sqlc.GetSessionUserRow) access.Subject {
 	return access.Subject{ID: u.ID, Role: u.Role, Division: division, Service: u.IsService}
 }
 
-// moduleRole: peran untuk aturan task, Aktivitas, Timeline, dan Whiteboard sampai modul itu pindah ke aturan per
-// divisi (tahap O2 sampai O4). Lihat access.ModuleRole.
+// moduleRole: peran untuk aturan Whiteboard sampai modul itu pindah ke aturan per divisi (tahap O4). Lihat
+// access.ModuleRole.
 func moduleRole(c *gin.Context) access.Role {
 	return access.ModuleRole(currentUser(c).Role)
 }

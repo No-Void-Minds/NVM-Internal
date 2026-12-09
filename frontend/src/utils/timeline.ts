@@ -18,6 +18,10 @@ export type TimelineEvent = {
   user: { id: number; name: string } | null
   absence_type: AbsenceType | null
   absence_label?: string
+  // Revisi 63 O3: divisi entri dan hak ubah per entri dari server.
+  division_id: number
+  division_name: string
+  can_edit: boolean
 }
 
 export const categories: TimelineCategory[] = ['launching', 'produksi', 'kehadiran']

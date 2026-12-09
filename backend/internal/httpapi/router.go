@@ -207,7 +207,7 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 	app.PUT("/todos/:todoId", s.renameTodo)
 	app.PUT("/todos/:todoId/done", s.setTodoDone)
 	app.DELETE("/todos/:todoId", s.deleteTodo)
-	// Timeline (revisi 30). Semua yang login membaca; hanya Manajer menulis, diperiksa di timeline.Service.
+	// Timeline (revisi 30). Semua yang login membaca; hak tulis per divisi diperiksa di timeline.Service (revisi 63 O3).
 	app.GET("/timeline/events", s.listTimelineEvents)
 	app.POST("/timeline/events", s.createTimelineEvent)
 	app.PUT("/timeline/events/:id", s.updateTimelineEvent)

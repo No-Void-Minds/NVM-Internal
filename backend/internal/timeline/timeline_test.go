@@ -23,8 +23,9 @@ func TestCleanRentang(t *testing.T) {
 		{"tanpa mulai", EventInput{Category: "produksi", Title: "Syuting"}, false, false},
 		{"jenis salah", EventInput{Category: "rapat", Title: "Syuting", StartDate: "2026-11-10"}, false, false},
 	}
+	division := int64(1)
 	for _, c := range cases {
-		got, err := s.clean(context.Background(), nil, c.in)
+		got, err := s.clean(context.Background(), nil, c.in, &division)
 		if (err == nil) != c.ok {
 			t.Errorf("%s: err %v, mau lolos %v", c.name, err, c.ok)
 			continue
@@ -32,6 +33,15 @@ func TestCleanRentang(t *testing.T) {
 		if c.ok && got.end.Valid == c.singleD {
 			t.Errorf("%s: end_date terisi %v", c.name, got.end.Valid)
 		}
+	}
+}
+
+// Launching dan produksi tanpa divisi (Direksi atau AI yang tidak memilih) ditolak 400 (revisi 63 O3).
+func TestCleanTanpaDivisi(t *testing.T) {
+	_, err := (&Service{}).clean(context.Background(), nil,
+		EventInput{Category: "launching", Title: "Rilis", StartDate: "2026-11-10"}, nil)
+	if err == nil || err.Error() != "Pilih divisi kartu ini." {
+		t.Errorf("err %v, mau Pilih divisi kartu ini.", err)
 	}
 }
 

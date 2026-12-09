@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref, useId } from 'vue'
+import { nextTick, ref, useId, watch } from 'vue'
 import { ApiError } from '../api/client'
 import {
   createTimelineNote,
@@ -11,11 +11,14 @@ import {
 } from '../api/timeline'
 
 // Important Notes (revisi 30). Sengaja dibedakan dari kartu krem To Do: garis tebal urgent, latar danger-bg, dan
-// tanda Penting, supaya terbaca sebagai pengumuman wajib dibaca, bukan catatan pribadi. Hanya Manajer (can_write
-// dari server) yang menambah, mengubah, menghapus, dan mengurutkan.
+// tanda Penting, supaya terbaca sebagai pengumuman wajib dibaca, bukan catatan pribadi. Per divisi sejak revisi 63
+// O3: can_write (tambah) untuk divisi yang dilihat, can_edit per catatan, dan can_reorder hanya saat melihat satu
+// divisi karena urutan berlaku per divisi. Semua dari server.
+const props = defineProps<{ division?: number }>()
 const uid = useId()
 const notes = ref<TimelineNote[]>([])
 const canWrite = ref(false)
+const canReorder = ref(false)
 const state = ref<'loading' | 'error' | 'ok'>('loading')
 const error = ref('')
 const busy = ref(false)
@@ -31,15 +34,16 @@ const listEl = ref<HTMLElement | null>(null)
 async function load() {
   state.value = 'loading'
   try {
-    const res = await listTimelineNotes()
+    const res = await listTimelineNotes(props.division)
     notes.value = res.notes
     canWrite.value = res.can_write
+    canReorder.value = res.can_reorder
     state.value = 'ok'
   } catch {
     state.value = 'error'
   }
 }
-onMounted(load)
+watch(() => props.division, load, { immediate: true })
 
 function fail(e: unknown, fallback: string) {
   error.value = e instanceof ApiError ? e.message : fallback
@@ -105,7 +109,10 @@ function move(i: number, dir: -1 | 1) {
   notes.value = next
   return run(async () => {
     try {
-      await reorderTimelineNotes(next.map((n) => n.id))
+      await reorderTimelineNotes(
+        next.map((n) => n.id),
+        props.division,
+      )
     } catch (e) {
       notes.value = before
       throw e
@@ -117,7 +124,7 @@ function move(i: number, dir: -1 | 1) {
 
 function add() {
   return run(async () => {
-    await createTimelineNote(newTitle.value, newBody.value)
+    await createTimelineNote(newTitle.value, newBody.value, props.division)
     newTitle.value = ''
     newBody.value = ''
     await load()
@@ -214,11 +221,12 @@ const icon = 'size-5'
             </div>
           </form>
           <template v-else>
+            <p v-if="division === undefined" class="text-xs text-ink-muted">{{ n.division_name }}</p>
             <p class="font-semibold [overflow-wrap:anywhere]">{{ n.title }}</p>
             <p v-if="n.body" class="mt-0.5 text-sm whitespace-pre-line [overflow-wrap:anywhere]">
               {{ n.body }}
             </p>
-            <div v-if="canWrite" class="mt-1 flex flex-wrap items-center gap-1">
+            <div v-if="n.can_edit" class="mt-1 flex flex-wrap items-center gap-1">
               <template v-if="confirming === n.id">
                 <p class="w-full text-sm">Hapus catatan ini?</p>
                 <button
@@ -250,7 +258,7 @@ const icon = 'size-5'
                   Hapus
                 </button>
                 <button
-                  v-if="i > 0"
+                  v-if="canReorder && i > 0"
                   type="button"
                   :data-note-move="`${n.id}-up`"
                   :disabled="busy"
@@ -272,7 +280,7 @@ const icon = 'size-5'
                   </svg>
                 </button>
                 <button
-                  v-if="i < notes.length - 1"
+                  v-if="canReorder && i < notes.length - 1"
                   type="button"
                   :data-note-move="`${n.id}-down`"
                   :disabled="busy"

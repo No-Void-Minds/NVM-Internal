@@ -359,6 +359,10 @@ type OrgCommerce struct {
 	ID int64
 }
 
+type OrgCommerceTl struct {
+	ID int64
+}
+
 type OrgMigrationBackup struct {
 	Tbl   string
 	RowID string
@@ -468,18 +472,20 @@ type TimelineEvent struct {
 	CreatedAt   pgtype.Timestamptz
 	UpdatedAt   pgtype.Timestamptz
 	IsDeleted   bool
+	DivisionID  int64
 }
 
 type TimelineNote struct {
-	ID        int64
-	Title     string
-	Body      string
-	Position  int32
-	CreatedBy int64
-	UpdatedBy int64
-	CreatedAt pgtype.Timestamptz
-	UpdatedAt pgtype.Timestamptz
-	IsDeleted bool
+	ID         int64
+	Title      string
+	Body       string
+	Position   int32
+	CreatedBy  int64
+	UpdatedBy  int64
+	CreatedAt  pgtype.Timestamptz
+	UpdatedAt  pgtype.Timestamptz
+	IsDeleted  bool
+	DivisionID int64
 }
 
 type User struct {

@@ -2702,7 +2702,21 @@ async function checkTimeline(width) {
     await audit(page, errors, where("popover Manajer"));
     await page.keyboard.press("Escape");
 
-    // Staf: tanpa tombol tulis, dan alasan kehadiran Manajer disembunyikan server.
+    // Staf: tanpa tombol tulis, dan alasan kehadiran Manajer disembunyikan server. Akses tambahan staf.uji
+    // (revisi 38) bisa menyala di data dev, jadi dimatikan selama cek ini lalu dikembalikan ke nilai aslinya.
+    const stafApi = await apiAs("staf");
+    const stafRow = (await mgr.call("GET", "/users")).body.users.find(
+      (u) => u.id === stafApi.me.id,
+    );
+    await stafApi.ctx.close();
+    const aksesStaf = (access) =>
+      mgr.call("PUT", `/users/${stafRow.id}`, {
+        name: stafRow.name,
+        role: stafRow.role,
+        division_id: stafRow.division_id,
+        ...access,
+      });
+    await aksesStaf({ can_manage_timeline: false, can_manage_notes: false });
     const s = await open("staf", width, "terang");
     try {
       await s.page.goto(BASE + "/timeline");
@@ -2745,6 +2759,10 @@ async function checkTimeline(width) {
       await lebarAman(s.page, "staf");
       await audit(s.page, s.errors, where("popover Staf"));
     } finally {
+      await aksesStaf({
+        can_manage_timeline: stafRow.can_manage_timeline,
+        can_manage_notes: stafRow.can_manage_notes,
+      });
       await s.ctx.close();
     }
 
@@ -3571,18 +3589,19 @@ async function checkAkses(width) {
         `centang "${label}" tidak ada atau mati`,
       );
     }
-    // Ganti peran ke Manajer di form (tanpa menyimpan): keduanya tercentang dan nonaktif.
-    await dlg.locator("label", { hasText: "Manajer" }).first().click();
+    // Ganti peran ke SPV di form (tanpa menyimpan): keduanya tercentang dan nonaktif. Sejak revisi 63 Manajer
+    // tidak lagi boleh memberi peran Manajer (O1), dan SPV punya kedua akses dari perannya (O3).
+    await dlg.locator("label", { hasText: "SPV" }).first().click();
     expect(
-      (await dlg.getByText("Manajer selalu punya akses ini.").count()) === 1,
-      "drawer Manajer",
-      "teks Manajer tidak tampil",
+      (await dlg.getByText("SPV selalu punya akses ini di divisinya.").count()) === 1,
+      "drawer SPV",
+      "teks SPV tidak tampil",
     );
     const mbox = dlg.getByRole("checkbox", { name: /Kelola Timeline/ });
     expect(
       (await mbox.isDisabled()) && (await mbox.isChecked()),
-      "drawer Manajer",
-      "centang Manajer tidak tercentang dan nonaktif",
+      "drawer SPV",
+      "centang SPV tidak tercentang dan nonaktif",
     );
     await audit(m.page, m.errors, where("drawer"));
     await m.page.keyboard.press("Escape");
@@ -3727,10 +3746,13 @@ async function checkBeranda(width) {
     const labels = (await nav.getByRole("link").allTextContents()).map((t) =>
       t.trim(),
     );
+    // Whiteboard (W1) hanya di top bar mulai 1280 px; di bawahnya ada di menu Lainnya.
     const mau =
-      width >= 768
-        ? ["Timeline", "Task", "Aktivitas", "Arsip", "Profil"]
-        : ["Timeline", "Task", "Arsip"];
+      width >= 1280
+        ? ["Timeline", "Task", "Aktivitas", "Whiteboard", "Arsip", "Profil"]
+        : width >= 768
+          ? ["Timeline", "Task", "Aktivitas", "Arsip", "Profil"]
+          : ["Timeline", "Task", "Arsip"];
     expect(
       JSON.stringify(labels) === JSON.stringify(mau),
       "urutan",

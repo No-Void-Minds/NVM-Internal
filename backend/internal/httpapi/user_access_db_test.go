@@ -85,11 +85,14 @@ func TestAksesTambahanPerPengguna(t *testing.T) {
 		t.Fatalf("Manajer: event %d catatan %d, mau 201", ev, nt)
 	}
 
-	// Staf yang dijadikan SPV kehilangan akses tersimpannya: di tahap O1 akses tambahan hanya untuk Staf (CHECK
-	// users_access_staff_only). Manajer tidak lagi boleh memberi peran Manajer (revisi 63).
+	// Staf yang dijadikan SPV kehilangan akses tersimpannya (CHECK users_access_staff_only), tetapi sejak revisi 63
+	// O3 SPV punya kedua akses dari perannya, seperti Manajer. Manajer tidak lagi boleh memberi peran Manajer.
 	setAccess(tm.picID, "staf.a", "spv", "")
 	var stored bool
 	if err := tm.pool.QueryRow(ctx, `SELECT can_manage_notes FROM users WHERE id = $1`, tm.picID).Scan(&stored); err != nil || stored {
 		t.Fatalf("akses tersimpan untuk SPV: %v err %v", stored, err)
+	}
+	if ev, nt := write(tm.pic); ev != http.StatusCreated || nt != http.StatusCreated {
+		t.Fatalf("SPV: event %d catatan %d, mau 201", ev, nt)
 	}
 }

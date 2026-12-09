@@ -11,6 +11,8 @@ import TimelineMarker from '../components/TimelineMarker.vue'
 import { ApiError } from '../api/client'
 import { listPeople, type Person } from '../api/board'
 import { listTimelineEvents } from '../api/timeline'
+import { listDivisions, type DivisionItem } from '../api/divisions'
+import { useSessionStore } from '../stores/session'
 import { officeToday } from '../utils/recurrence'
 import {
   categories,
@@ -23,9 +25,11 @@ import {
 } from '../utils/timeline'
 
 // Timeline (revisi 30): kalender bersama launching, produksi, dan kehadiran, plus Important Notes. Semua peran
-// membaca; tombol tulis hanya muncul bila server mengirim can_write (Manajer).
+// membaca semua divisi; tombol tulis mengikuti server: can_write untuk kartu baru di divisi yang dilihat, can_edit
+// per entri (revisi 63 O3).
 const route = useRoute()
 const router = useRouter()
+const session = useSessionStore()
 const today = officeToday()
 const thisMonth = today.slice(0, 7)
 
@@ -33,6 +37,29 @@ const month = computed(() => (isMonth(route.query.bulan) ? route.query.bulan : t
 function goMonth(m: string) {
   router.replace({ query: { ...route.query, bulan: m === thisMonth ? undefined : m } })
 }
+
+// ?divisi=<id> seperti halaman Aktivitas. Tanpa parameter berarti divisi sendiri; divisi=semua untuk semua divisi.
+// Akun tanpa divisi (Direksi, Admin, AI) melihat semua divisi sebagai bawaan.
+const ownDivision = computed(() => session.user?.division_id ?? null)
+const divisionFilter = computed<number | undefined>(() => {
+  const v = route.query.divisi
+  if (v === 'semua') return undefined
+  const n = Number(v)
+  return Number.isInteger(n) && n > 0 ? n : (ownDivision.value ?? undefined)
+})
+const allDivisions = computed(() => (ownDivision.value ? 'semua' : ''))
+function pickDivision(v: string) {
+  router.replace({
+    query: { ...route.query, divisi: v === String(ownDivision.value) || v === '' ? undefined : v },
+  })
+}
+// Divisi kartu baru: divisi yang dilihat, atau divisi sendiri saat melihat semua divisi.
+const targetDivision = computed(() => divisionFilter.value ?? ownDivision.value ?? undefined)
+const divisions = ref<DivisionItem[]>([])
+// Daftar divisi hanya pelengkap filter; kalau gagal, kalender tetap tampil.
+listDivisions()
+  .then((d) => (divisions.value = d))
+  .catch(() => (divisions.value = []))
 
 const events = shallowRef<TimelineEvent[]>([])
 const canWrite = ref(false)
@@ -46,7 +73,7 @@ async function load() {
   abort = ctrl
   state.value = 'loading'
   try {
-    const res = await listTimelineEvents(month.value, ctrl.signal)
+    const res = await listTimelineEvents(month.value, divisionFilter.value, ctrl.signal)
     events.value = res.events
     canWrite.value = res.can_write
     state.value = 'ok'
@@ -57,7 +84,7 @@ async function load() {
     state.value = 'error'
   }
 }
-watch(month, load, { immediate: true })
+watch([month, divisionFilter], load, { immediate: true })
 onBeforeUnmount(() => abort?.abort())
 
 // Filter kategori: tiga toggle, bawaan semua menyala. Hanya menyaring tampilan grid dan agenda; popover tanggal
@@ -109,6 +136,11 @@ const createBtn = ref<HTMLButtonElement | null>(null)
 const notice = ref('')
 
 const people = ref<Person[] | null>(null)
+// Kehadiran hanya untuk anggota divisi kartu itu (divisi kartu lama, atau divisi tujuan kartu baru).
+const panelPeople = computed(() => {
+  const d = panelEvent.value?.division_id ?? targetDivision.value
+  return people.value?.filter((p) => p.division_id === d) ?? null
+})
 const peopleError = ref('')
 async function loadPeople() {
   if (people.value) return
@@ -212,6 +244,19 @@ const navBtn =
           </div>
         </div>
 
+        <div>
+          <label for="timeline-divisi" class="sr-only">Divisi</label>
+          <select
+            id="timeline-divisi"
+            class="block min-h-11 w-full min-w-0 rounded-card border border-line bg-surface px-3 sm:w-auto"
+            :value="divisionFilter ?? allDivisions"
+            @change="pickDivision(($event.target as HTMLSelectElement).value)"
+          >
+            <option :value="allDivisions">Semua divisi</option>
+            <option v-for="d in divisions" :key="d.id" :value="d.id">{{ d.name }}</option>
+          </select>
+        </div>
+
         <div role="group" aria-label="Tampilkan kategori" class="flex flex-wrap gap-2">
           <button
             v-for="c in categories"
@@ -280,7 +325,13 @@ const navBtn =
         >
           Buat kartu
         </button>
-        <TimelineNotes />
+        <p
+          v-else-if="state === 'ok' && divisionFilter === undefined && session.user?.modify_all"
+          class="text-sm text-ink-muted"
+        >
+          Pilih satu divisi di filter untuk membuat kartu.
+        </p>
+        <TimelineNotes :division="divisionFilter" />
       </aside>
     </div>
 
@@ -289,6 +340,7 @@ const navBtn =
       :trigger="popTrigger"
       :events="events"
       :can-write="canWrite"
+      :show-division="divisionFilter === undefined"
       @close="closeDay"
       @add="(d) => openPanel(null, d, d)"
       @edit="(ev) => openPanel(ev, ev.start_date, popDate)"
@@ -298,8 +350,9 @@ const navBtn =
       :open="panelOpen"
       :event="panelEvent"
       :date="panelDate"
-      :people="people"
+      :people="panelPeople"
       :people-error="peopleError"
+      :division="targetDivision"
       @close="closePanel"
       @saved="onSaved"
     />

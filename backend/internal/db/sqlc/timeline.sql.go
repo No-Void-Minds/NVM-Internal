@@ -12,22 +12,27 @@ import (
 )
 
 const countTimelineNotes = `-- name: CountTimelineNotes :one
-SELECT count(*) FROM timeline_notes WHERE NOT is_deleted
+SELECT count(*) FROM timeline_notes WHERE NOT is_deleted AND division_id = $1
 `
 
-func (q *Queries) CountTimelineNotes(ctx context.Context) (int64, error) {
-	row := q.db.QueryRow(ctx, countTimelineNotes)
+func (q *Queries) CountTimelineNotes(ctx context.Context, divisionID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countTimelineNotes, divisionID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
 }
 
 const countTimelineNotesIn = `-- name: CountTimelineNotesIn :one
-SELECT count(*) FROM timeline_notes WHERE NOT is_deleted AND id = ANY($1::bigint[])
+SELECT count(*) FROM timeline_notes WHERE NOT is_deleted AND division_id = $1 AND id = ANY($2::bigint[])
 `
 
-func (q *Queries) CountTimelineNotesIn(ctx context.Context, ids []int64) (int64, error) {
-	row := q.db.QueryRow(ctx, countTimelineNotesIn, ids)
+type CountTimelineNotesInParams struct {
+	DivisionID int64
+	Ids        []int64
+}
+
+func (q *Queries) CountTimelineNotesIn(ctx context.Context, arg CountTimelineNotesInParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countTimelineNotesIn, arg.DivisionID, arg.Ids)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -67,6 +72,23 @@ func (q *Queries) DeleteTimelineNote(ctx context.Context, arg DeleteTimelineNote
 	return result.RowsAffected(), nil
 }
 
+const getActiveUserDivision = `-- name: GetActiveUserDivision :one
+SELECT name, division_id FROM users WHERE id = $1 AND is_active
+`
+
+type GetActiveUserDivisionRow struct {
+	Name       string
+	DivisionID pgtype.Int8
+}
+
+// Kehadiran disimpan di divisi orangnya saat ditulis (revisi 63 O3).
+func (q *Queries) GetActiveUserDivision(ctx context.Context, id int64) (GetActiveUserDivisionRow, error) {
+	row := q.db.QueryRow(ctx, getActiveUserDivision, id)
+	var i GetActiveUserDivisionRow
+	err := row.Scan(&i.Name, &i.DivisionID)
+	return i, err
+}
+
 const getActiveUserName = `-- name: GetActiveUserName :one
 SELECT name FROM users WHERE id = $1 AND is_active
 `
@@ -79,7 +101,7 @@ func (q *Queries) GetActiveUserName(ctx context.Context, id int64) (string, erro
 }
 
 const getTimelineEvent = `-- name: GetTimelineEvent :one
-SELECT id, category, title, description, start_date, end_date, user_id, absence_type
+SELECT id, category, title, description, start_date, end_date, user_id, absence_type, division_id
 FROM timeline_events WHERE id = $1 AND NOT is_deleted
 FOR UPDATE
 `
@@ -93,6 +115,7 @@ type GetTimelineEventRow struct {
 	EndDate     pgtype.Date
 	UserID      pgtype.Int8
 	AbsenceType NullAbsenceType
+	DivisionID  int64
 }
 
 func (q *Queries) GetTimelineEvent(ctx context.Context, id int64) (GetTimelineEventRow, error) {
@@ -107,32 +130,39 @@ func (q *Queries) GetTimelineEvent(ctx context.Context, id int64) (GetTimelineEv
 		&i.EndDate,
 		&i.UserID,
 		&i.AbsenceType,
+		&i.DivisionID,
 	)
 	return i, err
 }
 
 const getTimelineNote = `-- name: GetTimelineNote :one
-SELECT id, title, body FROM timeline_notes WHERE id = $1 AND NOT is_deleted FOR UPDATE
+SELECT id, title, body, division_id FROM timeline_notes WHERE id = $1 AND NOT is_deleted FOR UPDATE
 `
 
 type GetTimelineNoteRow struct {
-	ID    int64
-	Title string
-	Body  string
+	ID         int64
+	Title      string
+	Body       string
+	DivisionID int64
 }
 
 func (q *Queries) GetTimelineNote(ctx context.Context, id int64) (GetTimelineNoteRow, error) {
 	row := q.db.QueryRow(ctx, getTimelineNote, id)
 	var i GetTimelineNoteRow
-	err := row.Scan(&i.ID, &i.Title, &i.Body)
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.Body,
+		&i.DivisionID,
+	)
 	return i, err
 }
 
 const insertTimelineEvent = `-- name: InsertTimelineEvent :one
 INSERT INTO timeline_events (category, title, description, start_date, end_date, user_id, absence_type,
-                             created_by, updated_by)
+                             division_id, created_by, updated_by)
 VALUES ($1, $2, $3, $4, $5,
-        $6, $7, $8, $8)
+        $6, $7, $8, $9, $9)
 RETURNING id
 `
 
@@ -144,6 +174,7 @@ type InsertTimelineEventParams struct {
 	EndDate     pgtype.Date
 	UserID      pgtype.Int8
 	AbsenceType NullAbsenceType
+	DivisionID  int64
 	ActorID     int64
 }
 
@@ -156,6 +187,7 @@ func (q *Queries) InsertTimelineEvent(ctx context.Context, arg InsertTimelineEve
 		arg.EndDate,
 		arg.UserID,
 		arg.AbsenceType,
+		arg.DivisionID,
 		arg.ActorID,
 	)
 	var id int64
@@ -164,16 +196,17 @@ func (q *Queries) InsertTimelineEvent(ctx context.Context, arg InsertTimelineEve
 }
 
 const insertTimelineNote = `-- name: InsertTimelineNote :one
-INSERT INTO timeline_notes (title, body, position, created_by, updated_by)
-VALUES ($1, $2, $3, $4, $4)
+INSERT INTO timeline_notes (title, body, position, division_id, created_by, updated_by)
+VALUES ($1, $2, $3, $4, $5, $5)
 RETURNING id
 `
 
 type InsertTimelineNoteParams struct {
-	Title    string
-	Body     string
-	Position int32
-	ActorID  int64
+	Title      string
+	Body       string
+	Position   int32
+	DivisionID int64
+	ActorID    int64
 }
 
 func (q *Queries) InsertTimelineNote(ctx context.Context, arg InsertTimelineNoteParams) (int64, error) {
@@ -181,6 +214,7 @@ func (q *Queries) InsertTimelineNote(ctx context.Context, arg InsertTimelineNote
 		arg.Title,
 		arg.Body,
 		arg.Position,
+		arg.DivisionID,
 		arg.ActorID,
 	)
 	var id int64
@@ -190,36 +224,41 @@ func (q *Queries) InsertTimelineNote(ctx context.Context, arg InsertTimelineNote
 
 const listTimelineEvents = `-- name: ListTimelineEvents :many
 SELECT e.id, e.category, e.title, e.description, e.start_date, e.end_date, e.user_id, e.absence_type,
-       u.name AS user_name
+       e.division_id, d.name AS division_name, u.name AS user_name
 FROM timeline_events e
+JOIN divisions d ON d.id = e.division_id
 LEFT JOIN users u ON u.id = e.user_id
 WHERE NOT e.is_deleted
   AND e.start_date <= $1::date
   AND coalesce(e.end_date, e.start_date) >= $2::date
+  AND ($3::bigint IS NULL OR e.division_id = $3)
 ORDER BY e.start_date, e.category, e.id
 `
 
 type ListTimelineEventsParams struct {
 	ToDate   pgtype.Date
 	FromDate pgtype.Date
+	Division pgtype.Int8
 }
 
 type ListTimelineEventsRow struct {
-	ID          int64
-	Category    TimelineCategory
-	Title       pgtype.Text
-	Description pgtype.Text
-	StartDate   pgtype.Date
-	EndDate     pgtype.Date
-	UserID      pgtype.Int8
-	AbsenceType NullAbsenceType
-	UserName    pgtype.Text
+	ID           int64
+	Category     TimelineCategory
+	Title        pgtype.Text
+	Description  pgtype.Text
+	StartDate    pgtype.Date
+	EndDate      pgtype.Date
+	UserID       pgtype.Int8
+	AbsenceType  NullAbsenceType
+	DivisionID   int64
+	DivisionName string
+	UserName     pgtype.Text
 }
 
 // Semua event yang beririsan dengan rentang [from, to], termasuk event rentang yang mulai sebelum from atau
-// berakhir sesudah to. end_date NULL berarti satu hari.
+// berakhir sesudah to. end_date NULL berarti satu hari. division NULL berarti semua divisi (revisi 63 O3).
 func (q *Queries) ListTimelineEvents(ctx context.Context, arg ListTimelineEventsParams) ([]ListTimelineEventsRow, error) {
-	rows, err := q.db.Query(ctx, listTimelineEvents, arg.ToDate, arg.FromDate)
+	rows, err := q.db.Query(ctx, listTimelineEvents, arg.ToDate, arg.FromDate, arg.Division)
 	if err != nil {
 		return nil, err
 	}
@@ -236,6 +275,8 @@ func (q *Queries) ListTimelineEvents(ctx context.Context, arg ListTimelineEvents
 			&i.EndDate,
 			&i.UserID,
 			&i.AbsenceType,
+			&i.DivisionID,
+			&i.DivisionName,
 			&i.UserName,
 		); err != nil {
 			return nil, err
@@ -249,17 +290,25 @@ func (q *Queries) ListTimelineEvents(ctx context.Context, arg ListTimelineEvents
 }
 
 const listTimelineNotes = `-- name: ListTimelineNotes :many
-SELECT id, title, body FROM timeline_notes WHERE NOT is_deleted ORDER BY position, id
+SELECT n.id, n.title, n.body, n.division_id, d.name AS division_name
+FROM timeline_notes n
+JOIN divisions d ON d.id = n.division_id
+WHERE NOT n.is_deleted
+  AND ($1::bigint IS NULL OR n.division_id = $1)
+ORDER BY d.name, n.division_id, n.position, n.id
 `
 
 type ListTimelineNotesRow struct {
-	ID    int64
-	Title string
-	Body  string
+	ID           int64
+	Title        string
+	Body         string
+	DivisionID   int64
+	DivisionName string
 }
 
-func (q *Queries) ListTimelineNotes(ctx context.Context) ([]ListTimelineNotesRow, error) {
-	rows, err := q.db.Query(ctx, listTimelineNotes)
+// division NULL berarti semua divisi, dikelompokkan per divisi karena urutan position berlaku per divisi.
+func (q *Queries) ListTimelineNotes(ctx context.Context, division pgtype.Int8) ([]ListTimelineNotesRow, error) {
+	rows, err := q.db.Query(ctx, listTimelineNotes, division)
 	if err != nil {
 		return nil, err
 	}
@@ -267,7 +316,13 @@ func (q *Queries) ListTimelineNotes(ctx context.Context) ([]ListTimelineNotesRow
 	items := []ListTimelineNotesRow{}
 	for rows.Next() {
 		var i ListTimelineNotesRow
-		if err := rows.Scan(&i.ID, &i.Title, &i.Body); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Body,
+			&i.DivisionID,
+			&i.DivisionName,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -278,12 +333,22 @@ func (q *Queries) ListTimelineNotes(ctx context.Context) ([]ListTimelineNotesRow
 	return items, nil
 }
 
-const nextTimelineNotePosition = `-- name: NextTimelineNotePosition :one
-SELECT coalesce(max(position) + 1, 0)::int FROM timeline_notes WHERE NOT is_deleted
+const lockTimelineNotes = `-- name: LockTimelineNotes :exec
+SELECT id FROM timeline_notes WHERE NOT is_deleted AND division_id = $1 FOR UPDATE
 `
 
-func (q *Queries) NextTimelineNotePosition(ctx context.Context) (int32, error) {
-	row := q.db.QueryRow(ctx, nextTimelineNotePosition)
+// Mengunci catatan satu divisi supaya dua pengurutan bersamaan berjalan bergiliran.
+func (q *Queries) LockTimelineNotes(ctx context.Context, divisionID int64) error {
+	_, err := q.db.Exec(ctx, lockTimelineNotes, divisionID)
+	return err
+}
+
+const nextTimelineNotePosition = `-- name: NextTimelineNotePosition :one
+SELECT coalesce(max(position) + 1, 0)::int FROM timeline_notes WHERE NOT is_deleted AND division_id = $1
+`
+
+func (q *Queries) NextTimelineNotePosition(ctx context.Context, divisionID int64) (int32, error) {
+	row := q.db.QueryRow(ctx, nextTimelineNotePosition, divisionID)
 	var column_1 int32
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -307,8 +372,8 @@ const updateTimelineEvent = `-- name: UpdateTimelineEvent :execrows
 UPDATE timeline_events
 SET category = $1, title = $2, description = $3,
     start_date = $4, end_date = $5, user_id = $6,
-    absence_type = $7, updated_by = $8
-WHERE id = $9 AND NOT is_deleted
+    absence_type = $7, division_id = $8, updated_by = $9
+WHERE id = $10 AND NOT is_deleted
 `
 
 type UpdateTimelineEventParams struct {
@@ -319,6 +384,7 @@ type UpdateTimelineEventParams struct {
 	EndDate     pgtype.Date
 	UserID      pgtype.Int8
 	AbsenceType NullAbsenceType
+	DivisionID  int64
 	ActorID     int64
 	ID          int64
 }
@@ -332,6 +398,7 @@ func (q *Queries) UpdateTimelineEvent(ctx context.Context, arg UpdateTimelineEve
 		arg.EndDate,
 		arg.UserID,
 		arg.AbsenceType,
+		arg.DivisionID,
 		arg.ActorID,
 		arg.ID,
 	)

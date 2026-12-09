@@ -12,7 +12,10 @@ const props = defineProps<{
   date: string | null
   trigger: HTMLElement | null
   events: TimelineEvent[]
+  // canWrite: boleh menambah entri di divisi yang dilihat; ubah dan hapus mengikuti can_edit per entri.
   canWrite: boolean
+  // Nama divisi entri ditampilkan saat melihat semua divisi.
+  showDivision: boolean
 }>()
 const emit = defineEmits<{
   close: [returnFocus: boolean]
@@ -201,13 +204,14 @@ const btn =
                 <p class="flex items-center gap-1.5 text-sm text-ink-muted">
                   <TimelineMarker :event="ev" />
                   {{ categoryLabel[ev.category] }}
+                  <span v-if="showDivision">({{ ev.division_name }})</span>
                 </p>
                 <p class="mt-1 font-semibold [overflow-wrap:anywhere]">{{ eventSummary(ev) }}</p>
                 <p v-if="rangeText(ev)" class="text-sm text-ink-muted">{{ rangeText(ev) }}</p>
                 <p v-if="ev.description" class="mt-1 text-sm whitespace-pre-line [overflow-wrap:anywhere]">
                   {{ ev.description }}
                 </p>
-                <div v-if="canWrite" class="mt-2 flex flex-wrap gap-2">
+                <div v-if="ev.can_edit" class="mt-2 flex flex-wrap gap-2">
                   <template v-if="confirming === ev.id">
                     <p class="w-full text-sm">Hapus entri ini? Tindakan ini tidak bisa diurungkan.</p>
                     <button

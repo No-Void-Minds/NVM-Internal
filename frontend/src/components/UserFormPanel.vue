@@ -28,8 +28,9 @@ const password = ref('')
 const access = ref<UserAccess>({ can_manage_timeline: false, can_manage_notes: false })
 const showPassword = ref(false)
 
-// Akses tambahan (revisi 38). Hanya berlaku untuk Staf: Manajer selalu punya keduanya, Admin hanya membaca
-// Timeline dan Important Notes. Untuk dua peran itu kotaknya nonaktif, dan backend menyimpan false.
+// Akses tambahan (revisi 38). Hanya berlaku untuk Staf, di divisinya: Direksi, Manajer, dan SPV (revisi 63 O3)
+// selalu punya keduanya, Admin hanya membaca Timeline dan Important Notes. Untuk peran itu kotaknya nonaktif, dan
+// backend menyimpan false.
 const accessItems: { key: keyof UserAccess; label: string; hint: string }[] = [
   {
     key: 'can_manage_timeline',
@@ -42,13 +43,16 @@ const accessItems: { key: keyof UserAccess; label: string; hint: string }[] = [
     hint: 'Menulis, mengubah, mengurutkan, dan menghapus Important Notes.',
   },
 ]
+const alwaysAccess = computed(
+  () => role.value === 'manager' || role.value === 'spv' || role.value === 'direksi',
+)
 const accessNote = computed(() =>
-  role.value === 'manager' || role.value === 'direksi'
-    ? `${roleLabel(role.value)} selalu punya akses ini.`
-    : role.value === 'admin'
-      ? 'Admin hanya membaca Timeline dan Important Notes, jadi akses ini tidak berlaku.'
-      : role.value === 'spv'
-        ? 'Akses tambahan baru berlaku untuk Staf. Untuk SPV diatur pada tahap berikutnya.'
+  role.value === 'direksi'
+    ? 'Direksi selalu punya akses ini di semua divisi.'
+    : alwaysAccess.value
+      ? `${roleLabel(role.value)} selalu punya akses ini di divisinya.`
+      : role.value === 'admin'
+        ? 'Admin hanya membaca Timeline dan Important Notes, jadi akses ini tidak berlaku.'
         : '',
 )
 const submitting = ref(false)
@@ -183,7 +187,7 @@ const optionClass =
       <fieldset aria-describedby="user-access-note">
         <legend class="text-sm font-medium">Akses tambahan</legend>
         <p id="user-access-note" class="mt-1 text-sm text-ink-muted">
-          {{ accessNote || 'Berlaku langsung, tanpa perlu masuk ulang.' }}
+          {{ accessNote || 'Berlaku di divisi akun ini, langsung tanpa perlu masuk ulang.' }}
         </p>
         <div class="mt-1 space-y-1">
           <label
@@ -203,7 +207,7 @@ const optionClass =
               v-else
               type="checkbox"
               :name="`user-${a.key}`"
-              :checked="role === 'manager' || role === 'direksi'"
+              :checked="alwaysAccess"
               disabled
               class="mt-0.5 size-5 shrink-0 accent-mark"
             />

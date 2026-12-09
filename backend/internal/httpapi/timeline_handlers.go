@@ -7,30 +7,35 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"nvm-internal/internal/access"
 	"nvm-internal/internal/apperr"
 	"nvm-internal/internal/timeline"
 )
 
-// Timeline (revisi 30). Semua yang login membaca; hak menulis (hanya Manajer) diperiksa di timeline.Service,
-// jadi rutenya cukup di grup app dan jawaban 403 datang dari satu tempat.
+// Timeline (revisi 30). Semua yang login membaca semua divisi; hak menulis per divisi (revisi 63 O3) diperiksa di
+// timeline.Service, jadi rutenya cukup di grup app dan jawaban 403 datang dari satu tempat.
 
 func timelineActor(c *gin.Context) timeline.Actor {
 	u := currentUser(c)
 	return timeline.Actor{
-		ID: u.ID, Role: access.ModuleRole(u.Role), IP: clientAddr(c),
+		ID: u.ID, Role: u.Role, Division: int8Ptr(u.DivisionID), Service: u.IsService, IP: clientAddr(c),
 		ManageTimeline: u.CanManageTimeline, ManageNotes: u.CanManageNotes,
 	}
 }
 
+// ?division= menyaring satu divisi; kosong berarti semua divisi. can_write: boleh membuat isian baru di divisi yang
+// dilihat, atau di divisinya sendiri saat melihat semua divisi. Hak per isian ada di can_edit.
 func (s *Server) listTimelineEvents(c *gin.Context) {
+	division, ok := queryID(c, "division")
+	if !ok {
+		return
+	}
 	actor := timelineActor(c)
-	events, err := s.timeline.Events(c.Request.Context(), c.Query("month"))
+	events, err := s.timeline.Events(c.Request.Context(), actor, c.Query("month"), division)
 	if err != nil {
 		s.writeTimelineError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"events": events, "can_write": timeline.CanWrite(actor)})
+	c.JSON(http.StatusOK, gin.H{"events": events, "can_write": timeline.CanWrite(actor, division)})
 }
 
 func (s *Server) createTimelineEvent(c *gin.Context) {
@@ -76,13 +81,20 @@ func (s *Server) deleteTimelineEvent(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
+// can_reorder hanya saat melihat satu divisi, karena urutan catatan berlaku per divisi.
 func (s *Server) listTimelineNotes(c *gin.Context) {
-	notes, err := s.timeline.Notes(c.Request.Context())
+	division, ok := queryID(c, "division")
+	if !ok {
+		return
+	}
+	actor := timelineActor(c)
+	notes, err := s.timeline.Notes(c.Request.Context(), actor, division)
 	if err != nil {
 		s.writeTimelineError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"notes": notes, "can_write": timeline.CanWriteNotes(timelineActor(c))})
+	canWrite := timeline.CanWriteNotes(actor, division)
+	c.JSON(http.StatusOK, gin.H{"notes": notes, "can_write": canWrite, "can_reorder": canWrite && division != nil})
 }
 
 func (s *Server) createTimelineNote(c *gin.Context) {
@@ -130,7 +142,8 @@ func (s *Server) deleteTimelineNote(c *gin.Context) {
 
 func (s *Server) reorderTimelineNotes(c *gin.Context) {
 	var req struct {
-		IDs []int64 `json:"ids"`
+		IDs        []int64 `json:"ids"`
+		DivisionID *int64  `json:"division_id"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		writeError(c, http.StatusBadRequest, CodeBadRequest, "Isian tidak terbaca.")
@@ -139,7 +152,7 @@ func (s *Server) reorderTimelineNotes(c *gin.Context) {
 	if req.IDs == nil {
 		req.IDs = []int64{}
 	}
-	if err := s.timeline.ReorderNotes(c.Request.Context(), timelineActor(c), req.IDs); err != nil {
+	if err := s.timeline.ReorderNotes(c.Request.Context(), timelineActor(c), req.DivisionID, req.IDs); err != nil {
 		s.writeTimelineError(c, err)
 		return
 	}
@@ -163,6 +176,8 @@ func (s *Server) writeTimelineError(c *gin.Context, err error) {
 	case errors.Is(err, timeline.ErrForbidden):
 		writeError(c, http.StatusForbidden, CodeForbidden,
 			"Akunmu tidak punya akses untuk mengubah bagian ini. Minta Manajer menambahkan aksesnya di halaman Pengguna.")
+	case errors.Is(err, timeline.ErrOtherDivision):
+		writeError(c, http.StatusForbidden, CodeForbidden, "Kamu hanya bisa mengubah Timeline divisimu sendiri.")
 	case errors.Is(err, timeline.ErrNotFound):
 		writeError(c, http.StatusNotFound, CodeNotFound, "Isi Timeline tidak ditemukan. Mungkin sudah dihapus.")
 	default:

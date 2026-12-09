@@ -1,5 +1,5 @@
 // Package timeline menyimpan kalender bersama tim (launching, produksi, kehadiran) dan Important Notes
-// (revisi 30). Semua yang login boleh membaca; hanya Manajer yang menulis, dan itu diperiksa di sini.
+// (revisi 30). Semua yang login boleh membaca semua divisi; hak menulis per divisi (revisi 63 O3) diperiksa di sini.
 package timeline
 
 import (
@@ -22,8 +22,10 @@ import (
 )
 
 var (
-	ErrForbidden = errors.New("hanya manajer yang menulis timeline")
-	ErrNotFound  = errors.New("isi timeline tidak ditemukan")
+	ErrForbidden = errors.New("akun tanpa hak menulis timeline")
+	// ErrOtherDivision: pelaku boleh menulis di divisinya sendiri, tetapi sasaran ada di divisi lain.
+	ErrOtherDivision = errors.New("timeline divisi lain")
+	ErrNotFound      = errors.New("isi timeline tidak ditemukan")
 )
 
 const (
@@ -49,26 +51,62 @@ var officeTZ = func() *time.Location {
 type Actor struct {
 	ID             int64
 	Role           access.Role
+	Division       *int64
+	Service        bool
 	IP             *netip.Addr
 	ManageTimeline bool
 	ManageNotes    bool
 }
 
-// Manajer selalu punya kedua akses. Akses tambahan hanya berlaku untuk Staf; Admin tetap hanya membaca walau
-// datanya entah bagaimana berisi true.
-func (a Actor) has(flag bool) bool {
-	return a.Role == access.RoleManager || (a.Role == access.RoleStaff && flag)
+func (a Actor) subject() access.Subject {
+	return access.Subject{ID: a.ID, Role: a.Role, Division: a.Division, Service: a.Service}
 }
 
-func (a Actor) canWrite() bool      { return a.has(a.ManageTimeline) }
-func (a Actor) canWriteNotes() bool { return a.has(a.ManageNotes) }
+// can (revisi 63 O3): pemimpin divisi itu (Manajer dan SPV divisinya, Direksi, AI) selalu punya kedua akses; SPV
+// mendapatnya dari peran seperti Manajer, jadi tidak menyimpan penanda (CHECK users_access_staff_only). Staf hanya
+// di divisinya sendiri dan bila punya akses tambahan (revisi 38). Admin tetap hanya membaca.
+func (a Actor) can(flag bool, division int64) bool {
+	if access.CanLead(a.subject(), division) {
+		return true
+	}
+	return a.Role == access.RoleStaff && flag && a.Division != nil && *a.Division == division
+}
+
+// deny memilih pesan 403: "divisi lain" bila pelaku sebenarnya boleh menulis di divisinya sendiri.
+func (a Actor) deny(flag bool) error {
+	if a.Division != nil && a.can(flag, *a.Division) {
+		return ErrOtherDivision
+	}
+	return ErrForbidden
+}
+
+// anywhere: boleh menulis di setidaknya satu divisi. Diperiksa sebelum validasi isian, supaya Admin dan Staf tanpa
+// akses mendapat 403, bukan pesan galat isian.
+func (a Actor) anywhere(flag bool) bool {
+	return a.Role == access.RoleDireksi || a.Service || (a.Division != nil && a.can(flag, *a.Division))
+}
+
+// target: divisi tujuan isian baru, yaitu divisi pilihan atau divisi pelaku sendiri.
+func (a Actor) target(division *int64) *int64 {
+	if division != nil {
+		return division
+	}
+	return a.Division
+}
 
 func (a Actor) audit() audit.Actor { return audit.Actor{ID: a.ID, IP: a.IP} }
 
-// CanWrite dan CanWriteNotes dipakai handler untuk can_write di respons, supaya frontend tidak menghitung
-// aturannya sendiri.
-func CanWrite(a Actor) bool      { return a.canWrite() }
-func CanWriteNotes(a Actor) bool { return a.canWriteNotes() }
+// CanWrite dan CanWriteNotes dipakai handler untuk can_write di respons (boleh membuat isian baru di divisi yang
+// sedang dilihat, atau divisi sendiri bila melihat semua), supaya frontend tidak menghitung aturannya sendiri.
+func CanWrite(a Actor, division *int64) bool {
+	t := a.target(division)
+	return t != nil && a.can(a.ManageTimeline, *t)
+}
+
+func CanWriteNotes(a Actor, division *int64) bool {
+	t := a.target(division)
+	return t != nil && a.can(a.ManageNotes, *t)
+}
 
 var absenceLabels = map[sqlc.AbsenceType]string{
 	sqlc.AbsenceTypeSakit:       "Sakit",
@@ -95,6 +133,10 @@ type Event struct {
 	// AbsenceType null bila alasannya disembunyikan dari pembaca ini; AbsenceLabel selalu terisi untuk kehadiran.
 	AbsenceType  *string `json:"absence_type"`
 	AbsenceLabel string  `json:"absence_label,omitempty"`
+	DivisionID   int64   `json:"division_id"`
+	DivisionName string  `json:"division_name"`
+	// CanEdit: pelaku boleh mengubah dan menghapus entri ini (divisi entri, revisi 63 O3).
+	CanEdit bool `json:"can_edit"`
 }
 
 type Service struct {
@@ -118,15 +160,16 @@ func pgDate(t time.Time) pgtype.Date { return pgtype.Date{Time: t, Valid: !t.IsZ
 
 func dateString(d pgtype.Date) string { return d.Time.Format("2006-01-02") }
 
-// Events mengembalikan event yang beririsan dengan bulan itu. Alasan dan keterangan kehadiran dikirim lengkap ke
-// semua pengguna yang login (revisi 38, transparan), menggantikan penyamaran "Tidak hadir" revisi 30.
-func (s *Service) Events(ctx context.Context, month string) ([]Event, error) {
+// Events mengembalikan event yang beririsan dengan bulan itu, di satu divisi atau semua divisi (division nil).
+// Alasan dan keterangan kehadiran dikirim lengkap ke semua pengguna yang login (revisi 38, transparan),
+// menggantikan penyamaran "Tidak hadir" revisi 30.
+func (s *Service) Events(ctx context.Context, actor Actor, month string, division *int64) ([]Event, error) {
 	from, to, err := MonthRange(month)
 	if err != nil {
 		return nil, err
 	}
 	rows, err := sqlc.New(s.pool).ListTimelineEvents(ctx, sqlc.ListTimelineEventsParams{
-		FromDate: pgDate(from), ToDate: pgDate(to),
+		FromDate: pgDate(from), ToDate: pgDate(to), Division: int8Of(division),
 	})
 	if err != nil {
 		return nil, err
@@ -135,7 +178,8 @@ func (s *Service) Events(ctx context.Context, month string) ([]Event, error) {
 	for _, r := range rows {
 		e := Event{
 			ID: r.ID, Category: string(r.Category), Title: r.Title.String, Description: r.Description.String,
-			StartDate: dateString(r.StartDate),
+			StartDate: dateString(r.StartDate), DivisionID: r.DivisionID, DivisionName: r.DivisionName,
+			CanEdit: actor.can(actor.ManageTimeline, r.DivisionID),
 		}
 		if r.EndDate.Valid {
 			v := dateString(r.EndDate)
@@ -163,6 +207,9 @@ type EventInput struct {
 	EndDate     string `json:"end_date"`
 	UserID      int64  `json:"user_id"`
 	AbsenceType string `json:"absence_type"`
+	// DivisionID: divisi kartu launching atau produksi baru (wajib bagi Direksi dan AI, yang tidak berdivisi).
+	// Kehadiran selalu di divisi orangnya; bila diisi, harus sama. Diabaikan saat mengubah: divisi kartu tetap.
+	DivisionID *int64 `json:"division_id"`
 }
 
 type cleanEvent struct {
@@ -173,6 +220,7 @@ type cleanEvent struct {
 	userID      pgtype.Int8
 	absence     sqlc.NullAbsenceType
 	userName    string
+	division    int64
 }
 
 func cleanText(v string, max int, label string) (pgtype.Text, error) {
@@ -191,7 +239,9 @@ func parseDay(v, label string) (time.Time, error) {
 	return t, nil
 }
 
-func (s *Service) clean(ctx context.Context, q *sqlc.Queries, in EventInput) (cleanEvent, error) {
+// clean memeriksa isian. division: divisi kartu launching atau produksi (pilihan pelaku saat membuat, divisi lama
+// saat mengubah); kehadiran memakai divisi orangnya saat ditulis.
+func (s *Service) clean(ctx context.Context, q *sqlc.Queries, in EventInput, division *int64) (cleanEvent, error) {
 	var c cleanEvent
 	switch sqlc.TimelineCategory(in.Category) {
 	case sqlc.TimelineCategoryLaunching, sqlc.TimelineCategoryProduksi, sqlc.TimelineCategoryKehadiran:
@@ -232,6 +282,10 @@ func (s *Service) clean(ctx context.Context, q *sqlc.Queries, in EventInput) (cl
 		if !title.Valid {
 			return c, apperr.Invalid("Judul wajib diisi.")
 		}
+		if division == nil {
+			return c, apperr.Invalid("Pilih divisi kartu ini.")
+		}
+		c.division = *division
 		c.title = title
 		c.description, err = cleanText(in.Description, MaxText, "Deskripsi")
 		return c, err
@@ -240,15 +294,22 @@ func (s *Service) clean(ctx context.Context, q *sqlc.Queries, in EventInput) (cl
 	if in.UserID <= 0 {
 		return c, apperr.Invalid("Pilih nama orang yang tidak hadir.")
 	}
-	name, err := q.GetActiveUserName(ctx, in.UserID)
+	u, err := q.GetActiveUserDivision(ctx, in.UserID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, apperr.Invalid("Akun itu tidak ada atau sudah nonaktif. Pilih akun yang aktif.")
 	}
 	if err != nil {
 		return c, err
 	}
+	if !u.DivisionID.Valid {
+		return c, apperr.Invalid("Kehadiran hanya dicatat untuk akun yang punya divisi.")
+	}
+	if in.DivisionID != nil && *in.DivisionID != u.DivisionID.Int64 {
+		return c, apperr.Invalid("Orang itu bukan anggota divisi yang dipilih.")
+	}
+	c.division = u.DivisionID.Int64
 	c.userID = pgtype.Int8{Int64: in.UserID, Valid: true}
-	c.userName = name
+	c.userName = u.Name
 	t := sqlc.AbsenceType(in.AbsenceType)
 	if _, ok := absenceLabels[t]; !ok {
 		return c, apperr.Invalid("Pilih alasan tidak hadir.")
@@ -260,8 +321,8 @@ func (s *Service) clean(ctx context.Context, q *sqlc.Queries, in EventInput) (cl
 
 // auditValues sengaja tanpa alasan dan keterangan kehadiran: Audit Log juga dibaca Admin, yang tidak berhak
 // melihat alasan pribadi (keputusan revisi 30).
-func auditValues(category sqlc.TimelineCategory, title pgtype.Text, start, end pgtype.Date, userID pgtype.Int8, name string) map[string]any {
-	m := map[string]any{"category": string(category), "start_date": dateString(start)}
+func auditValues(category sqlc.TimelineCategory, title pgtype.Text, start, end pgtype.Date, userID pgtype.Int8, name string, division int64) map[string]any {
+	m := map[string]any{"category": string(category), "start_date": dateString(start), "division_id": division}
 	if end.Valid {
 		m["end_date"] = dateString(end)
 	}
@@ -275,31 +336,37 @@ func auditValues(category sqlc.TimelineCategory, title pgtype.Text, start, end p
 }
 
 func (s *Service) CreateEvent(ctx context.Context, actor Actor, in EventInput) (int64, error) {
-	if !actor.canWrite() {
+	if !actor.anywhere(actor.ManageTimeline) {
 		return 0, ErrForbidden
 	}
 	var id int64
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
-		c, err := s.clean(ctx, q, in)
+		c, err := s.clean(ctx, q, in, actor.target(in.DivisionID))
 		if err != nil {
 			return err
 		}
+		if !actor.can(actor.ManageTimeline, c.division) {
+			return actor.deny(actor.ManageTimeline)
+		}
 		id, err = q.InsertTimelineEvent(ctx, sqlc.InsertTimelineEventParams{
 			Category: c.category, Title: c.title, Description: c.description, StartDate: c.start, EndDate: c.end,
-			UserID: c.userID, AbsenceType: c.absence, ActorID: actor.ID,
+			UserID: c.userID, AbsenceType: c.absence, DivisionID: c.division, ActorID: actor.ID,
 		})
 		if err != nil {
 			return err
 		}
 		return audit.Change(ctx, q, actor.audit(), "timeline_event_created", "timeline_event", fmt.Sprint(id), nil,
-			auditValues(c.category, c.title, c.start, c.end, c.userID, c.userName))
+			auditValues(c.category, c.title, c.start, c.end, c.userID, c.userName, c.division))
 	})
 	return id, err
 }
 
+// UpdateEvent: pelaku harus boleh menulis di divisi entri lama dan divisi hasilnya. Kehadiran yang orangnya diganti
+// pindah ke divisi orang baru; bila orangnya tetap, divisi kartu tetap walau orangnya sudah pindah divisi, supaya
+// riwayatnya masih bisa dirapikan pemimpin divisi lama.
 func (s *Service) UpdateEvent(ctx context.Context, actor Actor, id int64, in EventInput) error {
-	if !actor.canWrite() {
+	if !actor.anywhere(actor.ManageTimeline) {
 		return ErrForbidden
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -311,13 +378,23 @@ func (s *Service) UpdateEvent(ctx context.Context, actor Actor, id int64, in Eve
 		if err != nil {
 			return err
 		}
-		c, err := s.clean(ctx, q, in)
+		if !actor.can(actor.ManageTimeline, old.DivisionID) {
+			return actor.deny(actor.ManageTimeline)
+		}
+		in.DivisionID = nil
+		c, err := s.clean(ctx, q, in, &old.DivisionID)
 		if err != nil {
 			return err
 		}
+		if c.category == sqlc.TimelineCategoryKehadiran && old.UserID.Valid && old.UserID.Int64 == in.UserID {
+			c.division = old.DivisionID
+		}
+		if !actor.can(actor.ManageTimeline, c.division) {
+			return actor.deny(actor.ManageTimeline)
+		}
 		if _, err := q.UpdateTimelineEvent(ctx, sqlc.UpdateTimelineEventParams{
 			ID: id, Category: c.category, Title: c.title, Description: c.description, StartDate: c.start,
-			EndDate: c.end, UserID: c.userID, AbsenceType: c.absence, ActorID: actor.ID,
+			EndDate: c.end, UserID: c.userID, AbsenceType: c.absence, DivisionID: c.division, ActorID: actor.ID,
 		}); err != nil {
 			return err
 		}
@@ -326,13 +403,13 @@ func (s *Service) UpdateEvent(ctx context.Context, actor Actor, id int64, in Eve
 			oldName, _ = q.GetActiveUserName(ctx, old.UserID.Int64)
 		}
 		return audit.Change(ctx, q, actor.audit(), "timeline_event_updated", "timeline_event", fmt.Sprint(id),
-			auditValues(old.Category, old.Title, old.StartDate, old.EndDate, old.UserID, oldName),
-			auditValues(c.category, c.title, c.start, c.end, c.userID, c.userName))
+			auditValues(old.Category, old.Title, old.StartDate, old.EndDate, old.UserID, oldName, old.DivisionID),
+			auditValues(c.category, c.title, c.start, c.end, c.userID, c.userName, c.division))
 	})
 }
 
 func (s *Service) DeleteEvent(ctx context.Context, actor Actor, id int64) error {
-	if !actor.canWrite() {
+	if !actor.anywhere(actor.ManageTimeline) {
 		return ErrForbidden
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -343,6 +420,9 @@ func (s *Service) DeleteEvent(ctx context.Context, actor Actor, id int64) error 
 		}
 		if err != nil {
 			return err
+		}
+		if !actor.can(actor.ManageTimeline, old.DivisionID) {
+			return actor.deny(actor.ManageTimeline)
 		}
 		if _, err := q.DeleteTimelineEvent(ctx, sqlc.DeleteTimelineEventParams{ID: id, ActorID: actor.ID}); err != nil {
 			return err
@@ -352,19 +432,24 @@ func (s *Service) DeleteEvent(ctx context.Context, actor Actor, id int64) error 
 			name, _ = q.GetActiveUserName(ctx, old.UserID.Int64)
 		}
 		return audit.Change(ctx, q, actor.audit(), "timeline_event_deleted", "timeline_event", fmt.Sprint(id),
-			auditValues(old.Category, old.Title, old.StartDate, old.EndDate, old.UserID, name), nil)
+			auditValues(old.Category, old.Title, old.StartDate, old.EndDate, old.UserID, name, old.DivisionID), nil)
 	})
 }
 
 type Note struct {
-	ID    int64  `json:"id"`
-	Title string `json:"title"`
-	Body  string `json:"body"`
+	ID           int64  `json:"id"`
+	Title        string `json:"title"`
+	Body         string `json:"body"`
+	DivisionID   int64  `json:"division_id"`
+	DivisionName string `json:"division_name"`
+	CanEdit      bool   `json:"can_edit"`
 }
 
 type NoteInput struct {
 	Title string `json:"title"`
 	Body  string `json:"body"`
+	// DivisionID: divisi catatan baru (wajib bagi Direksi dan AI). Diabaikan saat mengubah.
+	DivisionID *int64 `json:"division_id"`
 }
 
 func cleanNote(in NoteInput) (string, string, error) {
@@ -379,53 +464,70 @@ func cleanNote(in NoteInput) (string, string, error) {
 	return title.String, body.String, err
 }
 
-func (s *Service) Notes(ctx context.Context) ([]Note, error) {
-	rows, err := sqlc.New(s.pool).ListTimelineNotes(ctx)
+// Notes: satu divisi, atau semua divisi (division nil) dikelompokkan per divisi.
+func (s *Service) Notes(ctx context.Context, actor Actor, division *int64) ([]Note, error) {
+	rows, err := sqlc.New(s.pool).ListTimelineNotes(ctx, int8Of(division))
 	if err != nil {
 		return nil, err
 	}
 	out := make([]Note, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, Note{ID: r.ID, Title: r.Title, Body: r.Body})
+		out = append(out, Note{
+			ID: r.ID, Title: r.Title, Body: r.Body, DivisionID: r.DivisionID, DivisionName: r.DivisionName,
+			CanEdit: actor.can(actor.ManageNotes, r.DivisionID),
+		})
 	}
 	return out, nil
 }
 
+// CreateNote: batas MaxNotes dan urutan berlaku per divisi.
 func (s *Service) CreateNote(ctx context.Context, actor Actor, in NoteInput) (Note, error) {
-	if !actor.canWriteNotes() {
+	if !actor.anywhere(actor.ManageNotes) {
 		return Note{}, ErrForbidden
 	}
 	title, body, err := cleanNote(in)
 	if err != nil {
 		return Note{}, err
 	}
+	division := actor.target(in.DivisionID)
+	if division == nil {
+		return Note{}, apperr.Invalid("Pilih divisi catatan ini.")
+	}
+	if !actor.can(actor.ManageNotes, *division) {
+		return Note{}, actor.deny(actor.ManageNotes)
+	}
 	var n Note
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
-		count, err := q.CountTimelineNotes(ctx)
+		if err := q.LockTimelineNotes(ctx, *division); err != nil {
+			return err
+		}
+		count, err := q.CountTimelineNotes(ctx, *division)
 		if err != nil {
 			return err
 		}
 		if count >= MaxNotes {
-			return apperr.Invalid(fmt.Sprintf("Important Notes sudah penuh (%d catatan). Hapus yang tidak berlaku dulu.", MaxNotes))
+			return apperr.Invalid(fmt.Sprintf("Important Notes divisi ini sudah penuh (%d catatan). Hapus yang tidak berlaku dulu.", MaxNotes))
 		}
-		pos, err := q.NextTimelineNotePosition(ctx)
+		pos, err := q.NextTimelineNotePosition(ctx, *division)
 		if err != nil {
 			return err
 		}
-		id, err := q.InsertTimelineNote(ctx, sqlc.InsertTimelineNoteParams{Title: title, Body: body, Position: pos, ActorID: actor.ID})
+		id, err := q.InsertTimelineNote(ctx, sqlc.InsertTimelineNoteParams{
+			Title: title, Body: body, Position: pos, DivisionID: *division, ActorID: actor.ID,
+		})
 		if err != nil {
 			return err
 		}
-		n = Note{ID: id, Title: title, Body: body}
+		n = Note{ID: id, Title: title, Body: body, DivisionID: *division, CanEdit: true}
 		return audit.Change(ctx, q, actor.audit(), "timeline_note_created", "timeline_note", fmt.Sprint(id), nil,
-			map[string]any{"title": title})
+			map[string]any{"title": title, "division_id": *division})
 	})
 	return n, err
 }
 
 func (s *Service) UpdateNote(ctx context.Context, actor Actor, id int64, in NoteInput) error {
-	if !actor.canWriteNotes() {
+	if !actor.anywhere(actor.ManageNotes) {
 		return ErrForbidden
 	}
 	title, body, err := cleanNote(in)
@@ -441,6 +543,9 @@ func (s *Service) UpdateNote(ctx context.Context, actor Actor, id int64, in Note
 		if err != nil {
 			return err
 		}
+		if !actor.can(actor.ManageNotes, old.DivisionID) {
+			return actor.deny(actor.ManageNotes)
+		}
 		if old.Title == title && old.Body == body {
 			return nil
 		}
@@ -453,7 +558,7 @@ func (s *Service) UpdateNote(ctx context.Context, actor Actor, id int64, in Note
 }
 
 func (s *Service) DeleteNote(ctx context.Context, actor Actor, id int64) error {
-	if !actor.canWriteNotes() {
+	if !actor.anywhere(actor.ManageNotes) {
 		return ErrForbidden
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -465,6 +570,9 @@ func (s *Service) DeleteNote(ctx context.Context, actor Actor, id int64) error {
 		if err != nil {
 			return err
 		}
+		if !actor.can(actor.ManageNotes, old.DivisionID) {
+			return actor.deny(actor.ManageNotes)
+		}
 		if _, err := q.DeleteTimelineNote(ctx, sqlc.DeleteTimelineNoteParams{ID: id, ActorID: actor.ID}); err != nil {
 			return err
 		}
@@ -473,11 +581,19 @@ func (s *Service) DeleteNote(ctx context.Context, actor Actor, id int64) error {
 	})
 }
 
-// ReorderNotes menyusun ulang semua catatan sesuai urutan id. Daftarnya harus lengkap, supaya dua Manajer yang
-// mengurutkan bersamaan tidak meninggalkan posisi ganda. Urutan tidak dicatat di audit: isinya tidak berubah.
-func (s *Service) ReorderNotes(ctx context.Context, actor Actor, ids []int64) error {
-	if !actor.canWriteNotes() {
+// ReorderNotes menyusun ulang semua catatan satu divisi (pilihan, atau divisi pelaku) sesuai urutan id. Daftarnya
+// harus lengkap, supaya dua orang yang mengurutkan bersamaan tidak meninggalkan posisi ganda. Urutan tidak dicatat
+// di audit: isinya tidak berubah.
+func (s *Service) ReorderNotes(ctx context.Context, actor Actor, division *int64, ids []int64) error {
+	if !actor.anywhere(actor.ManageNotes) {
 		return ErrForbidden
+	}
+	division = actor.target(division)
+	if division == nil {
+		return apperr.Invalid("Pilih satu divisi untuk mengurutkan catatan.")
+	}
+	if !actor.can(actor.ManageNotes, *division) {
+		return actor.deny(actor.ManageNotes)
 	}
 	seen := map[int64]bool{}
 	for _, id := range ids {
@@ -488,11 +604,14 @@ func (s *Service) ReorderNotes(ctx context.Context, actor Actor, ids []int64) er
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
-		total, err := q.CountTimelineNotes(ctx)
+		if err := q.LockTimelineNotes(ctx, *division); err != nil {
+			return err
+		}
+		total, err := q.CountTimelineNotes(ctx, *division)
 		if err != nil {
 			return err
 		}
-		found, err := q.CountTimelineNotesIn(ctx, ids)
+		found, err := q.CountTimelineNotesIn(ctx, sqlc.CountTimelineNotesInParams{DivisionID: *division, Ids: ids})
 		if err != nil {
 			return err
 		}
@@ -506,4 +625,11 @@ func (s *Service) ReorderNotes(ctx context.Context, actor Actor, ids []int64) er
 		}
 		return nil
 	})
+}
+
+func int8Of(v *int64) pgtype.Int8 {
+	if v == nil {
+		return pgtype.Int8{}
+	}
+	return pgtype.Int8{Int64: *v, Valid: true}
 }
