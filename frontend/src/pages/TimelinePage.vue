@@ -8,6 +8,7 @@ import TimelineDayPopover from '../components/TimelineDayPopover.vue'
 import TimelineEventPanel from '../components/TimelineEventPanel.vue'
 import TimelineNotes from '../components/TimelineNotes.vue'
 import TimelineMarker from '../components/TimelineMarker.vue'
+import BaseDialog from '../components/BaseDialog.vue'
 import { ApiError } from '../api/client'
 import { listPeople, type Person } from '../api/board'
 import { listTimelineEvents } from '../api/timeline'
@@ -107,6 +108,18 @@ onMounted(() => {
 })
 onBeforeUnmount(() => mq?.removeEventListener('change', syncWide))
 
+// Ponsel (revisi 65 M3): divisi dan kategori masuk lembar Filter supaya agenda mulai di layar pertama. Jumlah di
+// tombolnya menghitung pilihan yang menyimpang dari bawaan: divisi lain dan kategori yang disembunyikan.
+const filterOpen = ref(false)
+const filterBtn = ref<HTMLButtonElement | null>(null)
+const filterCount = computed(
+  () => (route.query.divisi ? 1 : 0) + categories.filter((c) => !shown.value[c]).length,
+)
+function closeFilter() {
+  filterOpen.value = false
+  nextTick(() => filterBtn.value?.focus())
+}
+
 const calendar = ref<InstanceType<typeof TimelineCalendar> | null>(null)
 const agenda = ref<HTMLElement | null>(null)
 
@@ -182,7 +195,7 @@ async function onDeleted() {
 }
 
 const navBtn =
-  'inline-flex min-h-11 items-center justify-center rounded-card border border-line px-3 font-medium hover:bg-canvas active:translate-y-px'
+  'inline-flex min-h-11 items-center justify-center rounded-card border border-line px-3 font-medium hover:bg-canvas md:active:translate-y-px'
 </script>
 
 <template>
@@ -196,7 +209,11 @@ const navBtn =
     <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
       <section aria-labelledby="timeline-month" class="min-w-0 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <h2 id="timeline-month" class="text-2xl font-bold first-letter:uppercase" aria-live="polite">
+          <h2
+            id="timeline-month"
+            class="text-2xl font-bold first-letter:uppercase max-md:text-xl"
+            aria-live="polite"
+          >
             {{ monthLabel(month) }}
           </h2>
           <div class="flex flex-wrap gap-2">
@@ -241,49 +258,77 @@ const navBtn =
                 <path d="M9 6l6 6-6 6" />
               </svg>
             </button>
+            <button
+              v-if="!wide"
+              ref="filterBtn"
+              type="button"
+              aria-haspopup="dialog"
+              :class="navBtn"
+              @click="filterOpen = true"
+            >
+              {{ filterCount ? `Filter (${filterCount})` : 'Filter' }}
+            </button>
           </div>
         </div>
 
-        <div>
-          <label for="timeline-divisi" class="sr-only">Divisi</label>
-          <select
-            id="timeline-divisi"
-            class="block min-h-11 w-full min-w-0 rounded-card border border-line bg-surface px-3 sm:w-auto"
-            :value="divisionFilter ?? allDivisions"
-            @change="pickDivision(($event.target as HTMLSelectElement).value)"
-          >
-            <option :value="allDivisions">Semua divisi</option>
-            <option v-for="d in divisions" :key="d.id" :value="d.id">{{ d.name }}</option>
-          </select>
-        </div>
-
-        <div role="group" aria-label="Tampilkan kategori" class="flex flex-wrap gap-2">
-          <button
-            v-for="c in categories"
-            :key="c"
-            type="button"
-            :aria-pressed="shown[c]"
-            class="inline-flex min-h-11 items-center gap-2 rounded-card border border-line px-3 text-sm font-medium text-ink-muted hover:bg-canvas aria-pressed:border-mark aria-pressed:text-ink"
-            @click="shown[c] = !shown[c]"
-          >
-            <!-- Tanda centang ikut menunjukkan status toggle, supaya tidak hanya bergantung pada warna garis. -->
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              class="size-4"
-              :class="shown[c] ? '' : 'invisible'"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
+        <!-- Di ponsel divisi dan kategori ada di lembar Filter; di desktop pembungkusnya display: contents, jadi
+             keduanya tetap di tempat seperti sebelumnya. -->
+        <component
+          :is="wide ? 'div' : BaseDialog"
+          v-bind="wide ? { class: 'contents' } : { open: filterOpen, title: 'Filter', sheet: true }"
+          @close="closeFilter"
+        >
+          <!-- mb-4 di desktop menggantikan space-y induk, yang tidak sampai ke anak pembungkus display: contents. -->
+          <div :class="wide ? 'mb-4' : 'grid gap-2'">
+            <label for="timeline-divisi" :class="wide ? 'sr-only' : 'font-medium'">Divisi</label>
+            <select
+              id="timeline-divisi"
+              class="block min-h-11 w-full min-w-0 rounded-card border border-line bg-surface px-3 sm:w-auto"
+              :value="divisionFilter ?? allDivisions"
+              @change="pickDivision(($event.target as HTMLSelectElement).value)"
             >
-              <path d="M5 12l5 5 9-10" />
-            </svg>
-            <TimelineMarker :event="{ category: c, user: { id: 0, name: categoryLabel[c] } }" />
-            {{ categoryLabel[c] }}
-          </button>
-        </div>
+              <option :value="allDivisions">Semua divisi</option>
+              <option v-for="d in divisions" :key="d.id" :value="d.id">{{ d.name }}</option>
+            </select>
+          </div>
+
+          <p v-if="!wide" class="mt-4 mb-2 font-medium">Kategori</p>
+          <div
+            role="group"
+            aria-label="Tampilkan kategori"
+            class="flex flex-wrap gap-2"
+            :class="wide ? 'mb-4' : ''"
+          >
+            <button
+              v-for="c in categories"
+              :key="c"
+              type="button"
+              :aria-pressed="shown[c]"
+              class="inline-flex min-h-11 items-center gap-2 rounded-card border border-line px-3 text-sm font-medium text-ink-muted hover:bg-canvas aria-pressed:border-mark aria-pressed:text-ink"
+              @click="shown[c] = !shown[c]"
+            >
+              <!-- Tanda centang ikut menunjukkan status toggle, supaya tidak hanya bergantung pada warna garis. -->
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                class="size-4"
+                :class="shown[c] ? '' : 'invisible'"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M5 12l5 5 9-10" />
+              </svg>
+              <TimelineMarker :event="{ category: c, user: { id: 0, name: categoryLabel[c] } }" />
+              {{ categoryLabel[c] }}
+            </button>
+          </div>
+          <div v-if="!wide" class="sticky -bottom-4 -mx-5 mt-4 border-t border-line bg-surface px-5 py-3">
+            <button type="button" :class="[navBtn, 'w-full']" @click="closeFilter">Selesai</button>
+          </div>
+        </component>
 
         <p v-if="state === 'loading'" role="status" class="text-sm text-ink-muted">Memuat jadwal...</p>
         <div v-else-if="state === 'error'" class="rounded-card bg-danger-bg p-3 text-sm text-danger">
@@ -321,7 +366,7 @@ const navBtn =
           <button
             ref="createBtn"
             type="button"
-            class="inline-flex min-h-11 w-full items-center justify-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover active:translate-y-px"
+            class="inline-flex min-h-11 w-full items-center justify-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover md:active:translate-y-px"
             @click="openPanel(null, today.startsWith(month) ? today : `${month}-01`, null)"
           >
             Buat kartu

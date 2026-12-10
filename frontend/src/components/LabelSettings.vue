@@ -263,7 +263,12 @@ const buttonSecondary =
       @done="onDeleted"
     />
 
-    <BaseDialog :open="formOpen" :title="editing ? 'Ubah label' : 'Tambah label'" @close="formOpen = false">
+    <BaseDialog
+      :open="formOpen"
+      :title="editing ? 'Ubah label' : 'Tambah label'"
+      sheet
+      @close="formOpen = false"
+    >
       <form id="label-form" class="space-y-4" novalidate @submit.prevent="submitForm">
         <p v-if="formError" role="alert" class="rounded-card bg-danger-bg p-3 text-sm text-danger">
           {{ formError }}

@@ -80,6 +80,22 @@ const groups = computed<Group[]>(() => {
     byKey.get(u.division_id === null ? 'none' : String(u.division_id))!.users.push(u)
   return [...byKey.values()].filter((g) => g.users.length > 0)
 })
+// Kelompok yang dilipat di ponsel; tidak disimpan, setiap kunjungan mulai terbuka semua.
+const folded = ref(new Set<string>())
+function toggleGroup(key: string) {
+  const next = new Set(folded.value)
+  if (!next.delete(key)) next.add(key)
+  folded.value = next
+}
+
+// Lembar detail akun di bawah 1024px. Aksinya sama dengan menu baris; lembar ditutup dulu supaya dialog aksi
+// (atur ulang password, nonaktifkan, hapus) tidak bertumpuk di atasnya.
+const detail = ref<UserItem | null>(null)
+function runDetail(action: () => void) {
+  detail.value = null
+  action()
+}
+
 function memberCount(g: Group): string {
   return g.users.length === g.total ? `${g.total} anggota` : `${g.users.length} dari ${g.total} anggota`
 }
@@ -336,7 +352,7 @@ async function submitServiceOff() {
 
 const selectClass = 'min-h-11 w-full rounded-card border border-line bg-surface px-3'
 const buttonSecondary =
-  'inline-flex min-h-11 items-center rounded-card border border-line px-4 font-medium hover:bg-canvas active:translate-y-px'
+  'inline-flex min-h-11 items-center rounded-card border border-line px-4 font-medium hover:bg-canvas md:active:translate-y-px'
 </script>
 
 <template>
@@ -345,7 +361,7 @@ const buttonSecondary =
       <template v-if="session.user?.assignable_roles.length" #primary>
         <button
           type="button"
-          class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover active:translate-y-px"
+          class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover md:active:translate-y-px"
           @click="openCreate"
         >
           Tambah pengguna
@@ -498,46 +514,109 @@ const buttonSecondary =
           </tbody>
         </table>
 
+        <!-- Revisi 65 M5: di bawah 1024px satu akun satu baris ringkas (dulu kartu sekitar 137 px, 12 layar untuk 59
+             akun); login terakhir dan aksi ada di lembar detail. Kelompok divisi bisa dilipat. -->
         <div class="mt-3 lg:hidden">
           <section v-for="g in groups" :key="g.key" :data-group="g.key" :aria-labelledby="`grup-${g.key}`">
-            <h2
-              :id="`grup-${g.key}`"
-              class="sticky top-0 z-10 flex flex-wrap items-baseline gap-x-2 bg-canvas py-2"
-              data-testid="user-group-head"
-            >
-              <span class="font-semibold">{{ g.name }}</span>
-              <span v-if="g.inactive" class="text-ink-muted">{{ ' ' }}(nonaktif)</span>
-              {{ ' ' }}<span class="text-sm font-normal text-ink-muted">{{ memberCount(g) }}</span>
+            <h2 :id="`grup-${g.key}`" class="sticky top-0 z-10 bg-canvas" data-testid="user-group-head">
+              <button
+                type="button"
+                class="flex min-h-11 w-full flex-wrap items-baseline gap-x-2 py-2 text-left"
+                :aria-expanded="!folded.has(g.key)"
+                :aria-controls="`anggota-${g.key}`"
+                @click="toggleGroup(g.key)"
+              >
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  class="size-4 shrink-0 self-center transition-transform motion-reduce:transition-none"
+                  :class="folded.has(g.key) ? '-rotate-90' : ''"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M6 9l6 6 6-6" />
+                </svg>
+                <span class="font-semibold">{{ g.name }}</span>
+                <span v-if="g.inactive" class="text-ink-muted">{{ ' ' }}(nonaktif)</span>
+                {{ ' ' }}<span class="text-sm font-normal text-ink-muted">{{ memberCount(g) }}</span>
+              </button>
             </h2>
-            <ul class="space-y-3 pb-4">
-              <li v-for="u in g.users" :key="u.id" class="rounded-card border border-line bg-surface p-4">
-                <div class="flex items-start justify-between gap-3">
-                  <UserAvatar :user-id="u.id" :name="u.name" :avatar-id="u.avatar_id" size="md" decorative />
-                  <div class="min-w-0 flex-1">
-                    <p class="font-medium">{{ u.name }} <AiBadge :user-id="u.id" class="align-middle" /></p>
-                    <p class="break-words text-sm text-ink-muted">{{ u.username }}</p>
-                  </div>
-                  <RowMenu
-                    v-if="actionsFor(u).length"
-                    :items="actionsFor(u)"
-                    :label="`Aksi untuk ${u.name}`"
-                  />
-                </div>
-                <p class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-                  <span class="rounded-chip px-2 py-0.5 font-medium" :class="statusClass[u.status]">
-                    {{ statusLabel[u.status] }}
+            <ul
+              v-show="!folded.has(g.key)"
+              :id="`anggota-${g.key}`"
+              class="mb-4 divide-y divide-line rounded-card border border-line bg-surface"
+            >
+              <li
+                v-for="u in g.users"
+                :key="u.id"
+                class="flex items-center gap-1 pr-1"
+                data-testid="user-row"
+              >
+                <button
+                  type="button"
+                  class="flex min-h-14 min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left hover:bg-canvas"
+                  aria-haspopup="dialog"
+                  @click="detail = u"
+                >
+                  <UserAvatar :user-id="u.id" :name="u.name" :avatar-id="u.avatar_id" size="sm" decorative />
+                  <span class="min-w-0 flex-1">
+                    <span class="block truncate font-medium">{{ u.name }}</span>
+                    <span class="block truncate text-sm text-ink-muted">
+                      {{ roleLabel(u.role) }} · {{ statusLabel[u.status] }} · {{ u.username }}
+                    </span>
                   </span>
-                  <span>{{ roleLabel(u.role) }}</span>
-                </p>
-                <p class="mt-2 text-sm text-ink-muted">
-                  Login terakhir: {{ u.last_login_at ? formatDateTime(u.last_login_at) : 'belum pernah' }}
-                </p>
+                  <AiBadge :user-id="u.id" />
+                </button>
+                <RowMenu v-if="actionsFor(u).length" :items="actionsFor(u)" :label="`Aksi untuk ${u.name}`" />
               </li>
             </ul>
           </section>
         </div>
       </template>
     </template>
+
+    <BaseDialog :open="detail !== null" :title="detail?.name ?? ''" sheet @close="detail = null">
+      <dl v-if="detail" class="space-y-3" data-testid="user-detail">
+        <div>
+          <dt class="text-sm text-ink-muted">Username</dt>
+          <dd class="break-words">{{ detail.username }}</dd>
+        </div>
+        <div>
+          <dt class="text-sm text-ink-muted">Peran dan divisi</dt>
+          <dd>{{ roleLabel(detail.role) }}{{ detail.division_name ? `, ${detail.division_name}` : '' }}</dd>
+        </div>
+        <div>
+          <dt class="text-sm text-ink-muted">Status</dt>
+          <dd>
+            <span class="rounded-chip px-2 py-0.5 text-sm font-medium" :class="statusClass[detail.status]">
+              {{ statusLabel[detail.status] }}
+            </span>
+          </dd>
+        </div>
+        <div>
+          <dt class="text-sm text-ink-muted">Login terakhir</dt>
+          <dd>{{ detail.last_login_at ? formatDateTime(detail.last_login_at) : 'Belum pernah' }}</dd>
+        </div>
+      </dl>
+      <div
+        v-if="detail && actionsFor(detail).length"
+        class="-mx-5 mt-4 flex flex-col gap-2 border-t border-line px-5 pt-4"
+      >
+        <button
+          v-for="a in actionsFor(detail)"
+          :key="a.label"
+          type="button"
+          class="inline-flex min-h-11 items-center rounded-card border px-4 text-left font-medium hover:bg-canvas"
+          :class="a.danger ? 'border-danger text-danger' : 'border-line'"
+          @click="runDetail(a.action)"
+        >
+          {{ a.label }}
+        </button>
+      </div>
+    </BaseDialog>
 
     <UserFormPanel
       :open="panelOpen"
@@ -548,6 +627,7 @@ const buttonSecondary =
     />
 
     <BaseDialog
+      sheet
       :open="resetTarget !== null"
       :title="`Atur ulang password ${resetTarget?.name ?? ''}`"
       @close="resetTarget = null"
@@ -578,7 +658,7 @@ const buttonSecondary =
           type="submit"
           form="reset-form"
           :disabled="resetting"
-          class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover active:translate-y-px disabled:opacity-60"
+          class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover md:active:translate-y-px disabled:opacity-60"
         >
           {{ resetting ? 'Menyimpan...' : 'Atur ulang' }}
         </button>
@@ -586,6 +666,7 @@ const buttonSecondary =
     </BaseDialog>
 
     <BaseDialog
+      sheet
       :open="deactivateTarget !== null"
       :title="`Nonaktifkan ${deactivateTarget?.name ?? ''}?`"
       @close="deactivateTarget = null"
@@ -601,7 +682,7 @@ const buttonSecondary =
         <button
           type="button"
           :disabled="deactivating"
-          class="inline-flex min-h-11 items-center rounded-card bg-urgent px-4 font-medium text-on-urgent active:translate-y-px disabled:opacity-60"
+          class="inline-flex min-h-11 items-center rounded-card bg-urgent px-4 font-medium text-on-urgent md:active:translate-y-px disabled:opacity-60"
           @click="submitDeactivate"
         >
           {{ deactivating ? 'Memproses...' : 'Nonaktifkan' }}
@@ -622,6 +703,7 @@ const buttonSecondary =
     />
 
     <BaseDialog
+      sheet
       :open="serviceOffTarget !== null"
       :title="`Matikan akun layanan ${serviceOffTarget?.name ?? ''}`"
       @close="serviceOffTarget = null"
@@ -654,7 +736,7 @@ const buttonSecondary =
           type="submit"
           form="service-off-form"
           :disabled="serviceOffSaving"
-          class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover active:translate-y-px disabled:opacity-60"
+          class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover md:active:translate-y-px disabled:opacity-60"
         >
           {{ serviceOffSaving ? 'Menyimpan...' : 'Matikan akun layanan' }}
         </button>

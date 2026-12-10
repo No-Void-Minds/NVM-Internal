@@ -115,6 +115,13 @@ try {
       await p.getByText("Memuat catatan...").waitFor({ state: "detached" }).catch(() => {});
     };
 
+    // Revisi 65 M3: di bawah 768 px divisi ada di lembar Filter, jadi lembarnya dibuka dulu lalu ditutup.
+    const pilihDivisi = async (pg, w, v) => {
+      if (w < 768) await pg.getByRole("button", { name: /^Filter/ }).click();
+      await pg.locator("#timeline-divisi").selectOption(v);
+      if (w < 768) await pg.keyboard.press("Escape");
+    };
+
     // 4. Manajer: bawaan divisinya dengan tombol tulis; divisi lain tanpa tombol tulis.
     const mc = await ctxOf("manajer");
     const p = await mc.newPage();
@@ -138,7 +145,7 @@ try {
     await p.keyboard.press("Escape");
 
     if (OTHER) {
-      await p.locator("#timeline-divisi").selectOption(String(OTHER));
+      await pilihDivisi(p, W, String(OTHER));
       await ready(p);
       expect((await p.getByRole("button", { name: "Buat kartu" }).count()) === 0, `${W} divisi lain tanpa Buat kartu`, "tampil");
       expect((await p.getByLabel("Judul catatan baru").count()) === 0, `${W} divisi lain tanpa form catatan`, "tampil");
@@ -154,7 +161,7 @@ try {
       expect(!l.overflow && l.small.length === 0, `${W} tata letak divisi lain`, JSON.stringify(l));
 
       // Semua divisi: nama divisi di catatan, tanpa tombol urutkan.
-      await p.locator("#timeline-divisi").selectOption("semua");
+      await pilihDivisi(p, W, "semua");
       await ready(p);
       expect((await p.getByRole("button", { name: /^(Naikkan|Turunkan) catatan/ }).count()) === 0, `${W} semua divisi tanpa urutkan`, "tampil");
       const noteRow = p.locator("li", { hasText: "Uji O3 catatan lain" });
@@ -174,7 +181,7 @@ try {
     expect(ratio >= 4.5, `${W} kontras petunjuk`, `${ratio.toFixed(2)}:1`);
     if (W === 1280) console.log(`kontras petunjuk ${ratio.toFixed(2)}:1`);
     expect((await pd.getByRole("button", { name: "Buat kartu" }).count()) === 0, `${W} Direksi semua divisi tanpa Buat kartu`, "tampil");
-    await pd.locator("#timeline-divisi").selectOption(String(DIV));
+    await pilihDivisi(pd, W, String(DIV));
     await ready(pd);
     expect(await pd.getByRole("button", { name: "Buat kartu" }).isVisible(), `${W} Direksi setelah memilih divisi`, "Buat kartu tidak tampil");
     l = await layout(pd);

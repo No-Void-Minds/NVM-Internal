@@ -38,7 +38,7 @@ function onSaved(id: string, message: string, partial: boolean) {
 }
 
 const buttonSecondary =
-  'inline-flex min-h-11 items-center rounded-card border border-line px-4 font-medium hover:bg-canvas active:translate-y-px'
+  'inline-flex min-h-11 items-center rounded-card border border-line px-4 font-medium hover:bg-canvas md:active:translate-y-px'
 </script>
 
 <template>
@@ -85,7 +85,7 @@ const buttonSecondary =
           type="submit"
           form="task-form"
           :disabled="form?.submitting"
-          class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60"
+          class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover md:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60"
         >
           {{ form?.submitLabel ?? 'Buat task' }}
         </button>

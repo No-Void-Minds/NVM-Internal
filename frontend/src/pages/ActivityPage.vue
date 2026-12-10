@@ -9,6 +9,8 @@ import BaseDialog from '../components/BaseDialog.vue'
 import ActivityFiles from '../components/ActivityFiles.vue'
 import ActivityCellView from '../components/ActivityCellView.vue'
 import ActivityOutputView from '../components/ActivityOutputView.vue'
+import RowMenu from '../components/RowMenu.vue'
+import { usePhone } from '../composables/usePhone'
 import { ApiError } from '../api/client'
 import {
   activityExportUrl,
@@ -38,6 +40,8 @@ import { chainLength, filledHours } from '../utils/activity'
 const route = useRoute()
 const router = useRouter()
 const session = useSessionStore()
+// Ponsel (revisi 65 M3): daftar per hari menggantikan tabel kolom per orang, divisi dan orang masuk lembar Filter.
+const phone = usePhone()
 const ownDivision = computed(() => session.user?.division_id ?? null)
 
 function queryValue(key: string): string {
@@ -164,6 +168,28 @@ watch(peopleOpen, (open) => {
   else document.removeEventListener('pointerdown', onOutsidePointer)
 })
 onBeforeUnmount(() => document.removeEventListener('pointerdown', onOutsidePointer))
+
+// Lembar Filter di ponsel. Jumlah di tombolnya menghitung pilihan yang menyimpang dari bawaan: divisi lain dan orang.
+const filterOpen = ref(false)
+const filterButton = ref<HTMLButtonElement | null>(null)
+const filterCount = computed(() => personFilter.value.length + (queryValue('divisi') ? 1 : 0))
+function closeFilter() {
+  filterOpen.value = false
+  void nextTick(() => filterButton.value?.focus())
+}
+
+// Daftar per hari di ponsel: satu baris per orang, jam-jamnya terlipat. Bila hanya satu orang tampil, langsung terbuka.
+const openRows = ref<Record<string, boolean>>({})
+function rowOpen(date: string, id: number): boolean {
+  return openRows.value[`${date}:${id}`] ?? visible.value.length === 1
+}
+function toggleRow(date: string, id: number) {
+  openRows.value[`${date}:${id}`] = !rowOpen(date, id)
+}
+function dayFilled(p: ActivityPerson, date: string): number {
+  const cells = p.days[date]
+  return cells ? filledHours(cells) : 0
+}
 
 function togglePerson(id: number) {
   const next = personFilter.value.includes(id)
@@ -350,7 +376,7 @@ function download() {
 }
 
 const navButton =
-  'inline-flex min-h-11 items-center rounded-card border border-line bg-surface px-4 font-medium hover:bg-canvas active:translate-y-px focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mark'
+  'inline-flex min-h-11 items-center rounded-card border border-line bg-surface px-4 font-medium hover:bg-canvas md:active:translate-y-px focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mark'
 // Pola segmented sama dengan "Task saya" dan "Semua task" di papan (Sprint 11c).
 const segment =
   'inline-flex min-h-11 items-center px-4 font-medium first:rounded-l-card last:rounded-r-card aria-pressed:bg-accent aria-pressed:text-on-accent aria-pressed:outline aria-pressed:outline-1 aria-pressed:-outline-offset-1 aria-pressed:outline-mark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mark'
@@ -366,9 +392,16 @@ const timeCell = 'sticky left-0 z-20 w-28 px-3 py-2 text-left font-medium whites
   <section>
     <PageHeader title="Aktivitas Harian" description="Apa yang dikerjakan tim per jam, beserta hasilnya.">
       <template v-if="canExport" #actions>
+        <!-- Ekspor jarang dipakai dari HP, jadi di ponsel masuk menu "..." (revisi 65 M3). -->
+        <RowMenu
+          v-if="phone"
+          label="Menu Aktivitas"
+          :items="[{ label: 'Ekspor Excel', action: openExport }]"
+        />
         <button
+          v-else
           type="button"
-          class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover active:translate-y-px"
+          class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover md:active:translate-y-px"
           @click="openExport"
         >
           Ekspor Excel
@@ -396,7 +429,7 @@ const timeCell = 'sticky left-0 z-20 w-28 px-3 py-2 text-left font-medium whites
         </button>
       </div>
 
-      <nav class="flex flex-wrap items-center gap-2" aria-label="Pindah tanggal">
+      <nav v-if="!phone" class="flex flex-wrap items-center gap-2" aria-label="Pindah tanggal">
         <button type="button" :class="navButton" @click="step(-1)">
           {{ mode === 'hari' ? 'Hari sebelumnya' : 'Minggu sebelumnya' }}
         </button>
@@ -418,80 +451,159 @@ const timeCell = 'sticky left-0 z-20 w-28 px-3 py-2 text-left font-medium whites
         </div>
       </nav>
 
-      <div>
-        <label for="aktivitas-divisi" class="sr-only">Divisi</label>
-        <select
-          id="aktivitas-divisi"
-          class="block min-h-11 w-full min-w-0 rounded-card border border-line bg-surface px-3 md:w-auto"
-          :value="divisionFilter ?? allDivisions"
-          @change="pickDivision(($event.target as HTMLSelectElement).value)"
-        >
-          <option :value="allDivisions">Semua divisi</option>
-          <option v-for="d in divisions" :key="d.id" :value="d.id">{{ d.name }}</option>
-        </select>
-      </div>
-
-      <!-- Escape dipasang di pembungkus, bukan di panel, supaya juga bekerja saat fokus masih di tombol. -->
-      <div
-        ref="peopleBox"
-        class="relative w-full sm:w-auto"
-        @keydown.escape="peopleOpen && closePeople(true)"
+      <button
+        v-if="phone"
+        ref="filterButton"
+        type="button"
+        aria-haspopup="dialog"
+        :class="[navButton, 'ml-auto']"
+        @click="filterOpen = true"
       >
-        <button
-          ref="peopleButton"
-          type="button"
-          :class="navButton"
-          :aria-expanded="peopleOpen"
-          aria-controls="aktivitas-orang"
-          @click="peopleOpen = !peopleOpen"
-        >
-          {{ personFilter.length ? `Orang (${personFilter.length})` : 'Orang' }}
-        </button>
+        {{ filterCount ? `Filter (${filterCount})` : 'Filter' }}
+      </button>
+      <!-- Di ponsel divisi dan orang ada di lembar Filter; di desktop pembungkusnya display: contents, jadi kontrolnya
+           tetap sebaris dengan yang lain seperti sebelumnya. -->
+      <component
+        :is="phone ? BaseDialog : 'div'"
+        v-bind="phone ? { open: filterOpen, title: 'Filter', sheet: true } : { class: 'contents' }"
+        @close="closeFilter"
+      >
+        <div :class="phone ? 'grid gap-2' : ''">
+          <label for="aktivitas-divisi" :class="phone ? 'font-medium' : 'sr-only'">Divisi</label>
+          <select
+            id="aktivitas-divisi"
+            class="block min-h-11 w-full min-w-0 rounded-card border border-line bg-surface px-3 md:w-auto"
+            :value="divisionFilter ?? allDivisions"
+            @change="pickDivision(($event.target as HTMLSelectElement).value)"
+          >
+            <option :value="allDivisions">Semua divisi</option>
+            <option v-for="d in divisions" :key="d.id" :value="d.id">{{ d.name }}</option>
+          </select>
+        </div>
+
+        <!-- Escape dipasang di pembungkus, bukan di panel, supaya juga bekerja saat fokus masih di tombol. -->
         <div
-          v-if="peopleOpen"
-          id="aktivitas-orang"
-          role="group"
-          aria-label="Filter orang"
-          class="z-30 mt-1 w-full rounded-card border border-line bg-surface p-3 shadow-dialog sm:absolute sm:w-72"
+          ref="peopleBox"
+          :class="phone ? 'mt-4' : 'relative w-full sm:w-auto'"
+          @keydown.escape="!phone && peopleOpen && closePeople(true)"
         >
-          <label for="aktivitas-cari-orang" class="sr-only">Cari nama</label>
-          <input
-            id="aktivitas-cari-orang"
-            v-model="peopleSearch"
-            type="search"
-            enterkeyhint="search"
-            placeholder="Cari nama"
-            class="block min-h-11 w-full rounded-card border border-line bg-surface px-3"
-          />
-          <ul class="mt-2 max-h-64 overflow-y-auto">
-            <li v-for="p in peopleChoices" :key="p.id">
-              <label class="flex min-h-11 items-center gap-2 px-1">
-                <input
-                  type="checkbox"
-                  class="size-5"
-                  :checked="personFilter.includes(p.id)"
-                  @change="togglePerson(p.id)"
-                />
-                <span class="min-w-0 break-words">{{ p.name }}</span>
-              </label>
-            </li>
-            <li v-if="peopleChoices.length === 0" class="px-1 py-2 text-sm text-ink-muted">
-              Tidak ada nama yang cocok.
-            </li>
-          </ul>
-          <div class="mt-2 flex justify-between gap-2">
-            <button
-              v-if="personFilter.length"
-              type="button"
-              :class="navButton"
-              @click="setQuery({ orang: undefined })"
-            >
-              Semua orang
-            </button>
-            <button type="button" :class="navButton" @click="closePeople(true)">Tutup</button>
+          <p v-if="phone" class="font-medium">Orang</p>
+          <button
+            v-else
+            ref="peopleButton"
+            type="button"
+            :class="navButton"
+            :aria-expanded="peopleOpen"
+            aria-controls="aktivitas-orang"
+            @click="peopleOpen = !peopleOpen"
+          >
+            {{ personFilter.length ? `Orang (${personFilter.length})` : 'Orang' }}
+          </button>
+          <div
+            v-if="peopleOpen || phone"
+            id="aktivitas-orang"
+            role="group"
+            aria-label="Filter orang"
+            :class="
+              phone
+                ? 'mt-2'
+                : 'z-30 mt-1 w-full rounded-card border border-line bg-surface p-3 shadow-dialog sm:absolute sm:w-72'
+            "
+          >
+            <label for="aktivitas-cari-orang" class="sr-only">Cari nama</label>
+            <input
+              id="aktivitas-cari-orang"
+              v-model="peopleSearch"
+              type="search"
+              enterkeyhint="search"
+              placeholder="Cari nama"
+              class="block min-h-11 w-full rounded-card border border-line bg-surface px-3"
+            />
+            <ul class="mt-2 max-h-64 overflow-y-auto">
+              <li v-for="p in peopleChoices" :key="p.id">
+                <label class="flex min-h-11 items-center gap-2 px-1">
+                  <input
+                    type="checkbox"
+                    class="size-5"
+                    :checked="personFilter.includes(p.id)"
+                    @change="togglePerson(p.id)"
+                  />
+                  <span class="min-w-0 break-words">{{ p.name }}</span>
+                </label>
+              </li>
+              <li v-if="peopleChoices.length === 0" class="px-1 py-2 text-sm text-ink-muted">
+                Tidak ada nama yang cocok.
+              </li>
+            </ul>
+            <div class="mt-2 flex justify-between gap-2">
+              <button
+                v-if="personFilter.length"
+                type="button"
+                :class="navButton"
+                @click="setQuery({ orang: undefined })"
+              >
+                Semua orang
+              </button>
+              <button v-if="!phone" type="button" :class="navButton" @click="closePeople(true)">Tutup</button>
+            </div>
           </div>
         </div>
-      </div>
+        <div v-if="phone" class="sticky -bottom-4 -mx-5 mt-4 border-t border-line bg-surface px-5 py-3">
+          <button type="button" :class="[navButton, 'w-full justify-center']" @click="closeFilter">
+            Selesai
+          </button>
+        </div>
+      </component>
+    </div>
+
+    <!-- Ponsel: pindah tanggal dalam satu baris, tanggal lewat pemilih bawaan perangkat. -->
+    <div v-if="phone" class="mt-2 flex items-center gap-2">
+      <button
+        type="button"
+        :class="[navButton, 'w-11 shrink-0 justify-center px-0']"
+        :aria-label="mode === 'hari' ? 'Hari sebelumnya' : 'Minggu sebelumnya'"
+        @click="step(-1)"
+      >
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          class="size-5"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.75"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M15 6l-6 6 6 6" />
+        </svg>
+      </button>
+      <label for="aktivitas-tanggal" class="sr-only">Tanggal</label>
+      <input
+        id="aktivitas-tanggal"
+        type="date"
+        :value="anchor"
+        class="min-h-11 min-w-0 flex-1 rounded-card border border-line bg-surface px-3 text-ink"
+        @change="setQuery({ tanggal: ($event.target as HTMLInputElement).value || today })"
+      />
+      <button
+        type="button"
+        :class="[navButton, 'w-11 shrink-0 justify-center px-0']"
+        :aria-label="mode === 'hari' ? 'Hari berikutnya' : 'Minggu berikutnya'"
+        @click="step(1)"
+      >
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          class="size-5"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.75"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M9 6l6 6-6 6" />
+        </svg>
+      </button>
     </div>
 
     <div
@@ -513,7 +625,12 @@ const timeCell = 'sticky left-0 z-20 w-28 px-3 py-2 text-left font-medium whites
       </button>
     </div>
 
-    <p class="mt-3 font-medium">{{ label }}</p>
+    <div class="mt-3 flex items-center justify-between gap-2">
+      <p class="font-medium">{{ label }}</p>
+      <button v-if="phone" type="button" :class="navButton" @click="setQuery({ tanggal: today })">
+        {{ mode === 'hari' ? 'Hari ini' : 'Minggu ini' }}
+      </button>
+    </div>
     <p v-if="loadState === 'ready' && ownsActivityRows(session.user)" class="mt-1 text-sm text-ink-muted">
       Ubah isianmu lewat tabel di papan task.
     </p>
@@ -551,6 +668,76 @@ const timeCell = 'sticky left-0 z-20 w-28 px-3 py-2 text-left font-medium whites
     <p v-else-if="dates.length === 0" class="mt-4 rounded-card border border-line bg-surface p-6 text-center">
       Tidak ada hari yang bisa ditampilkan di rentang ini. Sabtu dan Minggu hanya tampil kalau ada isinya.
     </p>
+
+    <!-- Ponsel: satu bagian per tanggal, satu baris per orang dengan jam terisi; ketuk untuk membuka jam-jamnya. -->
+    <div v-else-if="phone" class="mt-4 grid gap-4">
+      <section v-for="date in dates" :key="date" :aria-labelledby="`hari-${date}`">
+        <h2 :id="`hari-${date}`" data-hari class="sticky top-0 z-10 bg-canvas py-2 font-semibold">
+          {{ dayLabel(date) }}
+          <span v-if="date === today" class="ml-2 font-normal text-ink-muted">hari ini</span>
+        </h2>
+        <ul class="divide-y divide-line rounded-card border border-line bg-surface">
+          <li v-for="p in visible" :key="p.id">
+            <button
+              type="button"
+              class="flex min-h-11 w-full items-center gap-3 px-3 py-2 text-left focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-mark"
+              :aria-expanded="rowOpen(date, p.id)"
+              :aria-controls="`jam-${date}-${p.id}`"
+              @click="toggleRow(date, p.id)"
+            >
+              <UserAvatar :user-id="p.id" :name="p.name" :avatar-id="p.avatar_id" size="sm" decorative />
+              <span class="min-w-0 flex-1">
+                <span class="block font-medium break-words">
+                  {{ p.name }}<template v-if="!p.is_active && !p.deleted">, nonaktif</template>
+                </span>
+                <span class="block text-sm text-ink-muted"
+                  >{{ dayFilled(p, date) }} dari {{ slots.length }} jam terisi</span
+                >
+                <span class="mt-1 block h-1 w-full rounded-chip bg-progress-bg">
+                  <span
+                    class="block h-1 rounded-chip bg-progress-fg"
+                    :style="{
+                      width: `${slots.length ? Math.round((dayFilled(p, date) / slots.length) * 100) : 0}%`,
+                    }"
+                  ></span>
+                </span>
+              </span>
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                class="size-5 shrink-0 text-ink-muted"
+                :class="rowOpen(date, p.id) ? 'rotate-180' : ''"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.75"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M6 9l6 6 6-6" />
+              </svg>
+            </button>
+            <ol
+              v-if="rowOpen(date, p.id)"
+              :id="`jam-${date}-${p.id}`"
+              class="divide-y divide-line border-t border-line text-sm"
+            >
+              <template v-for="(cell, i) in p.days[date] ?? []" :key="i">
+                <li v-if="!cell.linked" class="flex">
+                  <span class="w-28 shrink-0 px-3 py-2 font-medium">{{ cell.span }}</span>
+                  <div class="relative min-w-0 flex-1">
+                    <ActivityCellView
+                      :cell="cell"
+                      :open-label="`Lihat aktivitas ${p.name}, ${cell.span}, ${dayLabel(date)}`"
+                      @open="openCell(p, date, i + 1, $event)"
+                    />
+                  </div>
+                </li>
+              </template>
+            </ol>
+          </li>
+        </ul>
+      </section>
+    </div>
 
     <!-- Tabel bergulir di dalam wadahnya sendiri, ke samping dan ke bawah, jadi halaman tidak pernah
          bergulir horizontal. Kepala nama lengket di atas, kolom jam lengket di kiri. -->
@@ -638,6 +825,7 @@ const timeCell = 'sticky left-0 z-20 w-28 px-3 py-2 text-left font-medium whites
 
     <BaseDialog
       :open="!!cellDialog"
+      sheet
       :title="cellDialog ? `${cellDialog.personName}, ${cellDialog.time}` : ''"
       @close="onCellClose"
     >
@@ -681,12 +869,15 @@ const timeCell = 'sticky left-0 z-20 w-28 px-3 py-2 text-left font-medium whites
           <p v-if="cellError" role="alert" class="rounded-card bg-danger-bg p-3 text-danger">
             {{ cellError }}
           </p>
-          <div class="flex flex-wrap justify-end gap-2">
+          <!-- Di lembar ponsel baris tombol menempel di bawah, supaya Simpan tetap di atas keyboard saat mengetik. -->
+          <div
+            class="flex flex-wrap justify-end gap-2 max-md:sticky max-md:-bottom-4 max-md:-mx-5 max-md:border-t max-md:border-line max-md:bg-surface max-md:px-5 max-md:py-3"
+          >
             <button type="button" :class="navButton" @click="stopEdit">Batal</button>
             <button
               type="submit"
               :disabled="cellSaving"
-              class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover active:translate-y-px disabled:opacity-60"
+              class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover md:active:translate-y-px disabled:opacity-60"
             >
               {{ cellSaving ? 'Menyimpan...' : 'Simpan' }}
             </button>
@@ -726,7 +917,7 @@ const timeCell = 'sticky left-0 z-20 w-28 px-3 py-2 text-left font-medium whites
       </div>
     </BaseDialog>
 
-    <BaseDialog :open="exportOpen" title="Ekspor Excel" @close="exportOpen = false">
+    <BaseDialog :open="exportOpen" title="Ekspor Excel" sheet @close="exportOpen = false">
       <form class="grid gap-4" @submit.prevent="download">
         <p class="text-sm text-ink-muted">Bawaannya mengikuti tampilan yang sedang dibuka.</p>
         <div class="flex flex-wrap gap-2">
@@ -761,11 +952,13 @@ const timeCell = 'sticky left-0 z-20 w-28 px-3 py-2 text-left font-medium whites
         <p v-if="exportError" role="alert" class="rounded-card bg-danger-bg p-3 text-danger">
           {{ exportError }}
         </p>
-        <div class="flex flex-wrap justify-end gap-2">
+        <div
+          class="flex flex-wrap justify-end gap-2 max-md:sticky max-md:-bottom-4 max-md:-mx-5 max-md:border-t max-md:border-line max-md:bg-surface max-md:px-5 max-md:py-3"
+        >
           <button type="button" :class="navButton" @click="exportOpen = false">Batal</button>
           <button
             type="submit"
-            class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover active:translate-y-px"
+            class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover md:active:translate-y-px"
           >
             Unduh
           </button>

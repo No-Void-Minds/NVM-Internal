@@ -392,6 +392,40 @@ textarea:focus-visible:not([aria-invalid='true']) {
     padding-bottom: calc(9rem + env(safe-area-inset-bottom));
   }
 }
+/* Lembar dari bawah (BaseDialog sheet, revisi 65): selebar layar, menempel di tepi bawah atau di atas keyboard (--kb),
+   kepala tetap dan isinya yang menggulir. overscroll contain supaya gulir lembar tidak ikut menggulir halaman. */
+@media (max-width: 767.98px) {
+  .dialog-lembar:modal {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    width: 100%;
+    max-width: none;
+    margin: auto 0 0;
+    max-height: calc(100dvh - var(--kb, 0px) - 3rem);
+    border-width: 1px 0 0;
+    border-radius: var(--radius-card) var(--radius-card) 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .dialog-lembar:modal > div:nth-child(2) {
+    overscroll-behavior: contain;
+  }
+  .dialog-modal.dialog-lembar[open] {
+    animation: sheet-in 220ms ease-out;
+  }
+}
+@keyframes sheet-in {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+
+/* Bar format Whiteboard di layar sentuh: tepi kanan memudar selama masih ada alat di luar layar (revisi 65 M4). */
+.wb-scroll-hint {
+  mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+}
+
 /* Keyboard terbuka: bar bawah dan aksi utama ikut naik di atas keyboard dan memakan sisa layar, jadi disembunyikan. */
 html[data-keyboard] :is(.bar-bawah, .aksi-utama) {
   display: none;

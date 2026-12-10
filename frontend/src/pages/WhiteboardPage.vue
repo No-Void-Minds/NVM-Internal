@@ -3,6 +3,9 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId,
 import { useRoute, useRouter } from 'vue-router'
 import BaseDialog from '../components/BaseDialog.vue'
 import UserAvatar from '../components/UserAvatar.vue'
+import RowMenu from '../components/RowMenu.vue'
+import WbRichText from '../components/whiteboard/WbRichText'
+import { usePhone } from '../composables/usePhone'
 import AiBadge from '../components/AiBadge.vue'
 import WbCard from '../components/whiteboard/WbCard.vue'
 import WbTrashPanel from '../components/whiteboard/WbTrashPanel.vue'
@@ -164,6 +167,7 @@ import {
   type Activity,
   type CaptionContent,
   type Card,
+  type NoteContent,
   type CardColor,
   type CardStyle,
   type Crop,
@@ -428,14 +432,25 @@ async function search() {
   }
 }
 
+// Kepala papan di ponsel (revisi 65 M4): satu baris, Cari, Riwayat, dan Daftar masuk menu "...". Kolom cari terbuka
+// dari menu dan tertutup lagi dengan Escape atau ketukan di luar, supaya kanvas tidak tertutup.
+const phone = usePhone()
+const presenceMax = computed(() => (phone.value ? 2 : 5))
+
 function closeSearch() {
   results.value = null
   cardHits.value = []
   searchError.value = ''
+  searchOpen.value = false
+}
+
+function openSearch() {
+  searchOpen.value = true
+  nextTick(() => document.getElementById(`${uid}-q`)?.focus())
 }
 
 function onSearchKey(e: KeyboardEvent) {
-  if (e.key === 'Escape' && (results.value || searchError.value)) {
+  if (e.key === 'Escape' && (results.value || searchError.value || searchOpen.value)) {
     e.preventDefault()
     closeSearch()
   }
@@ -5553,6 +5568,7 @@ function onUp(e: PointerEvent) {
         const double = lastTap?.id === g.anchor && performance.now() - lastTap.at < 350
         lastTap = double ? null : { id: g.anchor, at: performance.now() }
         if (double && card?.kind === 'board') openBoard(card)
+        else if (double && card?.kind === 'note' && phone.value && view.value.zoom < 1) readCard.value = card
         else if (double && card && !enterGroup(card))
           startEdit(g.anchor, caretHint(e.clientX, e.clientY, e.target))
       }
@@ -5730,6 +5746,17 @@ function onCanvasDblClick(e: MouseEvent) {
 
 let tapSelectAt = 0
 let lastTap: { id: string; at: number } | null = null
+// Lembar baca (revisi 65 M4): di ponsel teks catatan pada zoom kecil hanya sekitar 8 px, jadi ketuk dua kali membuka
+// isinya dalam teks 16 px. Ubah dari lembar memperbesar kanvas ke 100 persen di kartu itu dulu.
+const readCard = ref<Card | null>(null)
+function editRead() {
+  const card = readCard.value
+  readCard.value = null
+  if (!card) return
+  view.value = { ...view.value, zoom: 1 }
+  centerOn(card.x + card.w / 2, card.y + card.h / 2)
+  nextTick(() => startEdit(card.id))
+}
 function guardTap(e: MouseEvent) {
   if (performance.now() - tapSelectAt < 500) {
     e.preventDefault()
@@ -6114,7 +6141,9 @@ const toolBtn =
 <template>
   <div class="flex h-full min-h-0 flex-col">
     <!-- Bar atas: lokasi, judul, cari, status simpan, riwayat. -->
-    <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-surface px-3 py-1.5">
+    <div
+      class="relative flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-surface px-3 py-1.5"
+    >
       <nav aria-label="Lokasi papan" class="hidden min-w-0 max-xl:order-first md:block">
         <ol class="flex flex-wrap items-center gap-x-1 text-sm text-ink-muted">
           <template v-for="(c, i) in crumbs.slice(0, -1)" :key="c.id">
@@ -6208,11 +6237,12 @@ const toolBtn =
         </template>
       </div>
 
-      <div aria-hidden="true" class="hidden basis-full max-xl:order-first max-xl:block"></div>
+      <!-- Di ponsel kepala tetap satu baris (revisi 65 M4), jadi pemisah baris hanya untuk 768 sampai 1279 px. -->
+      <div aria-hidden="true" class="hidden basis-full max-xl:order-first md:max-xl:block"></div>
 
       <!-- Kehadiran (W2): orang lain di papan ini, warna tetap per orang, redup saat diam. Klik mengikuti kursornya. -->
       <ul v-if="others.length" aria-label="Orang lain di papan ini" class="flex items-center">
-        <li v-for="p in others.slice(0, 5)" :key="p.id">
+        <li v-for="p in others.slice(0, presenceMax)" :key="p.id">
           <button
             type="button"
             class="inline-flex size-11 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-mark"
@@ -6228,35 +6258,17 @@ const toolBtn =
             </span>
           </button>
         </li>
-        <li v-if="others.length > 5" class="px-1 text-sm text-ink-muted">+{{ others.length - 5 }}</li>
+        <li v-if="others.length > presenceMax" class="px-1 text-sm text-ink-muted">
+          +{{ others.length - presenceMax }}
+        </li>
       </ul>
 
-      <div ref="searchBox" class="relative flex items-center gap-2" @keydown="onSearchKey">
-        <button
-          type="button"
-          :class="iconBtn"
-          class="md:hidden"
-          :aria-expanded="searchOpen"
-          :aria-controls="`${uid}-search`"
-          aria-label="Cari papan dan isi kartu"
-          @click="searchOpen = !searchOpen"
-        >
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            class="size-5"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.75"
-            stroke-linecap="round"
-          >
-            <path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M20 20l-4-4" />
-          </svg>
-        </button>
+      <!-- Di ponsel kolom cari dibuka dari menu dan menempel selebar baris kepala, jadi pembungkus ini tidak relative. -->
+      <div ref="searchBox" class="flex items-center gap-2 md:relative" @keydown="onSearchKey">
         <form
           :id="`${uid}-search`"
           role="search"
-          class="max-md:absolute max-md:top-12 max-md:right-0 max-md:z-30 max-md:w-[min(20rem,calc(100vw-1.5rem))] max-md:rounded-card max-md:border max-md:border-line max-md:bg-surface max-md:p-2 max-md:shadow-menu"
+          class="max-md:absolute max-md:inset-x-3 max-md:top-full max-md:z-30 max-md:mt-1 max-md:rounded-card max-md:border max-md:border-line max-md:bg-surface max-md:p-2 max-md:shadow-menu"
           :class="searchOpen ? '' : 'max-md:hidden'"
           novalidate
           @submit.prevent="search"
@@ -6338,50 +6350,31 @@ const toolBtn =
         <span data-testid="wb-save">{{ saveLabel }}</span>
         <span v-if="saveError" class="sr-only">: {{ saveError }}</span>
       </p>
-      <!-- Di ponsel Riwayat dan Daftar hanya ikon: bar atas 360 px yang penuh pindah ke dua baris saat penanda
-           simpan berubah teks, dan kanvas yang bergeser di tengah klik membuat klik mendarat di elemen lain. -->
-      <button
-        type="button"
-        :class="btn"
-        class="max-md:w-11 max-md:px-0"
-        title="Riwayat papan"
-        @click="openHistory"
-      >
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 24 24"
-          class="size-5 md:hidden"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.75"
-          stroke-linecap="round"
+      <RowMenu
+        v-if="phone"
+        label="Opsi papan"
+        :items="[
+          { label: 'Cari papan dan kartu', action: openSearch },
+          { label: 'Riwayat papan', action: openHistory },
+          {
+            label: listMode ? 'Tampilkan kanvas' : 'Tampilkan daftar',
+            action: () => (listMode = !listMode),
+          },
+        ]"
+      />
+      <template v-else>
+        <button type="button" :class="btn" title="Riwayat papan" @click="openHistory">Riwayat</button>
+        <!-- W4: Tampilan Daftar (jalur pembaca layar dan ponsel kecil), ekspor, dan tanda template. -->
+        <button
+          type="button"
+          :class="[btn, pressed]"
+          :aria-pressed="listMode ? 'true' : 'false'"
+          title="Tampilkan kartu sebagai daftar"
+          @click="listMode = !listMode"
         >
-          <path d="M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18" />
-        </svg>
-        <span class="max-md:sr-only">Riwayat</span>
-      </button>
-      <!-- W4: Tampilan Daftar (jalur pembaca layar dan ponsel kecil), ekspor, dan tanda template. -->
-      <button
-        type="button"
-        :class="[btn, pressed]"
-        :aria-pressed="listMode ? 'true' : 'false'"
-        title="Tampilkan kartu sebagai daftar"
-        class="max-md:w-11 max-md:px-0"
-        @click="listMode = !listMode"
-      >
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 24 24"
-          class="size-5 md:hidden"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.75"
-          stroke-linecap="round"
-        >
-          <path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" />
-        </svg>
-        <span class="max-md:sr-only">Daftar</span>
-      </button>
+          Daftar
+        </button>
+      </template>
       <button v-if="state === 'ok'" type="button" :class="btn" class="max-md:hidden" @click="openExport">
         Ekspor
       </button>
@@ -6945,7 +6938,7 @@ const toolBtn =
         <!-- Kontrol tampilan di kanan bawah; tombol Tambah di kiri bawah untuk ponsel. -->
         <div
           v-if="state === 'ok' && !listMode"
-          class="absolute right-2 bottom-2 z-20 flex flex-wrap items-center justify-end gap-1 rounded-card border border-line bg-surface p-1 shadow-menu max-md:max-w-[calc(100%-9rem)]"
+          class="absolute right-2 bottom-2 z-20 flex flex-wrap items-center justify-end gap-1 rounded-card border border-line bg-surface p-1 shadow-menu max-md:max-w-[calc(100%-8rem)] max-md:gap-0"
         >
           <template v-if="canWrite">
             <button
@@ -6993,56 +6986,73 @@ const toolBtn =
               </svg>
             </button>
           </template>
-          <button
-            type="button"
-            :class="iconBtn"
-            class="border-transparent"
-            aria-label="Perkecil"
-            title="Perkecil (Ctrl -)"
-            @click="zoomBy(0.8)"
-          >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              class="size-5"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.75"
-              stroke-linecap="round"
-            >
-              <path d="M5 12h14" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            class="inline-flex min-h-11 min-w-14 items-center justify-center rounded-card px-1 text-sm tabular-nums hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mark"
-            :aria-label="`Zoom ${zoomPercent}%, kembali ke 100%`"
-            title="Kembali ke 100%"
+          <!-- Ponsel (revisi 65 M4): pinch untuk zoom, tombolnya digabung jadi satu menu kecil supaya kontrol muat satu baris.
+               Pas ke layar tetap tombol sendiri karena paling sering dipakai. -->
+          <RowMenu
+            v-if="phone"
+            up
+            :label="`Zoom ${zoomPercent}%`"
             data-testid="wb-zoom"
-            @click="resetZoom"
+            :items="[
+              { label: 'Perbesar', action: () => zoomBy(1.25) },
+              { label: 'Perkecil', action: () => zoomBy(0.8) },
+              { label: 'Kembali ke 100%', action: resetZoom },
+            ]"
           >
-            {{ zoomPercent }}%
-          </button>
-          <button
-            type="button"
-            :class="iconBtn"
-            class="border-transparent"
-            aria-label="Perbesar"
-            title="Perbesar (Ctrl +)"
-            @click="zoomBy(1.25)"
-          >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              class="size-5"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.75"
-              stroke-linecap="round"
+            <span class="text-sm text-ink tabular-nums">{{ zoomPercent }}%</span>
+          </RowMenu>
+          <template v-else>
+            <button
+              type="button"
+              :class="iconBtn"
+              class="border-transparent"
+              aria-label="Perkecil"
+              title="Perkecil (Ctrl -)"
+              @click="zoomBy(0.8)"
             >
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-          </button>
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                class="size-5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.75"
+                stroke-linecap="round"
+              >
+                <path d="M5 12h14" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="inline-flex min-h-11 min-w-14 items-center justify-center rounded-card px-1 text-sm tabular-nums hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mark"
+              :aria-label="`Zoom ${zoomPercent}%, kembali ke 100%`"
+              title="Kembali ke 100%"
+              data-testid="wb-zoom"
+              @click="resetZoom"
+            >
+              {{ zoomPercent }}%
+            </button>
+            <button
+              type="button"
+              :class="iconBtn"
+              class="border-transparent"
+              aria-label="Perbesar"
+              title="Perbesar (Ctrl +)"
+              @click="zoomBy(1.25)"
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                class="size-5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.75"
+                stroke-linecap="round"
+              >
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+            </button>
+          </template>
           <button
             type="button"
             :class="iconBtn"
@@ -7066,7 +7076,7 @@ const toolBtn =
           <button
             type="button"
             :class="iconBtn"
-            class="border-transparent"
+            class="border-transparent max-md:hidden"
             :aria-pressed="gridOn ? 'true' : 'false'"
             aria-label="Grid dan snap"
             title="Grid dan snap (G)"
@@ -7177,6 +7187,21 @@ const toolBtn =
     >
       {{ toolGhost.label }}
     </div>
+
+    <BaseDialog :open="!!readCard" title="Catatan" sheet @close="readCard = null">
+      <!-- 16 px tetap, bukan text-base: dasar teks desktop 15 px (DESIGN.md), lembar ini justru untuk membaca di HP. -->
+      <div v-if="readCard" class="text-[16px] break-words" data-testid="wb-read">
+        <WbRichText :doc="(readCard.content as NoteContent).doc" />
+      </div>
+      <div
+        v-if="readCard && canWrite"
+        class="sticky -bottom-4 -mx-5 mt-4 border-t border-line bg-surface px-5 py-3"
+      >
+        <button type="button" :class="btn" class="w-full justify-center" @click="editRead">
+          Ubah catatan
+        </button>
+      </div>
+    </BaseDialog>
 
     <!-- Ponsel: lembar pilihan alat menggantikan sidebar. -->
     <BaseDialog

@@ -62,7 +62,7 @@ type Tool = {
 }
 const c = () => props.editor.chain().focus()
 const isOn = (name: string) => () => props.editor.isActive(name)
-const tools: Tool[] = [
+const allTools: Tool[] = [
   {
     id: 'bold',
     group: 1,
@@ -193,6 +193,24 @@ const tools: Tool[] = [
     panel: 'more',
   },
 ]
+// Layar sentuh (revisi 65 M4): baris alat digulir menyamping, jadi tiga alat yang paling sering dipakai di depan
+// sebagai satu kelompok. Urutan desktop tidak berubah.
+const FIRST = ['bold', 'bullet', 'link']
+const tools = computed(() =>
+  docked.value
+    ? [
+        ...FIRST.map((id) => ({ ...allTools.find((t) => t.id === id)!, group: 0 })),
+        ...allTools.filter((t) => !FIRST.includes(t.id)),
+      ]
+    : allTools,
+)
+// Tanda masih ada alat di kanan: tepi kanan baris memudar sampai digulir ke ujung.
+const atEnd = ref(true)
+function onRowScroll() {
+  const r = row.value
+  if (r) atEnd.value = r.scrollLeft + r.clientWidth >= r.scrollWidth - 2
+}
+
 // Isi "Lainnya": format yang jarang dipakai.
 const moreTools = [
   {
@@ -255,7 +273,7 @@ async function togglePanel(p: Exclude<Panel, ''>, focusInside = false) {
 }
 
 function openLink() {
-  roving.value = tools.findIndex((t) => t.id === 'link')
+  roving.value = tools.value.findIndex((t) => t.id === 'link')
   if (panel.value !== 'link') void togglePanel('link')
 }
 
@@ -343,6 +361,7 @@ function place() {
   if (!el) return
   const vv = window.visualViewport
   docked.value = matchMedia('(pointer: coarse)').matches && !!vv
+  if (docked.value) void nextTick(onRowScroll)
   if (props.mode === 'slot' && !docked.value) {
     placeInSlot(el)
     return
@@ -454,7 +473,12 @@ const swatch =
       role="toolbar"
       aria-label="Format teks"
       class="flex items-center gap-0.5"
-      :class="docked ? 'flex-nowrap overflow-x-auto overscroll-x-contain' : 'flex-wrap'"
+      :class="
+        docked
+          ? ['flex-nowrap overflow-x-auto overscroll-x-contain', atEnd ? '' : 'wb-scroll-hint']
+          : 'flex-wrap'
+      "
+      @scroll="onRowScroll"
     >
       <template v-for="(t, i) in tools" :key="t.id">
         <span

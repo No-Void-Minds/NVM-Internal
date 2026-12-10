@@ -25,7 +25,7 @@ const percent = computed(() =>
   <!-- Judul adalah tombol yang membentang ke seluruh kartu (after:inset-0), sehingga di langkah 4 tombol
        Pindahkan bisa ditaruh di dalam kartu tanpa menjadi tombol di dalam tombol. -->
   <article
-    class="relative rounded-card border border-line bg-surface p-4 transition-colors duration-150 hover:border-ink has-[h3_button:focus-visible]:outline-2 has-[h3_button:focus-visible]:outline-offset-2 has-[h3_button:focus-visible]:outline-mark"
+    class="relative rounded-card border border-line bg-surface p-3 transition-colors md:p-4 duration-150 hover:border-ink has-[h3_button:focus-visible]:outline-2 has-[h3_button:focus-visible]:outline-offset-2 has-[h3_button:focus-visible]:outline-mark"
   >
     <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
       <span class="flex flex-wrap items-center gap-2">
@@ -78,7 +78,9 @@ const percent = computed(() =>
 
     <!-- Revisi 22: dua kelompok berlabel, PIC task dan PIC sub task. Kelompok Sub task hanya ada bila ada sub
          task berPIC. -->
-    <div class="mt-3 flex flex-wrap items-end justify-between gap-x-4 gap-y-2 border-t border-line pt-2">
+    <div
+      class="mt-2 flex flex-wrap items-end justify-between gap-x-4 gap-y-2 border-t border-line pt-2 md:mt-3"
+    >
       <div class="flex flex-wrap gap-x-5 gap-y-2">
         <AvatarGroup v-if="task.assignees.length" label="PIC" :people="task.assignees" />
         <AvatarGroup v-if="task.subtask_pics.length" label="Sub task" :people="task.subtask_pics" />
@@ -114,7 +116,7 @@ const percent = computed(() =>
     <button
       v-if="task.move_to.length"
       type="button"
-      class="relative z-10 mt-2 inline-flex min-h-11 w-full items-center justify-center rounded-card border border-line text-sm font-medium hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mark active:translate-y-px"
+      class="relative z-10 mt-2 inline-flex min-h-11 w-full items-center justify-center rounded-card border border-line text-sm font-medium hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mark md:active:translate-y-px"
       @click="blocked ? $emit('open', task.id) : $emit('move', task)"
     >
       {{ blocked ? 'Lihat sub task' : moveLabel }}<span class="sr-only"> {{ task.id }}</span>

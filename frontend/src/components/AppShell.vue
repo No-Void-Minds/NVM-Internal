@@ -6,6 +6,7 @@ import ThemeToggle from './ThemeToggle.vue'
 import BrandLogo from './BrandLogo.vue'
 import NotificationBell from './NotificationBell.vue'
 import PushPrompt from './PushPrompt.vue'
+import TodoPanel from './TodoPanel.vue'
 import { useSessionStore } from '../stores/session'
 import { useLogout } from '../composables/useLogout'
 import { roleLabel, type Role } from '../utils/roles'
@@ -115,6 +116,13 @@ async function toggleMore() {
     await nextTick()
     moreMenu.value?.querySelector<HTMLElement>('a, button')?.focus()
   }
+}
+
+// To Do di ponsel dibuka dari menu Lainnya (revisi 65 M2); di papan desktop tetap tombolnya sendiri.
+const todo = ref<InstanceType<typeof TodoPanel> | null>(null)
+function openTodo() {
+  closeMore(false)
+  void todo.value?.openSheet()
 }
 
 function closeMore(returnFocus: boolean) {
@@ -347,6 +355,26 @@ const contentWidth = computed(() =>
                   </RouterLink>
                 </li>
               </ul>
+              <button
+                v-if="session.user"
+                type="button"
+                class="flex min-h-11 w-full items-center gap-3 px-4 text-left text-ink hover:bg-canvas md:hidden"
+                @click="openTodo"
+              >
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  class="size-5 shrink-0 text-ink-muted"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M4 7h3l2 2 5-5M4 12h16M4 17h16" />
+                </svg>
+                To Do
+              </button>
               <a
                 v-if="dashboardUrl"
                 :href="dashboardUrl"
@@ -398,5 +426,6 @@ const contentWidth = computed(() =>
         </li>
       </ul>
     </nav>
+    <TodoPanel v-if="session.user" ref="todo" menu class="md:hidden" @closed="moreToggle?.focus()" />
   </div>
 </template>

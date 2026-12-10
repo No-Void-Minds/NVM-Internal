@@ -4,14 +4,16 @@ import { computed, onMounted, ref, useId, watch } from 'vue'
 const props = withDefaults(
   // tag: judul berupa kode (mis. ID task), ditampilkan sebagai label spesimen.
   // wide: isi yang butuh ruang baca, mis. pratinjau gambar dan PDF.
+  // sheet: dialog modal berisi form atau filter menjadi lembar dari bawah di ponsel (revisi 65), desktop tetap di tengah.
   defineProps<{
     open: boolean
     title: string
     variant?: 'modal' | 'panel'
     tag?: boolean
     wide?: boolean
+    sheet?: boolean
   }>(),
-  { variant: 'modal', tag: false, wide: false },
+  { variant: 'modal', tag: false, wide: false, sheet: false },
 )
 // reason 'escape' membedakan tombol Escape dari tombol Tutup, untuk dialog yang Escape-nya bertahap.
 const emit = defineEmits<{ close: [reason?: 'escape'] }>()
@@ -46,7 +48,7 @@ const shape = computed(() =>
       // Isinya sudah diatur flex: header tetap, isian yang menggulir sendiri. Tinggi dikurangi --kb, bagian yang
       // tertutup keyboard iPhone (useKeyboard), supaya bar aksi di bawah tetap terlihat saat mengetik.
       'dialog-panel m-0 ml-auto h-[calc(100dvh-var(--kb,0px))] max-h-[calc(100dvh-var(--kb,0px))] w-full max-w-md overflow-hidden border-l border-line shadow-dialog open:flex open:flex-col'
-    : `dialog-modal m-auto w-[calc(100%-2rem)] ${props.wide ? 'max-w-3xl' : 'max-w-md'} rounded-card border border-line shadow-dialog`,
+    : `dialog-modal m-auto w-[calc(100%-2rem)] ${props.wide ? 'max-w-3xl' : 'max-w-md'} rounded-card border border-line shadow-dialog${props.sheet ? ' dialog-lembar' : ''}`,
 )
 </script>
 

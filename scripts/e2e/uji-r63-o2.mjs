@@ -135,12 +135,16 @@ try {
     await p.goto(BASE + "/aktivitas");
     await p.waitForLoadState("networkidle");
     expect((await p.locator("#aktivitas-divisi").inputValue()) === String(DIV), `${W} filter Aktivitas bawaan`, await p.locator("#aktivitas-divisi").inputValue());
-    expect(await p.getByRole("button", { name: /Ekspor/ }).first().isVisible(), `${W} tombol ekspor Manajer`, "tidak tampil");
+    // Revisi 65 M3: di bawah 768 px Ekspor ada di menu "..." kepala halaman, divisi di lembar Filter.
+    const ekspor = W < 768 ? p.getByRole("button", { name: "Menu Aktivitas" }) : p.getByRole("button", { name: /Ekspor/ }).first();
+    expect(await ekspor.isVisible(), `${W} tombol ekspor Manajer`, "tidak tampil");
     if (outsider) {
+      if (W < 768) await p.getByRole("button", { name: /^Filter/ }).click();
       await p.locator("#aktivitas-divisi").selectOption(String(outsider.division_id));
+      if (W < 768) await p.keyboard.press("Escape");
       // networkidle bisa selesai sebelum request divisi baru dikirim; dengan data 50 akun tombol lama masih tampil.
-      await p.getByRole("button", { name: /Ekspor/ }).first().waitFor({ state: "detached", timeout: 8000 }).catch(() => {});
-      expect((await p.getByRole("button", { name: /Ekspor/ }).count()) === 0, `${W} ekspor divisi lain tersembunyi`, "tampil");
+      await ekspor.waitFor({ state: "detached", timeout: 8000 }).catch(() => {});
+      expect((await ekspor.count()) === 0, `${W} ekspor divisi lain tersembunyi`, "tampil");
     }
     l = await layout(p);
     expect(!l.overflow && l.small.length === 0, `${W} tata letak Aktivitas`, JSON.stringify(l));

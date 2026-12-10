@@ -54,7 +54,7 @@ async function submit() {
 </script>
 
 <template>
-  <BaseDialog :open="open" :title="`Hapus ${noun} ${name}?`" @close="emit('close')">
+  <BaseDialog :open="open" :title="`Hapus ${noun} ${name}?`" sheet @close="emit('close')">
     <form :id="`${inputId}-form`" class="space-y-3" novalidate @submit.prevent="submit">
       <p>
         {{ noun[0].toUpperCase() + noun.slice(1) }} ini hilang dari semua daftar, pilihan, dan pencarian, dan

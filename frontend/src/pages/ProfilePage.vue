@@ -8,6 +8,7 @@ import NotificationSettings from '../components/NotificationSettings.vue'
 import { useSessionStore } from '../stores/session'
 import { useLogout } from '../composables/useLogout'
 import { MIN_PASSWORD_LENGTH, validateNewPassword } from '../utils/password'
+import { usePhone } from '../composables/usePhone'
 
 const session = useSessionStore()
 const { logout, loggingOut, logoutError } = useLogout()
@@ -18,6 +19,8 @@ const confirm = ref('')
 const submitting = ref(false)
 const error = ref<string | null>(null)
 const saved = ref(false)
+const phone = usePhone()
+const passwordOpen = ref(false)
 const pushDevices = ref<InstanceType<typeof PushDevices> | null>(null)
 
 async function submit() {
@@ -52,62 +55,91 @@ async function submit() {
       <ProfileForm />
     </div>
 
-    <h2 class="mt-8 text-lg font-semibold">Ganti password</h2>
-    <p class="mt-1 text-sm text-ink-muted">Setelah diganti, sesi di perangkat lain otomatis berakhir.</p>
-
-    <form class="mt-4 space-y-4" novalidate @submit.prevent="submit">
-      <p v-if="error" role="alert" class="rounded-card bg-danger-bg p-3 text-sm text-danger">{{ error }}</p>
-      <p
-        v-if="saved"
-        role="status"
-        class="rounded-card border border-line bg-surface p-3 text-sm text-progress-fg"
-      >
-        Password berhasil diganti.
-      </p>
-
-      <div>
-        <label for="profile-current" class="block text-sm font-medium">Password lama</label>
-        <input
-          id="profile-current"
-          v-model="current"
-          type="password"
-          autocomplete="current-password"
-          class="mt-1 block min-h-11 w-full rounded-card border border-line bg-surface px-3"
-        />
-      </div>
-      <div>
-        <label for="profile-new" class="block text-sm font-medium">Password baru</label>
-        <input
-          id="profile-new"
-          v-model="next"
-          type="password"
-          autocomplete="new-password"
-          aria-describedby="profile-new-hint"
-          class="mt-1 block min-h-11 w-full rounded-card border border-line bg-surface px-3"
-        />
-        <p id="profile-new-hint" class="mt-1 text-sm text-ink-muted">
-          Minimal {{ MIN_PASSWORD_LENGTH }} karakter.
-        </p>
-      </div>
-      <div>
-        <label for="profile-confirm" class="block text-sm font-medium">Ulangi password baru</label>
-        <input
-          id="profile-confirm"
-          v-model="confirm"
-          type="password"
-          autocomplete="new-password"
-          class="mt-1 block min-h-11 w-full rounded-card border border-line bg-surface px-3"
-        />
-      </div>
-
+    <!-- Revisi 65 M5: di ponsel bagian ini dilipat karena jarang dipakai dan tiga isiannya mendorong pengaturan
+         notifikasi ke layar ketiga. Di layar lebar tetap terbuka seperti sebelumnya. -->
+    <h2 class="mt-8 text-lg font-semibold">
       <button
-        type="submit"
-        :disabled="submitting"
-        class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60"
+        v-if="phone"
+        type="button"
+        class="flex min-h-11 w-full items-center gap-2 text-left"
+        :aria-expanded="passwordOpen"
+        aria-controls="profil-password"
+        @click="passwordOpen = !passwordOpen"
       >
-        {{ submitting ? 'Menyimpan...' : 'Simpan password' }}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          class="size-4 shrink-0 transition-transform motion-reduce:transition-none"
+          :class="passwordOpen ? '' : '-rotate-90'"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+        Ganti password
       </button>
-    </form>
+      <template v-else>Ganti password</template>
+    </h2>
+    <div v-show="!phone || passwordOpen" id="profil-password">
+      <p class="mt-1 text-sm text-ink-muted">Setelah diganti, sesi di perangkat lain otomatis berakhir.</p>
+
+      <form class="mt-4 space-y-4" novalidate @submit.prevent="submit">
+        <p v-if="error" role="alert" class="rounded-card bg-danger-bg p-3 text-sm text-danger">{{ error }}</p>
+        <p
+          v-if="saved"
+          role="status"
+          class="rounded-card border border-line bg-surface p-3 text-sm text-progress-fg"
+        >
+          Password berhasil diganti.
+        </p>
+
+        <div>
+          <label for="profile-current" class="block text-sm font-medium">Password lama</label>
+          <input
+            id="profile-current"
+            v-model="current"
+            type="password"
+            autocomplete="current-password"
+            class="mt-1 block min-h-11 w-full rounded-card border border-line bg-surface px-3"
+          />
+        </div>
+        <div>
+          <label for="profile-new" class="block text-sm font-medium">Password baru</label>
+          <input
+            id="profile-new"
+            v-model="next"
+            type="password"
+            autocomplete="new-password"
+            aria-describedby="profile-new-hint"
+            class="mt-1 block min-h-11 w-full rounded-card border border-line bg-surface px-3"
+          />
+          <p id="profile-new-hint" class="mt-1 text-sm text-ink-muted">
+            Minimal {{ MIN_PASSWORD_LENGTH }} karakter.
+          </p>
+        </div>
+        <div>
+          <label for="profile-confirm" class="block text-sm font-medium">Ulangi password baru</label>
+          <input
+            id="profile-confirm"
+            v-model="confirm"
+            type="password"
+            autocomplete="new-password"
+            class="mt-1 block min-h-11 w-full rounded-card border border-line bg-surface px-3"
+          />
+        </div>
+
+        <button
+          type="submit"
+          :disabled="submitting"
+          class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover md:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {{ submitting ? 'Menyimpan...' : 'Simpan password' }}
+        </button>
+      </form>
+    </div>
 
     <div class="mt-10 border-t border-line pt-6">
       <PushDevices ref="pushDevices" />

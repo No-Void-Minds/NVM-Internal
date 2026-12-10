@@ -5,6 +5,10 @@ import { useTodos } from '../composables/useTodos'
 
 // Tombol "To Do (n)" di bar papan, dengan panelnya (revisi 28). Di bawah 640 px panelnya jadi lembar dari
 // bawah, pola yang sama dengan popover profil, supaya di ponsel tidak ada panel melayang yang terpotong.
+// Revisi 65 M2: mode menu dipakai menu Lainnya di ponsel. Tanpa tombol pemicu, selalu lembar, dan dibuka lewat
+// openSheet(); fokus dikembalikan pemanggil lewat event closed.
+const props = defineProps<{ menu?: boolean }>()
+const emit = defineEmits<{ closed: [] }>()
 const uid = useId()
 const { openCount, load } = useTodos()
 
@@ -34,7 +38,7 @@ async function toggle() {
     close()
     return
   }
-  sheet.value = !window.matchMedia('(min-width: 640px)').matches
+  sheet.value = props.menu || !window.matchMedia('(min-width: 640px)').matches
   open.value = true
   void load()
   listen(true)
@@ -47,8 +51,11 @@ function close() {
   open.value = false
   listen(false)
   // Fokus kembali ke pemicu, supaya Escape tidak membuang posisi keyboard.
-  trigger.value?.focus()
+  if (props.menu) emit('closed')
+  else trigger.value?.focus()
 }
+
+defineExpose({ openSheet: () => (open.value ? undefined : toggle()) })
 
 onBeforeUnmount(() => listen(false))
 </script>
@@ -56,6 +63,7 @@ onBeforeUnmount(() => listen(false))
 <template>
   <div class="relative">
     <button
+      v-if="!menu"
       ref="trigger"
       type="button"
       class="inline-flex min-h-11 items-center gap-2 rounded-card border border-line bg-surface px-3 font-medium hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mark"

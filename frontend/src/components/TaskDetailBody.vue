@@ -261,7 +261,12 @@ const checking = ref<number | null>(null)
 const rowErrors = ref<Record<number, string>>({})
 const announce = ref('')
 
+// Revisi 65 M2: di ponsel form tambah sub task menjadi lembar layar penuh (dialog panel bertingkat), karena di tengah
+// detail tombol simpannya jauh di bawah dan tertutup keyboard. Desktop tetap form terlipat di tempat.
+const addSheet = ref(false)
+
 function openAdd() {
+  addSheet.value = window.matchMedia('(max-width: 767.98px)').matches
   addOpen.value = true
   void nextTick(() => document.getElementById('sub-new-title')?.focus())
 }
@@ -700,11 +705,11 @@ function labeled(list: { id: number; name: string }[]) {
 const linkButton =
   'inline-flex min-h-11 items-center rounded-card px-2 text-sm font-medium hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mark'
 const buttonPrimary =
-  'inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover active:translate-y-px disabled:opacity-60'
+  'inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover md:active:translate-y-px disabled:opacity-60'
 const linkChip =
   'inline-flex min-h-11 max-w-full items-center gap-2 rounded-card border border-line bg-surface px-3 text-sm font-medium hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mark'
 const buttonSecondary =
-  'inline-flex min-h-11 items-center rounded-card border border-line px-4 font-medium hover:bg-canvas active:translate-y-px disabled:opacity-60'
+  'inline-flex min-h-11 items-center rounded-card border border-line px-4 font-medium hover:bg-canvas md:active:translate-y-px disabled:opacity-60'
 </script>
 
 <template>
@@ -725,26 +730,30 @@ const buttonSecondary =
        sticky saja tidak cukup, karena sticky hanya menahan saat digulir, tidak memindahkan elemen.
        gap dipakai, bukan space-y, karena space-y menulis margin-top ke tiap anak dan menimpa mt-auto. -->
   <div v-else-if="task" class="flex min-h-full flex-col gap-6">
-    <div>
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-        <span class="rounded-chip px-2 py-0.5 font-medium" :class="statusClass[task.status]">{{
-          statusLabel[task.status]
-        }}</span>
-        <UrgencyLabel :urgency="task.urgency" />
-        <RecurrenceBadge v-if="task.series" :freq="task.series.freq" />
-      </div>
-      <component
-        :is="titleTag"
-        class="mt-2 font-semibold break-words"
-        :class="wide ? 'text-2xl' : 'text-xl'"
-        >{{ task.title }}</component
-      >
-      <p v-if="subtaskPicOnly" class="mt-2 text-sm text-ink-muted">
-        Kamu PIC sub task di task ini. Kamu bisa memindahkannya ke On Progress, ke Ready setelah semua sub
-        task tercentang, dan dari Ready kembali ke On Progress untuk merevisi sub task milikmu.
-      </p>
-      <p v-else-if="readOnly" class="mt-2 text-sm text-ink-muted">Kamu hanya bisa melihat task ini.</p>
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+      <span class="rounded-chip px-2 py-0.5 font-medium" :class="statusClass[task.status]">{{
+        statusLabel[task.status]
+      }}</span>
+      <UrgencyLabel :urgency="task.urgency" />
+      <RecurrenceBadge v-if="task.series" :freq="task.series.freq" />
     </div>
+    <!-- Revisi 65 M2: di ponsel judul menempel di atas saat riwayat dan lampiran di bawah dibaca. Judul anak langsung
+         kolom ini, karena sticky hanya bekerja di dalam induknya; -mt-4 menjaga jarak 8 px dari gap-6 seperti sebelumnya. -->
+    <component
+      :is="titleTag"
+      class="-mt-4 font-semibold break-words max-md:sticky max-md:z-10 max-md:bg-surface max-md:py-2"
+      :class="
+        wide
+          ? 'text-2xl max-md:top-0 max-md:-mx-4 max-md:px-4'
+          : 'text-xl max-md:-top-4 max-md:-mx-5 max-md:px-5'
+      "
+      >{{ task.title }}</component
+    >
+    <p v-if="subtaskPicOnly" class="-mt-4 text-sm text-ink-muted">
+      Kamu PIC sub task di task ini. Kamu bisa memindahkannya ke On Progress, ke Ready setelah semua sub task
+      tercentang, dan dari Ready kembali ke On Progress untuk merevisi sub task milikmu.
+    </p>
+    <p v-else-if="readOnly" class="-mt-4 text-sm text-ink-muted">Kamu hanya bisa melihat task ini.</p>
 
     <div aria-live="polite">
       <div
@@ -1194,7 +1203,7 @@ const buttonSecondary =
               type="button"
               :aria-expanded="addOpen"
               aria-controls="sub-new-form"
-              class="mt-3 inline-flex min-h-11 items-center gap-2 rounded-card border border-line px-4 text-sm font-medium hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mark active:translate-y-px"
+              class="mt-3 inline-flex min-h-11 items-center gap-2 rounded-card border border-line px-4 text-sm font-medium hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mark md:active:translate-y-px"
               @click="addOpen ? closeAdd() : openAdd()"
             >
               <svg
@@ -1210,36 +1219,53 @@ const buttonSecondary =
               </svg>
               Tambah sub task
             </button>
-            <Transition
-              enter-from-class="opacity-0 -translate-y-1"
-              enter-active-class="transition duration-150 ease-out motion-reduce:transition-none"
-              leave-to-class="opacity-0"
-              leave-active-class="transition duration-100 ease-in motion-reduce:transition-none"
+            <component
+              :is="addSheet ? BaseDialog : 'div'"
+              v-bind="addSheet ? { open: addOpen, title: 'Tambah sub task', variant: 'panel' } : {}"
+              @close="closeAdd"
             >
-              <form
-                v-if="addOpen"
-                id="sub-new-form"
-                class="mt-3 space-y-2 rounded-card border border-dashed border-line p-3"
-                aria-label="Tambah sub task"
-                @submit.prevent="submitNewSubtask"
-                @keydown.esc.stop.prevent="closeAdd"
+              <Transition
+                enter-from-class="opacity-0 -translate-y-1"
+                enter-active-class="transition duration-150 ease-out motion-reduce:transition-none"
+                leave-to-class="opacity-0"
+                leave-active-class="transition duration-100 ease-in motion-reduce:transition-none"
               >
-                <SubtaskFieldsForm
-                  v-model="newForm"
-                  id-prefix="sub-new"
-                  label-suffix="baru"
-                  :pic-options="labeled(picOptions)"
-                  :task-due="task.due_date"
-                  with-files
-                />
-                <div class="flex flex-wrap gap-2">
-                  <button type="submit" :class="buttonPrimary" :disabled="addingSub || !newForm.title.trim()">
-                    {{ addingSub ? 'Menyimpan...' : 'Simpan sub task' }}
-                  </button>
-                  <button type="button" :class="buttonSecondary" @click="closeAdd">Batal</button>
-                </div>
-              </form>
-            </Transition>
+                <form
+                  v-if="addOpen"
+                  id="sub-new-form"
+                  class="space-y-2"
+                  :class="addSheet ? '' : 'mt-3 rounded-card border border-dashed border-line p-3'"
+                  aria-label="Tambah sub task"
+                  @submit.prevent="submitNewSubtask"
+                  @keydown.esc.stop.prevent="closeAdd"
+                >
+                  <SubtaskFieldsForm
+                    v-model="newForm"
+                    id-prefix="sub-new"
+                    label-suffix="baru"
+                    :pic-options="labeled(picOptions)"
+                    :task-due="task.due_date"
+                    with-files
+                  />
+                  <!-- Di lembar, tombol menempel di dasar area gulir yang ikut memendek saat keyboard terbuka. -->
+                  <div
+                    class="flex flex-wrap gap-2"
+                    :class="
+                      addSheet ? 'sticky -bottom-4 -mx-5 border-t border-line bg-surface px-5 py-3' : ''
+                    "
+                  >
+                    <button
+                      type="submit"
+                      :class="buttonPrimary"
+                      :disabled="addingSub || !newForm.title.trim()"
+                    >
+                      {{ addingSub ? 'Menyimpan...' : 'Simpan sub task' }}
+                    </button>
+                    <button type="button" :class="buttonSecondary" @click="closeAdd">Batal</button>
+                  </div>
+                </form>
+              </Transition>
+            </component>
           </template>
         </section>
 
@@ -1644,7 +1670,7 @@ const buttonSecondary =
         <button
           type="button"
           :disabled="busy || (activeSeries && !deleteChoice)"
-          class="inline-flex min-h-11 items-center rounded-card bg-urgent px-4 font-medium text-on-urgent active:translate-y-px disabled:opacity-60"
+          class="inline-flex min-h-11 items-center rounded-card bg-urgent px-4 font-medium text-on-urgent md:active:translate-y-px disabled:opacity-60"
           @click="confirmDelete"
         >
           Hapus task

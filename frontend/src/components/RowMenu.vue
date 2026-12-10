@@ -3,7 +3,8 @@ import { nextTick, onBeforeUnmount, ref, useId } from 'vue'
 
 export type MenuItem = { label: string; danger?: boolean; action: () => void }
 
-defineProps<{ items: MenuItem[]; label: string }>()
+// up: menu terbuka ke atas, untuk pemicu di tepi bawah layar (zoom Whiteboard di ponsel, revisi 65 M4).
+defineProps<{ items: MenuItem[]; label: string; up?: boolean }>()
 
 const open = ref(false)
 const root = ref<HTMLElement | null>(null)
@@ -69,11 +70,13 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onOutside))
       class="inline-flex size-11 items-center justify-center rounded-card text-ink-muted hover:bg-canvas hover:text-ink active:bg-canvas"
       @click="open ? close() : show()"
     >
-      <svg aria-hidden="true" viewBox="0 0 24 24" class="size-5" fill="currentColor">
-        <circle cx="5" cy="12" r="1.75" />
-        <circle cx="12" cy="12" r="1.75" />
-        <circle cx="19" cy="12" r="1.75" />
-      </svg>
+      <slot>
+        <svg aria-hidden="true" viewBox="0 0 24 24" class="size-5" fill="currentColor">
+          <circle cx="5" cy="12" r="1.75" />
+          <circle cx="12" cy="12" r="1.75" />
+          <circle cx="19" cy="12" r="1.75" />
+        </svg>
+      </slot>
     </button>
     <!-- Bayangan dipakai hanya di sini untuk memisahkan menu yang melayang dari isi di bawahnya. -->
     <Transition name="pop-down">
@@ -81,7 +84,8 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onOutside))
         v-if="open"
         :id="menuId"
         role="menu"
-        class="absolute right-0 z-20 mt-1 min-w-52 rounded-card border border-line bg-surface py-1 shadow-menu"
+        class="absolute right-0 z-20 min-w-52 rounded-card border border-line bg-surface py-1 shadow-menu"
+        :class="up ? 'bottom-full mb-1' : 'mt-1'"
       >
         <button
           v-for="item in items"

@@ -118,7 +118,7 @@ async function submit() {
 }
 
 const buttonSecondary =
-  'inline-flex min-h-11 items-center rounded-card border border-line px-4 font-medium hover:bg-canvas active:translate-y-px'
+  'inline-flex min-h-11 items-center rounded-card border border-line px-4 font-medium hover:bg-canvas md:active:translate-y-px'
 </script>
 
 <template>
@@ -189,7 +189,7 @@ const buttonSecondary =
         type="submit"
         form="move-form"
         :disabled="busy"
-        class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover active:translate-y-px disabled:opacity-60"
+        class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover md:active:translate-y-px disabled:opacity-60"
       >
         {{ busy ? 'Memindahkan...' : isRevision ? 'Kembalikan ke On Progress' : 'Pindahkan' }}
       </button>

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { nextTick, ref, useId, watch } from 'vue'
 import { ApiError } from '../api/client'
+import BaseDialog from './BaseDialog.vue'
+import { usePhone } from '../composables/usePhone'
 import {
   createTimelineNote,
   deleteTimelineNote,
@@ -30,6 +32,16 @@ const confirming = ref<number | null>(null)
 const newTitle = ref('')
 const newBody = ref('')
 const listEl = ref<HTMLElement | null>(null)
+// Ponsel (revisi 65 M3): catatan lebih sering dibaca daripada ditulis, jadi form tambah dilipat di balik satu tombol
+// yang membuka lembar dari bawah.
+const phone = usePhone()
+const addOpen = ref(false)
+const addBtn = ref<HTMLButtonElement | null>(null)
+function closeAdd() {
+  addOpen.value = false
+  error.value = ''
+  nextTick(() => addBtn.value?.focus())
+}
 
 async function load() {
   state.value = 'loading'
@@ -128,7 +140,8 @@ function add() {
     newTitle.value = ''
     newBody.value = ''
     await load()
-    focus(`#${CSS.escape(`${uid}-new-title`)}`)
+    if (phone.value) closeAdd()
+    else focus(`#${CSS.escape(`${uid}-new-title`)}`)
   }, 'Catatan gagal ditambahkan. Periksa koneksi, lalu coba lagi.')
 }
 
@@ -307,25 +320,54 @@ const icon = 'size-5'
         </li>
       </ul>
 
-      <form v-if="canWrite" class="space-y-2 border-t border-line px-3 py-3" @submit.prevent="add">
-        <label :for="`${uid}-new-title`" class="block text-sm font-medium">Judul catatan baru</label>
-        <input
-          :id="`${uid}-new-title`"
-          v-model="newTitle"
-          maxlength="120"
-          autocomplete="off"
-          :class="field"
-        />
-        <label :for="`${uid}-new-body`" class="block text-sm font-medium">Isi</label>
-        <textarea
-          :id="`${uid}-new-body`"
-          v-model="newBody"
-          rows="2"
-          maxlength="2000"
-          :class="[field, 'py-2']"
-        />
-        <button type="submit" :disabled="busy" :class="[btn, 'border border-line']">Tambah catatan</button>
-      </form>
+      <div v-if="canWrite && phone" class="border-t border-line px-3 py-3">
+        <button
+          ref="addBtn"
+          type="button"
+          aria-haspopup="dialog"
+          :class="[btn, 'w-full border border-line']"
+          @click="addOpen = true"
+        >
+          Tambah catatan
+        </button>
+      </div>
+      <component
+        :is="phone ? BaseDialog : 'div'"
+        v-if="canWrite"
+        v-bind="phone ? { open: addOpen, title: 'Tambah catatan', sheet: true } : { class: 'contents' }"
+        @close="closeAdd"
+      >
+        <form :class="phone ? 'space-y-2' : 'space-y-2 border-t border-line px-3 py-3'" @submit.prevent="add">
+          <p v-if="phone && error" role="alert" class="rounded-card bg-danger-bg p-3 text-sm text-danger">
+            {{ error }}
+          </p>
+          <label :for="`${uid}-new-title`" class="block text-sm font-medium">Judul catatan baru</label>
+          <input
+            :id="`${uid}-new-title`"
+            v-model="newTitle"
+            maxlength="120"
+            autocomplete="off"
+            :class="field"
+          />
+          <label :for="`${uid}-new-body`" class="block text-sm font-medium">Isi</label>
+          <textarea
+            :id="`${uid}-new-body`"
+            v-model="newBody"
+            rows="2"
+            maxlength="2000"
+            :class="[field, 'py-2']"
+          />
+          <div :class="phone ? 'sticky -bottom-4 -mx-5 border-t border-line bg-surface px-5 py-3' : ''">
+            <button
+              type="submit"
+              :disabled="busy"
+              :class="[btn, 'border border-line', phone ? 'w-full' : '']"
+            >
+              {{ phone ? 'Simpan catatan' : 'Tambah catatan' }}
+            </button>
+          </div>
+        </form>
+      </component>
     </template>
   </section>
 </template>

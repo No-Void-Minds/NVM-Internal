@@ -154,7 +154,7 @@ async function onDeleted() {
 }
 
 const buttonSecondary =
-  'inline-flex min-h-11 items-center rounded-card border border-line px-4 font-medium hover:bg-canvas active:translate-y-px'
+  'inline-flex min-h-11 items-center rounded-card border border-line px-4 font-medium hover:bg-canvas md:active:translate-y-px'
 </script>
 
 <template>
@@ -170,7 +170,7 @@ const buttonSecondary =
       </div>
       <button
         type="button"
-        class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover active:translate-y-px"
+        class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover md:active:translate-y-px"
         @click="openForm(null)"
       >
         Tambah divisi
@@ -247,6 +247,7 @@ const buttonSecondary =
     />
 
     <BaseDialog
+      sheet
       :open="formOpen"
       :title="editing ? 'Ganti nama divisi' : 'Tambah divisi'"
       @close="formOpen = false"
@@ -274,7 +275,7 @@ const buttonSecondary =
           type="submit"
           form="division-form"
           :disabled="saving"
-          class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover active:translate-y-px disabled:opacity-60"
+          class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover md:active:translate-y-px disabled:opacity-60"
         >
           {{ saving ? 'Menyimpan...' : 'Simpan' }}
         </button>
@@ -282,6 +283,7 @@ const buttonSecondary =
     </BaseDialog>
 
     <BaseDialog
+      sheet
       :open="deactivateTarget !== null"
       :title="`Nonaktifkan divisi ${deactivateTarget?.name ?? ''}?`"
       @close="deactivateTarget = null"
@@ -305,7 +307,7 @@ const buttonSecondary =
         <RouterLink
           v-if="deactivateTarget?.active_users"
           to="/pengguna"
-          class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover active:translate-y-px"
+          class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover md:active:translate-y-px"
         >
           Buka halaman Pengguna
         </RouterLink>
@@ -313,7 +315,7 @@ const buttonSecondary =
           v-else
           type="button"
           :disabled="deactivating"
-          class="inline-flex min-h-11 items-center rounded-card bg-urgent px-4 font-medium text-on-urgent active:translate-y-px disabled:opacity-60"
+          class="inline-flex min-h-11 items-center rounded-card bg-urgent px-4 font-medium text-on-urgent md:active:translate-y-px disabled:opacity-60"
           @click="submitDeactivate"
         >
           {{ deactivating ? 'Memproses...' : 'Nonaktifkan' }}

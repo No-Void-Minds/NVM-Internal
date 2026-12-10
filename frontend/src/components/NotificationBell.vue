@@ -15,10 +15,12 @@ import { ApiError } from '../api/client'
 import { rejectTaskRequest } from '../api/tasks'
 import { unreadNotifications, useTaskLive } from '../utils/taskLive'
 import { formatDateTime } from '../utils/format'
+import { usePhone } from '../composables/usePhone'
 
 const route = useRoute()
 const router = useRouter()
 
+const phone = usePhone()
 const open = ref(false)
 const items = ref<NotificationItem[]>([])
 const next = ref<number | null>(null)
@@ -302,7 +304,7 @@ function describe(n: NotificationItem): string {
             Notifikasi
           </h2>
           <button
-            v-if="items.some((n) => !n.read)"
+            v-if="!phone && items.some((n) => !n.read)"
             type="button"
             class="inline-flex min-h-11 items-center rounded-card px-2 text-sm font-medium text-ink-muted hover:bg-canvas hover:text-ink"
             @click="markAll"
@@ -423,10 +425,23 @@ function describe(n: NotificationItem): string {
             </button>
           </div>
         </div>
+        <!-- Revisi 65 M5: di ponsel aksi ini di bawah panel, di zona jempol; di pojok atas sulit dijangkau. -->
+        <div
+          v-if="phone && items.some((n) => !n.read)"
+          class="border-t border-line px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+        >
+          <button
+            type="button"
+            class="inline-flex min-h-11 w-full items-center justify-center rounded-card border border-line font-medium hover:bg-canvas"
+            @click="markAll"
+          >
+            Tandai semua dibaca
+          </button>
+        </div>
       </section>
     </Transition>
 
-    <BaseDialog :open="rejecting !== null" title="Tolak permintaan" @close="rejecting = null">
+    <BaseDialog :open="rejecting !== null" title="Tolak permintaan" sheet @close="rejecting = null">
       <form id="notif-reject-form" novalidate @submit.prevent="submitReject">
         <p v-if="rejectError" role="alert" class="mb-3 rounded-card bg-danger-bg p-3 text-sm text-danger">
           {{ rejectError }}

@@ -216,6 +216,14 @@ async function open(role, width, theme) {
 }
 
 // Pemeriksaan di satu tampilan: console, lebar, dan ukuran tombol yang terlihat.
+// Revisi 65 M3: Aktivitas di bawah 768 px berupa daftar per hari dengan baris orang yang terlipat. Semua baris dibuka
+// supaya tombol jam bisa dicari seperti sel tabel di desktop. Di desktop tidak ada baris seperti ini.
+async function bukaBaris(page) {
+  const tutup = page.locator("button[aria-controls^='jam-'][aria-expanded='false']");
+  for (let n = await tutup.count(); n > 0; n = await tutup.count()) await tutup.first().click();
+}
+const SEL_JAM = "button[aria-label^='Lihat aktivitas']";
+
 async function audit(page, errors, where) {
   checks++;
   await page.waitForLoadState("networkidle");
@@ -976,7 +984,7 @@ async function checkActivity(width) {
     page
       .waitForFunction(
         (arg) => {
-          const n = document.querySelectorAll("th[scope='colgroup']").length;
+          const n = document.querySelectorAll("th[scope='colgroup'], [data-hari]").length;
           return arg.minimal ? n >= arg.want : n === arg.want;
         },
         { want, minimal },
@@ -1072,7 +1080,7 @@ async function checkActivity(width) {
     `mode bawaan aria-pressed ${minggu}, mau true`,
   );
   const adaMinggu = await tungguKepala(5, true);
-  const hari = await page.locator("th[scope='colgroup']").count();
+  const hari = await page.locator("th[scope='colgroup'], [data-hari]").count();
   expect(
     adaMinggu,
     "minggu",
@@ -1088,7 +1096,14 @@ async function checkActivity(width) {
   // Kepala nama, kolom jam, dan label hari tetap terlihat setelah tabel digulir 200 px ke bawah dan 300 px ke
   // kanan. Sel pojok dan sel jam harus menutupi isi di belakangnya: elementFromPoint di tengahnya mengembalikan
   // sel itu sendiri, bukan kepala nama atau isi sel yang tergulir ke bawahnya.
-  const lengket = await page.evaluate(async () => {
+  // Revisi 65 M3: di bawah 768 px tidak ada tabel; yang diuji di sana bahwa tabelnya memang tidak ada.
+  if (width < 768)
+    expect(
+      (await page.locator("table").count()) === 0,
+      "daftar",
+      "tabel masih ada di bawah 768 px",
+    );
+  const lengket = width < 768 ? { ponsel: true } : await page.evaluate(async () => {
     const wadah = [...document.querySelectorAll("div")].find(
       (d) => d.scrollHeight > d.clientHeight + 40 && d.querySelector("table"),
     );
@@ -1136,12 +1151,13 @@ async function checkActivity(width) {
       labelKena: kena(label),
     };
   });
-  expect(
-    !lengket.missing,
-    "lengket",
-    "wadah tabel yang bergulir tidak ditemukan",
-  );
-  if (!lengket.missing) {
+  if (!lengket.ponsel)
+    expect(
+      !lengket.missing,
+      "lengket",
+      "wadah tabel yang bergulir tidak ditemukan",
+    );
+  if (!lengket.missing && !lengket.ponsel) {
     expect(
       lengket.scrollTop > 0 && Math.abs(lengket.atas) <= 4,
       "lengket",
@@ -1177,7 +1193,35 @@ async function checkActivity(width) {
   // Panel filter Orang di atas kepala tabel yang lengket: dibuka setelah tabel digulir ke bawah, item pertamanya
   // harus menjadi elemen teratas di titik tengahnya. Lalu Escape menutup dan fokus kembali ke tombol, dan klik
   // di luar panel menutupnya.
-  if (width === 360 || width === 1280) {
+  if (width === 360) {
+    // Revisi 65 M3: di ponsel filter orang ada di lembar Filter. Item pertama terlihat dan tidak tertutup, Escape
+    // menutup lembar, dan fokus kembali ke tombol Filter.
+    const tombolFilter = page.getByRole("button", { name: /^Filter/ });
+    await tombolFilter.click();
+    const item = page.locator("dialog[open] #aktivitas-orang li label").first();
+    await item.waitFor({ timeout: 3000 });
+    await page.waitForTimeout(300);
+    const atas = await item.evaluate((el) => {
+      const b = el.getBoundingClientRect();
+      const h = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+      return h === el || el.contains(h) ? "ok" : `${h?.tagName}`;
+    });
+    expect(atas === "ok", "panel orang", `item pertama lembar tertutup ${atas}`);
+    await page.keyboard.press("Escape");
+    await page
+      .waitForFunction(() => !document.querySelector("dialog[open]"), null, { timeout: 3000 })
+      .catch(() => {});
+    await page.waitForTimeout(150);
+    expect(
+      await tombolFilter.evaluate((b) => document.activeElement === b),
+      "panel orang",
+      "Escape: fokus tidak kembali ke Filter",
+    );
+    const label = (await tombolFilter.textContent())?.trim();
+    expect(label === "Filter", "panel orang", `label tombol tanpa pilihan "${label}", mau "Filter"`);
+    await bukaBaris(page);
+  }
+  if (width === 1280) {
     const tombolOrang = page.locator("button[aria-controls='aktivitas-orang']");
     await tombolOrang.click();
     const item = page.locator("#aktivitas-orang li label").first();
@@ -1217,7 +1261,7 @@ async function checkActivity(width) {
   }
 
   // Dialog sel dengan keyboard: Enter membuka, Escape menutup, fokus kembali ke sel yang sama.
-  const sel = page.locator("tbody td button").first();
+  const sel = page.locator(SEL_JAM).first();
   const labelSel = await sel.getAttribute("aria-label");
   await sel.focus();
   await page.keyboard.press("Enter");
@@ -1264,7 +1308,7 @@ async function checkActivity(width) {
       .catch(() => {});
   };
   const selSendiri = page
-    .locator("tbody td", { hasText: teks })
+    .locator(width >= 768 ? "tbody td" : "ol li", { hasText: teks })
     .first()
     .locator("button");
   const labelSendiri = (await selSendiri.getAttribute("aria-label")) ?? "";
@@ -1284,7 +1328,7 @@ async function checkActivity(width) {
   const cariLain = () =>
     page.evaluate(
       (n) =>
-        [...document.querySelectorAll("tbody td button")]
+        [...document.querySelectorAll("button[aria-label^='Lihat aktivitas']")]
           .map((b) => b.getAttribute("aria-label") ?? "")
           .find((l) => !l.startsWith(`Lihat aktivitas ${n},`)) ?? "",
       nama,
@@ -1295,11 +1339,12 @@ async function checkActivity(width) {
     const url = new URL(page.url());
     url.searchParams.set("divisi", "semua");
     await page.goto(url.toString());
-    await page.waitForSelector("tbody td button", { timeout: 8000 });
+    await page.waitForSelector(width >= 768 ? SEL_JAM : "[data-hari]", { timeout: 8000 });
+    await bukaBaris(page);
     labelLain = await cariLain();
   }
   if (labelLain) {
-    await page.locator(`tbody td button[aria-label="${labelLain}"]`).click();
+    await page.locator(`button[aria-label="${labelLain}"]`).click();
     await page.waitForSelector("dialog[open]");
     const lainPetunjuk = await page
       .locator("dialog[open]")
@@ -1320,7 +1365,7 @@ async function checkActivity(width) {
   await page.getByRole("button", { name: "Hari", exact: true }).click();
   await page.waitForURL(/mode=hari/, { timeout: 8000 });
   const adaSatuHari = await tungguKepala(1);
-  const satuHari = await page.locator("th[scope='colgroup']").count();
+  const satuHari = await page.locator("th[scope='colgroup'], [data-hari]").count();
   expect(adaSatuHari, "mode hari", `kepala hari ${satuHari}, mau 1`);
   await audit(page, errors, where("mode hari"));
   const tombolHari = page.locator(
@@ -1396,12 +1441,16 @@ async function checkActivityManager(width) {
 
   await page.goto(BASE + "/aktivitas");
   await page
-    .waitForSelector("tbody td button", { timeout: 8000 })
+    .waitForSelector(width >= 768 ? SEL_JAM : "[data-hari]", { timeout: 8000 })
     .catch(() => {});
+  await bukaBaris(page);
   await audit(page, errors, where("halaman"));
-  const sel = page.locator("tbody td button").first();
+  const sel = page.locator(SEL_JAM).first();
   const labelSel = await sel.getAttribute("aria-label");
-  await sel.click();
+  // Chip tautan di sel berada di atas tombol sel (sengaja); di sel ponsel yang sempit chip itu bisa menutup titik
+  // tengahnya, jadi dibuka lewat keyboard seperti uji rantai.
+  await sel.focus();
+  await page.keyboard.press("Enter");
   await page.waitForSelector("dialog[open]");
   expect(
     (await textareaCount()) === 0,
@@ -1525,7 +1574,7 @@ async function checkActivityManager(width) {
   );
 
   const diTabel = await page
-    .locator("tbody td", { hasText: teks })
+    .locator(width >= 768 ? "tbody td" : "ol li", { hasText: teks })
     .locator("a", { hasText: "File Drive" })
     .count();
   expect(
@@ -2158,7 +2207,14 @@ async function checkTodo(width) {
 
     // Tombol To Do hanya ada di lebar yang memakai bar. Kalau ada, panelnya dibuka dulu dan ditunggu
     // sampai benar-benar terlihat, bukan ditunggu dengan jeda.
-    const tombolPanel = page.getByRole("button", { name: /^To Do/ });
+    // Revisi 65 M2: di bawah 768 px tombol To Do tidak ada di papan; panelnya dibuka dari menu Lainnya.
+    if (width < 768) {
+      await page.locator("nav.bar-bawah").getByRole("button", { name: /Lainnya/ }).click();
+    }
+    const tombolPanel =
+      width < 768
+        ? page.locator("#menu-lainnya").getByRole("button", { name: "To Do" })
+        : page.getByRole("button", { name: /^To Do/ });
     const pakaiPanel = await terlihat(tombolPanel);
     if (pakaiPanel) {
       await vis(tombolPanel).click();
@@ -2571,6 +2627,8 @@ async function checkTimeline(width) {
       "tampilan",
       grid ? "agenda ikut tampil" : "agenda tidak tampil",
     );
+    // Revisi 65 M3: di bawah 768 px toggle kategori ada di lembar Filter.
+    if (!grid) await page.getByRole("button", { name: /^Filter/ }).click();
     for (const c of ["Launching", "Produksi", "Kehadiran"])
       expect(
         (await page
@@ -2579,6 +2637,7 @@ async function checkTimeline(width) {
         "filter",
         `toggle ${c} tidak menyala bawaan`,
       );
+    if (!grid) await page.keyboard.press("Escape");
 
     if (grid) {
       // Roving tabindex: satu tanggal di urutan Tab, panah pindah hari, Home dan End ke ujung minggu.
@@ -2983,15 +3042,26 @@ async function checkChain(width) {
 
     // Halaman Aktivitas: satu sel untuk tiga jam.
     await page.goto(BASE + `/aktivitas?mode=hari&tanggal=${today}`);
-    await page.waitForSelector("table td");
-    expect(
-      (await page
-        .locator('td[rowspan="3"]')
-        .filter({ hasText: kepala })
-        .count()) === 1,
-      "halaman",
-      "rantai tidak tampil sebagai satu sel rowspan 3",
-    );
+    if (width >= 768) {
+      await page.waitForSelector("table td");
+      expect(
+        (await page
+          .locator('td[rowspan="3"]')
+          .filter({ hasText: kepala })
+          .count()) === 1,
+        "halaman",
+        "rantai tidak tampil sebagai satu sel rowspan 3",
+      );
+    } else {
+      // Revisi 65 M3: daftar per hari di ponsel. Rantai tampil sebagai satu baris jam dengan rentang penuhnya.
+      await page.waitForSelector("[data-hari]");
+      await bukaBaris(page);
+      expect(
+        (await page.locator("ol li").filter({ hasText: kepala }).count()) === 1,
+        "halaman",
+        "rantai tidak tampil sebagai satu baris jam",
+      );
+    }
     await audit(page, errors, where("halaman aktivitas"));
 
     // Lepas di tengah: 16.00-17.00 ikut lepas.
@@ -3228,6 +3298,7 @@ async function checkOutputLinks(width) {
     try {
       await m.page.goto(BASE + "/aktivitas");
       await m.page.waitForLoadState("networkidle");
+      await bukaBaris(m.page);
       const sel = m.page.getByRole("button", {
         name: new RegExp(`Lihat aktivitas ${staf.me.name}, 16\\.00-18\\.00`),
       });
@@ -3242,7 +3313,7 @@ async function checkOutputLinks(width) {
         "sel rantai 16.00-18.00 tidak ditemukan di /aktivitas",
       );
       if (adaSel) {
-        const td = m.page.locator("td", { has: sel.first() });
+        const td = m.page.locator(width >= 768 ? "td" : "ol li", { has: sel.first() });
         await periksaTautan(td, "tabel");
         // Tengah sel tertutup chip tautan (z-10, sengaja), jadi dialog dibuka lewat keyboard: jalur Tab lalu Enter.
         await sel.first().focus();
@@ -3739,34 +3810,32 @@ async function checkBeranda(width) {
       );
     }
 
-    // Urutan menu. Di layar lebar dari top bar, di ponsel dari bar bawah lalu menu Lainnya.
-    const nav = page
-      .getByRole("navigation", { name: "Navigasi utama" })
-      .locator("visible=true")
-      .first();
+    // Urutan menu. Mulai 1280 px dari top bar, di bawahnya dari bar bawah lalu menu Lainnya.
+    const nav =
+      width >= 1280
+        ? page.getByRole("navigation", { name: "Navigasi utama" }).locator("visible=true").first()
+        : page.locator("nav.bar-bawah");
     const labels = (await nav.getByRole("link").allTextContents()).map((t) =>
       t.trim(),
     );
-    // Whiteboard (W1) hanya di top bar mulai 1280 px; di bawahnya ada di menu Lainnya.
+    // Revisi 65 M1: di bawah 1280 px bar bawah lima item (empat tautan dan Lainnya); Arsip dan Profil di Lainnya.
     const mau =
       width >= 1280
         ? ["Timeline", "Task", "Aktivitas", "Whiteboard", "Arsip", "Profil"]
-        : width >= 768
-          ? ["Timeline", "Task", "Aktivitas", "Arsip", "Profil"]
-          : ["Timeline", "Task", "Arsip"];
+        : ["Timeline", "Task", "Aktivitas", "Whiteboard"];
     expect(
       JSON.stringify(labels) === JSON.stringify(mau),
       "urutan",
       `menu ${JSON.stringify(labels)}, mau ${JSON.stringify(mau)}`,
     );
-    if (width < 768) {
+    if (width < 1280) {
       await nav.getByRole("button", { name: /Lainnya/ }).click();
       // Menu Lainnya berisi tautan biasa, bukan role menuitem.
       const lain = (
         await page.locator("#menu-lainnya a").allTextContents()
       ).map((t) => t.trim());
       expect(
-        lain[0] === "Aktivitas" && lain.includes("Profil"),
+        lain[0] === "Arsip" && lain.includes("Profil"),
         "Lainnya",
         `menu Lainnya ${JSON.stringify(lain)}`,
       );
@@ -3998,6 +4067,13 @@ async function fillRich(loc, text) {
 const caretAt = (loc, offset) =>
   loc.evaluate((el, offset) => el === document.activeElement && getSelection()?.anchorOffset === offset, offset);
 
+// Revisi 65 M4: di bawah 768 px Cari, Riwayat, dan Daftar papan pindah ke menu "Opsi papan".
+async function wbOpsi(page, width, item, desktop) {
+  if (width >= 768) return page.getByRole("button", { name: desktop, exact: true }).click();
+  await page.getByRole("button", { name: "Opsi papan" }).click();
+  await page.getByRole("menuitem", { name: item }).click();
+}
+
 async function checkWbDasar(width) {
   const where = (w) => `wbdasar ${width} ${w}`;
   const expect = (cond, w, msg) => {
@@ -4150,7 +4226,7 @@ async function checkWbDasar(width) {
     await page.waitForFunction(() => !document.querySelector("dialog[open]"));
 
     // Riwayat papan sebagai panel.
-    await page.getByRole("button", { name: "Riwayat" }).click();
+    await wbOpsi(page, width, "Riwayat papan", "Riwayat");
     await page.getByText("mengubah isi catatan").first().waitFor({ timeout: 10000 });
     await audit(page, errors, where("riwayat"));
     await page.keyboard.press("Escape");
@@ -4181,7 +4257,7 @@ async function checkWbDasar(width) {
     expect(true, "kembali browser", "");
 
     // Cari judul papan. Sejak W4 kotak yang sama juga mencari isi kartu; hasil papan ada di daftar "Papan".
-    if (width < 768) await page.getByRole("button", { name: "Cari papan dan isi kartu" }).click();
+    if (width < 768) await wbOpsi(page, width, "Cari papan dan kartu");
     await page.getByRole("searchbox", { name: "Cari papan dan isi kartu" }).fill(`${kunci} baru`);
     await page.getByRole("searchbox", { name: "Cari papan dan isi kartu" }).press("Enter");
     const hit = page.getByRole("list", { name: "Papan", exact: true }).getByRole("link").first();
@@ -4296,7 +4372,13 @@ async function checkWbPonsel(width) {
     const tapAt = { x: 12, y: cardBox.height - 12 };
     await card.tap({ position: tapAt });
     await card.tap({ position: tapAt });
-    await editor.waitFor({ timeout: 10000 }).catch(() => {});
+    // Revisi 65 M4: di ponsel dengan zoom di bawah 100% ketuk dua kali membuka lembar baca; editor lewat "Ubah catatan".
+    const read = page.getByTestId("wb-read");
+    await Promise.race([editor.waitFor({ timeout: 10000 }), read.waitFor({ timeout: 10000 })]).catch(() => {});
+    if (width < 768 && (await read.isVisible().catch(() => false))) {
+      await page.locator("dialog[open]").getByRole("button", { name: "Ubah catatan" }).tap();
+      await editor.waitFor({ timeout: 10000 }).catch(() => {});
+    }
     expect(await editor.isVisible().catch(() => false), "ketuk dua kali", "ketukan kedua tidak membuka editor");
     await page.touchscreen.tap(empty.x, empty.y);
     await editor.waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
@@ -5355,6 +5437,11 @@ async function checkWbZoom(width) {
     await ps.waitForTimeout(150);
     expect((await zoomText()) === 10, "batas", `zoom minimum ${await zoomText()}`);
     await ps.locator("[data-testid=wb-zoom]").click();
+    // Revisi 65 M4: di ponsel persentase membuka menu zoom; kembali ke 100% lewat butirnya.
+    if (width < 768) {
+      await ps.getByRole("menuitem", { name: "Kembali ke 100%" }).click();
+      await ps.getByRole("menu").waitFor({ state: "detached" });
+    }
     expect((await zoomText()) === 100, "100%", `klik persentase ${await zoomText()}`);
     await ps.getByRole("button", { name: "Pas ke layar" }).click();
     await ps.waitForTimeout(150);
@@ -5759,7 +5846,7 @@ async function checkWbCari(width) {
     const note = await wbCard(api, board, "note", 600, 400, wbNote(`Catatan rapat tentang ${word} dan jadwal`));
     await wbCard(api, board, "checklist", 0, 0, { title: `Daftar ${word}`, items: [] });
     const ps = await wbPage(cs, "root", errors);
-    if (width < 768) await ps.getByRole("button", { name: "Cari papan dan isi kartu" }).click();
+    if (width < 768) await wbOpsi(ps, width, "Cari papan dan kartu");
     const box = ps.getByRole("searchbox", { name: "Cari papan dan isi kartu" });
     await box.fill(word);
     await box.press("Enter");
@@ -5798,7 +5885,7 @@ async function checkWbDaftar(width) {
     const itemId = crypto.randomUUID();
     const list = await wbCard(api, board, "checklist", 800, 0, { title: "Persiapan", items: [{ id: itemId, text: "Cetak brosur", done: false }] });
     const ps = await wbPage(cs, board, errors);
-    await ps.getByRole("button", { name: "Daftar", exact: true }).click();
+    await wbOpsi(ps, width, /Tampilkan (daftar|kanvas)/, "Daftar");
     const items = ps.getByTestId("wb-list-item");
     await items.first().waitFor({ timeout: 5000 });
     expect((await items.count()) === 2, "jumlah", `butir daftar: ${await items.count()}`);
@@ -5815,7 +5902,7 @@ async function checkWbDaftar(width) {
     await ps.waitForFunction((id) => document.activeElement?.getAttribute("data-card") === id, inCol.id, { timeout: 5000 }).catch(() => {});
     expect((await ps.evaluate(() => document.activeElement?.getAttribute("data-card"))) === inCol.id, "lihat", "Lihat di kanvas tidak memfokus kartunya");
 
-    await ps.getByRole("button", { name: "Daftar", exact: true }).click();
+    await wbOpsi(ps, width, /Tampilkan (daftar|kanvas)/, "Daftar");
     await ps.getByRole("button", { name: "Hapus: Persiapan" }).click();
     await wbSaved(ps);
     expect(!(await wbCards(api, board)).some((c) => c.id === list.id), "hapus", "Hapus dari daftar tidak memindah kartu ke Tempat sampah");

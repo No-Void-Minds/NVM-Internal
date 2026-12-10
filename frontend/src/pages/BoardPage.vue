@@ -468,7 +468,7 @@ async function onChanged(message: string) {
 const scopeButton =
   'inline-flex min-h-11 items-center px-4 font-medium first:rounded-l-card last:rounded-r-card aria-pressed:bg-accent aria-pressed:text-on-accent aria-pressed:outline aria-pressed:outline-1 aria-pressed:-outline-offset-1 aria-pressed:outline-mark'
 const buttonSecondary =
-  'inline-flex min-h-11 items-center rounded-card border border-line bg-surface px-4 font-medium hover:bg-canvas active:translate-y-px'
+  'inline-flex min-h-11 items-center rounded-card border border-line bg-surface px-4 font-medium hover:bg-canvas md:active:translate-y-px'
 </script>
 
 <template>
@@ -501,7 +501,7 @@ const buttonSecondary =
           <template v-if="canCreateTask" #primary>
             <button
               type="button"
-              class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover active:translate-y-px"
+              class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover md:active:translate-y-px"
               @click="openCreate"
             >
               Buat task
@@ -509,7 +509,9 @@ const buttonSecondary =
           </template>
         </PageHeader>
 
-        <div class="mt-4 flex flex-wrap items-start gap-2 @min-[90rem]/board:hidden">
+        <!-- Revisi 65 M2: di ponsel bar Profil dan To Do tidak memakan layar papan; profil ada di halaman Profil, To Do di
+             menu Lainnya, dan jumlah task per status sudah ada di tab status. -->
+        <div class="mt-4 flex flex-wrap items-start gap-2 max-md:hidden @min-[90rem]/board:hidden">
           <TodoPanel />
           <ProfileCard
             class="min-w-0 flex-1"
@@ -688,7 +690,12 @@ const buttonSecondary =
 
           <!-- Container query, bukan breakpoint layar: lebar papan bergantung pada sidebar AppShell, bukan lebar jendela. -->
           <div class="@container mt-6">
-            <div class="grid grid-cols-4 gap-1 @2xl:hidden" role="group" aria-label="Pilih kolom">
+            <!-- Di ponsel tab status menempel di atas saat menggulir, supaya pindah status tidak perlu kembali ke atas. -->
+            <div
+              class="grid grid-cols-4 gap-1 @2xl:hidden max-md:sticky max-md:top-0 max-md:z-10 max-md:-mx-4 max-md:bg-canvas max-md:px-4 max-md:py-2"
+              role="group"
+              aria-label="Pilih kolom"
+            >
               <button
                 v-for="col in board.columns"
                 :key="col.status"

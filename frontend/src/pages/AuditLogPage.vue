@@ -14,6 +14,21 @@ import { listUsers, type UserItem } from '../api/users'
 import { describeAudit } from '../utils/auditText'
 import { formatDateTime } from '../utils/format'
 
+// Kelompok hari dan jam memakai zona kantor, sama dengan batas hari di backend (officeTZ).
+const dayKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' })
+const dayLabel = new Intl.DateTimeFormat('id-ID', {
+  timeZone: 'Asia/Jakarta',
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+})
+const clock = new Intl.DateTimeFormat('id-ID', {
+  timeZone: 'Asia/Jakarta',
+  hour: '2-digit',
+  minute: '2-digit',
+})
+
 const monthLabel = new Intl.DateTimeFormat('id-ID', { month: 'short', year: 'numeric' })
 
 // Enam bulan terakhir cukup untuk pemakaian harian; audit login sendiri hanya disimpan 1 tahun (NFR-RET-03).
@@ -59,6 +74,17 @@ let requestSeq = 0
 const filters = [monthFilter, userFilter, categoryFilter, divisionFilter]
 const activeFilterCount = computed(() => filters.filter((f) => f.value !== '').length)
 const hasFilter = computed(() => activeFilterCount.value > 0)
+
+const days = computed(() => {
+  const out: { key: string; label: string; entries: AuditEntry[] }[] = []
+  for (const e of entries.value) {
+    const at = new Date(e.occurred_at)
+    const key = dayKey.format(at)
+    if (out.at(-1)?.key !== key) out.push({ key, label: dayLabel.format(at), entries: [] })
+    out.at(-1)!.entries.push(e)
+  }
+  return out
+})
 
 function divisionName(id: number): string {
   return divisions.value.find((d) => d.id === id)?.name ?? `divisi #${id}`
@@ -124,7 +150,7 @@ onMounted(async () => {
 })
 
 const pagerButton =
-  'inline-flex min-h-11 items-center rounded-card border border-line px-4 font-medium hover:bg-canvas active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60'
+  'inline-flex min-h-11 items-center rounded-card border border-line px-4 font-medium hover:bg-canvas md:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60'
 </script>
 
 <template>
@@ -233,26 +259,39 @@ const pagerButton =
         </tbody>
       </table>
 
-      <ul class="mt-4 space-y-3 lg:hidden">
-        <li v-for="e in entries" :key="e.id" class="rounded-card border border-line bg-surface p-4">
-          <p class="text-sm text-ink-muted">{{ formatDateTime(e.occurred_at) }}</p>
-          <p class="mt-1 font-medium">
-            <PersonChip v-if="e.actor" :user-id="Number(e.actor.id)" :name="e.actor.name">
-              <UserAvatar
-                :user-id="Number(e.actor.id)"
-                :name="e.actor.name"
-                :avatar-id="e.actor.avatar_id"
-                size="sm"
-                decorative
-              />
-              {{ e.actor.name }}
-            </PersonChip>
-            <template v-else>{{ actorName(e) }}</template>
-          </p>
-          <p class="mt-1 break-words"><IdText :text="describeAudit(e, divisionName)" /></p>
-          <p v-if="e.ip" class="mt-1 text-sm text-ink-muted">IP {{ e.ip }}</p>
-        </li>
-      </ul>
+      <!-- Revisi 65 M5: di bawah 1024px catatan dikelompokkan per hari (zona kantor) dengan baris ringkas jam, pelaku,
+           aksi; kartu lama 139 sampai 186 px per entri membuat satu halaman 10 layar. -->
+      <div class="mt-4 lg:hidden">
+        <section v-for="d in days" :key="d.key" :aria-labelledby="`audit-hari-${d.key}`">
+          <h2
+            :id="`audit-hari-${d.key}`"
+            class="sticky top-0 z-10 bg-canvas py-2 text-sm font-semibold"
+            data-testid="audit-day"
+          >
+            {{ d.label }}
+          </h2>
+          <ul class="mb-4 divide-y divide-line rounded-card border border-line bg-surface">
+            <li v-for="e in d.entries" :key="e.id" class="flex gap-3 px-3 py-2" data-testid="audit-row">
+              <time
+                :datetime="e.occurred_at"
+                class="w-11 shrink-0 pt-0.5 text-sm text-ink-muted tabular-nums"
+              >
+                {{ clock.format(new Date(e.occurred_at)) }}
+              </time>
+              <div class="min-w-0 flex-1 text-sm">
+                <p class="font-medium">
+                  <PersonChip v-if="e.actor" :user-id="Number(e.actor.id)" :name="e.actor.name">
+                    {{ e.actor.name }}
+                  </PersonChip>
+                  <template v-else>{{ actorName(e) }}</template>
+                  <span v-if="e.ip" class="font-normal text-ink-muted"> · IP {{ e.ip }}</span>
+                </p>
+                <p class="break-words"><IdText :text="describeAudit(e, divisionName)" /></p>
+              </div>
+            </li>
+          </ul>
+        </section>
+      </div>
 
       <nav aria-label="Halaman audit log" class="mt-4 flex items-center justify-between gap-3">
         <button type="button" :class="pagerButton" :disabled="page === 1" @click="goTo(page - 1)">

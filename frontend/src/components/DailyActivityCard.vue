@@ -18,7 +18,10 @@ import { dayLabel, shiftDay } from '../utils/activityWeek'
 // Kartu Aktivitas di papan task (revisi 21), hanya untuk Staf. Revisi 37: bisa mundur sampai 2 hari kerja; daftar
 // tanggal yang boleh diisi datang dari server (editable_dates), frontend tidak menghitungnya sendiri.
 const id = useId()
-const lipatKey = 'nvm-aktivitas-lipat'
+// Revisi 65 M2: di ponsel kartu mulai terlipat (satu baris ringkas di atas tab status) dengan kunci sendiri, supaya
+// pilihan lipat di ponsel tidak mengubah papan di desktop yang bawaannya terbuka.
+const phone = window.matchMedia('(max-width: 767.98px)').matches
+const lipatKey = phone ? 'nvm-aktivitas-lipat-ponsel' : 'nvm-aktivitas-lipat'
 
 const open = ref(true)
 const date = ref('')
@@ -200,9 +203,10 @@ function toggle() {
 
 onMounted(() => {
   try {
-    open.value = localStorage.getItem(lipatKey) !== 'lipat'
+    const stored = localStorage.getItem(lipatKey)
+    open.value = phone ? stored === 'buka' : stored !== 'lipat'
   } catch {
-    open.value = true
+    open.value = !phone
   }
   void load()
 })
