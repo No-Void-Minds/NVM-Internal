@@ -2046,6 +2046,20 @@ Audit operasi garis (sebelum revisi 55):
 
 **Hasil:** revisi 58 selesai, dirilis ke produksi 2026-12-01 bersama 57a sampai 57d1, commit `ac1cb3a`; migrasi produksi di versi 30, grants tidak berubah.
 
+## Sprint 12w: Mobile (revisi 65)
+
+**Tujuan:** aplikasi nyaman dipakai dari HP oleh seluruh perusahaan, dengan mobile sebagai layout sendiri, bukan desktop yang dikecilkan. Audit, pola per halaman, PWA, detail sentuh, performa, dial, dan rencana tahap ada di `docs/mobile.md`. Desktop tidak boleh rusak: setiap tahap tetap diuji di 1024 dan 1280 px.
+
+- [ ] S12w-M0 Audit dan rancangan `docs/mobile.md`, tanpa kode. Audit 30 skenario di 320x568, 360x800, 390x844, dan 412x915 (emulasi sentuh, build produksi, tangkapan di luar repo) dan waktu muat dengan CPU 4x. Menunggu persetujuan Rifky dan jawaban pertanyaan di bagian 10.
+- [ ] S12w-M1 Kerangka: bar bawah lima item, aksi utama di bawah, aturan dasar sentuh, isian 16 px di ponsel, lembar dengan footer di atas keyboard, PWA, code splitting per halaman.
+- [ ] S12w-M2 Task: papan, detail, Buat dan Ubah task, sub task, Arsip.
+- [ ] S12w-M3 Aktivitas dan Timeline.
+- [ ] S12w-M4 Whiteboard: lihat dan edit ringan.
+- [ ] S12w-M5 Pengguna, Pengaturan, Audit log, Profil, lonceng.
+- [ ] S12w-M6 Gerbang akhir, termasuk uji di HP Android dan iPhone oleh Rifky.
+
+**Keputusan:** belum ada. Usulan dan pertanyaan terbuka di `docs/mobile.md` bagian 4 dan 10; aturan yang disetujui dicatat di sini supaya Sprint 13 tahu apa yang diuji.
+
 ## Sprint 12v: Notifikasi (revisi 64)
 
 **Tujuan:** lonceng notifikasi, Web Push, permintaan dari PIC ke pembuat task, notifikasi otomatis kejadian task, dan pengingat task terbengkalai. Rancangan dan aturan lengkap di `docs/notifikasi.md`. Dikerjakan sebelum O6 (Sprint 12u), supaya ikut gerbang akhir dan rilis yang sama.
@@ -2447,10 +2461,11 @@ Masih terbuka: uji restart Windows di PC tim (S14-18), salinan backup ke luar VM
 | 62 | 2026-12-08 | Task: pembuat task (requested_by) menyetujui task buatannya seperti Manajer, Ready ke Completed dan Ready kembali ke On Progress, juga bila sekaligus PIC; buka kembali Completed tetap hanya Manajer | Sprint 12t |
 | 63 | 2026-12-08 | Aplikasi untuk seluruh perusahaan: divisi sebagai tim, peran Direksi dan SPV, semua melihat semua divisi tetapi mengubah hanya divisinya, task tidak lintas divisi, Whiteboard Hub NVM dengan papan divisi, data lama ke Commerce. Tahap O0 (rancangan) dulu. Jawaban 13 pertanyaan dan O1 (peran Direksi dan SPV, aturan level, migrasi 000032) 2026-12-08 | Sprint 12u, `docs/organisasi.md` |
 | 64 | 2026-12-09 | Notifikasi: lonceng di navbar dengan realtime ke penerima, Web Push ke Notification Center lewat service worker dan VAPID, permintaan "Minta dicek" dan "Minta dihapus" dari PIC ke pembuat task dengan alasan wajib, notifikasi otomatis (jadi PIC, Ready, revisi, Completed), pengingat task terbengkalai yang bisa dimatikan. Dikerjakan sebelum O6 revisi 63. Tahap N0 (rancangan) dulu | Sprint 12v, `docs/notifikasi.md` |
+| 65 | 2026-12-10 | Mobile sebagai layout sendiri: nyaman satu tangan di HP untuk seluruh perusahaan (navigasi bawah, papan dan form untuk jempol, Aktivitas dan Timeline per hari, Whiteboard untuk melihat dan edit ringan, PWA dengan Web Push di iPhone, detail sentuh, performa). Desktop tetap diuji di 1024 dan 1280 px. Tahap M0 (audit dan rancangan) dulu | Sprint 12w, `docs/mobile.md` |
 | 33b | 2026-11-20 | Poles tampilan kartu Aktivitas: tombol rantai pindah ke celah antar isian dan jadi ikon kecil tanpa bingkai, tombol mati tidak dirender, jam tersambung menyatu dengan jam kepalanya, status simpan punya baris tetap, Tambah berkas di sel tabel tanpa bingkai | Sprint 12c |
 | 5 | 2026-11-16 | NVM-Internal publik di `https://novoidminds.xyz`, bukan LAN-only. NVM Launcher (`https://dash.novoidminds.xyz`) dan Remotion Studio (`https://studio.novoidminds.xyz`) di PC tim dijaga Caddy forward_auth ke NVM-Internal, jadi hanya akun NVM-Internal yang sudah login yang bisa masuk | Sprint 12 (kode) dan 14 (pemasangan) |
 
-SRS v1.0 belum memuat keenam puluh empat revisi (revisi 5 di S14-17). SRS diperbarui sebelum UAT supaya checklist AC sesuai aplikasi.
+SRS v1.0 belum memuat keenam puluh lima revisi (revisi 5 di S14-17). SRS diperbarui sebelum UAT supaya checklist AC sesuai aplikasi.
 
 ## Menunggu jawaban Manajer
 

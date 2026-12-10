@@ -1,0 +1,297 @@
+# Mobile: audit dan rancangan (revisi 65)
+
+Status: **M0, rancangan tanpa kode. Menunggu persetujuan Rifky.** Tahap M1 sampai M6 di bagian 9 baru dikerjakan sesudah bagian 10 (pertanyaan terbuka) dijawab.
+
+Tujuan revisi 65: aplikasi nyaman dipakai dari HP oleh seluruh perusahaan. Mobile diperlakukan sebagai layout sendiri, bukan desktop yang dikecilkan. Ukurannya bukan "lolos uji 360 px" (itu sudah lolos sejak Sprint 9 dan 11), tetapi enak dipakai satu tangan, rapi, dan tidak rusuh. Desktop tidak boleh rusak: setiap tahap tetap diuji di 1024 dan 1280 px.
+
+## 1. Cara audit
+
+- **Perangkat (emulasi):** 320x568 (batas bawah), 360x800, 390x844, 412x915. Edge (Chromium) lewat Playwright dengan `isMobile`, `hasTouch`, user agent Chrome Android, DPR 2, locale `id-ID`, zona Asia/Jakarta.
+- **Server:** build produksi (`vite build` lalu `vite preview`) di 5175 dan backend uji di 8082 tanpa VAPID, data dev (commit c0119c0). Ajakan push disembunyikan seperti sesudah "Nanti", supaya tangkapan menunjukkan halaman itu sendiri.
+- **Skenario:** 30 halaman dan keadaan (login, beranda, menu Lainnya, papan Staf dan Manajer, panel detail, halaman detail, Ubah task, Tambah sub task, Buat task di panel dan halaman, Arsip dan filternya, Aktivitas Staf, Aktivitas minggu Manajer dan dialog sel, Timeline, hari di Timeline, Timeline Manajer, Hub Whiteboard, papan, kartu catatan dalam mode ubah, komentar, lonceng Staf dan Manajer, Profil, Pengguna dan formnya, Pengaturan, Audit log), di 4 ukuran: 120 tangkapan viewport dan 120 tangkapan halaman penuh.
+- **Tangkapan layar:** di luar repo, `C:\Users\Muhammad Rifky\Documents\NVM\audit-mobile-r65\shots\<ukuran>\` (viewport) dan `...\shots\<ukuran>\penuh\` (halaman penuh). Skrip `audit.mjs`, `perf.mjs`, dan hasil mentah `hasil.json` serta `perf.json` di folder yang sama. Di tangkapan halaman penuh, bar bawah tampak di tengah halaman: itu efek cara Playwright menempel tangkapan, bukan bug.
+- **Metrik otomatis per skenario:** gulir mendatar halaman, wadah yang menggulir mendatar, kontrol di luar layar, tap target di bawah 44 px, isian dengan font di bawah 16 px, teks di bawah 13 px, teks terpotong elipsis, jumlah kontrol di 30 persen atas layar, dan panjang halaman dalam satuan layar.
+- **Keyboard (simulasi):** Chrome Android sejak versi 108 dan Safari iOS memakai `resizes-visual`: keyboard menutup bagian bawah tanpa mengecilkan layout, jadi elemen `fixed` dan `sticky` di bawah tidak ikut naik. Keyboard dianggap 42 persen tinggi layar (Gboard di 360x800 sekitar 330 px). Isian pertama form difokuskan, lalu dicek apakah isian dan tombol simpan ada di area yang masih terlihat.
+- **Performa:** 360x800, CPU diperlambat 4x lewat CDP, konteks baru setiap lari (cache kosong), median 3 lari. Jaringan **tidak** diperlambat (localhost), jadi angkanya biaya parse, eksekusi, dan render di HP kelas bawah, bukan waktu unduh.
+- **Batas emulasi:** tidak ada WebKit (Safari iOS), keyboard sungguhan, pinch dua jari, getaran, atau Layar Utama. Bagian itu masuk daftar uji perangkat nyata di bagian 9.
+
+## 2. Temuan lintas halaman
+
+| Hal | Hasil terukur | Arti |
+|---|---|---|
+| Gulir mendatar halaman | 0 dari 120 tangkapan | Dasar responsif sudah benar sejak Sprint 9 dan 11. |
+| Tap target di bawah 44 px | 0, kecuali 1 tautan sebaris di papan Staf | Aturan `min-h-11` sudah dipegang. |
+| Isian di bawah 16 px | Hampir semua isian: 15 px (token body), isian sub task 14 px | Safari iOS memperbesar halaman saat isian di bawah 16 px difokuskan, lalu tidak mengecil lagi. Ini masalah iPhone paling terasa. |
+| Tombol simpan tertutup keyboard | 5 dari 6 form: Ubah task, Tambah sub task, Buat task (panel dan halaman), form Pengguna. Komentar Whiteboard aman (sebagian tertutup di 320 px) | Footer menempel di bawah panel, dan dengan `resizes-visual` footer itu tertutup keyboard. Pengguna harus menutup keyboard dulu untuk menekan Simpan. |
+| Panjang halaman (360 px) | Papan Staf 8,2 layar, papan Manajer 8,6, Pengguna 12, Audit log 10,1 | Isi utama terkubur di bawah kontrol dan kartu pendukung. |
+| Umpan balik tekan | 221 kelas `hover:`, 91 kelas `active:` (66 di antaranya `active:translate-y-px`) | Banyak aksi tanpa umpan balik sentuh, dan geser 1 px nyaris tidak terlihat di HP. |
+| Interaksi hanya lewat hover | Tidak ada menu atau panel yang hanya terbuka lewat hover. `group-hover:` hanya mengubah warna (2 tempat di Whiteboard). Ada 106 atribut `title` | `title` tidak pernah muncul di layar sentuh. M1 mengecek tiap `title` yang menjadi satu-satunya keterangan (tombol ikon tanpa teks). |
+| `inputmode`, `autocomplete`, `enterkeyhint` | `inputmode="url"` sudah di isian tautan, `decimal` dan `numeric` di Whiteboard. Login dan ganti password memakai `autocomplete` yang benar. `enterkeyhint` hanya 2 tempat | Kolom cari, judul, dan isian satu baris lain belum memberi tombol Enter yang sesuai (Cari, Lanjut, Kirim). |
+| Kursor penunjuk | Tidak ada aturan dasar `cursor: pointer` di `style.css` | Bukan masalah HP, tetapi dicatat (antislop R-39) dan dipasang di M1 karena menyentuh lapisan dasar yang sama. |
+| Navigasi | Bar bawah 4 item: Timeline, Task, Arsip, Lainnya. Aktivitas dan Whiteboard ada di menu Lainnya | Aktivitas diisi Staf setiap hari, tetapi butuh dua ketukan. Arsip jarang dibuka, tetapi mendapat satu tempat di bar. |
+
+Yang sudah baik dan dipertahankan:
+- Bar bawah dengan area aman.
+- Tab status di papan, dengan Requested, On Progress, Ready, dan Completed beserta jumlahnya.
+- Panel detail dan Buat task layar penuh dengan aksi menempel di bawah.
+- Timeline berbentuk agenda di bawah 768 px.
+- Arsip, Pengguna, dan Audit log berbentuk kartu.
+- Lonceng layar penuh.
+- Filter dilipat ke tombol "Filter (n)".
+- Login memakai `autocomplete` yang benar.
+
+## 3. Audit per halaman
+
+Ukuran 360x800 kecuali disebut lain. "Atas" berarti 30 persen atas layar, zona yang paling jauh dari jempol saat HP dipegang satu tangan.
+
+| Halaman | Sulit dijangkau jempol | Terlalu padat atau panjang | Terpotong | Keyboard | Gulir mendatar dan dialog | Isian di bawah 16 px |
+|---|---|---|---|---|---|---|
+| Login | Tombol Masuk di tengah, terjangkau | Tidak | Tidak | Satu layar, aman | Tidak | Tidak |
+| Beranda (Timeline) | Bulan sebelumnya dan berikutnya di atas | Kontrol bulan, divisi, dan tiga kategori sebelum agenda; form Important Notes selalu terbuka | Tidak | Form Important Notes di bawah halaman | Tidak | 3 |
+| Menu Lainnya | Terjangkau (muncul dari bar bawah) | Tidak | Tidak | Tidak | Tidak | Tidak |
+| Papan Staf | Buat task dan To Do di atas; task pertama di layar ke-4 | Kartu Aktivitas hari ini (8 slot, 16 isian) ada di atas task; task pertama baru muncul sekitar 3.170 px dari atas (layar ke-4); total 8,2 layar | Nama di bar Profil saya terpotong menjadi "S.." | Isian slot terakhir dekat bar bawah | Tidak | 17 |
+| Papan Manajer | Buat task, cari, dan Filter di atas | Kartu pertama mulai sekitar 460 px dari atas; di 320x568 tidak ada kartu sama sekali di layar pertama | Di 320 px chevron Profil saya keluar dari kotaknya dan "On Progress" menyentuh tepi tab | Kolom cari di atas, aman | Tidak | 1 |
+| Panel detail | Tutup dan buka di tab baru di atas kanan | Detail, sub task, lampiran, deliverable, label, riwayat dalam satu gulir (2,6 layar di halaman penuh) | Tidak | Isian tautan Deliverable di tengah | Tidak | 1 |
+| Ubah task, Buat task | Tutup di atas kanan | Satu kolom, wajar | Tidak | Footer Simpan tertutup keyboard | Tidak | 5 sampai 6 |
+| Tambah sub task | Tombol pembuka di tengah | Form terbuka di tengah detail | Tidak | Tombol simpan sekitar 1.340 px dari atas, jauh di bawah keyboard | Tidak | 6 (14 px) |
+| Arsip | Filter di atas | Wajar (1 layar data dev) | Tidak | Kolom cari di atas | Tidak | 1, panel filter 7 |
+| Aktivitas | Semua kontrol di atas | Tujuh kontrol bertumpuk; tabel mulai sekitar 600 px dari atas (75 persen layar pertama untuk kontrol) | Tidak | Tidak | Tabel kolom per orang menggulir mendatar di 320 dan 360 px (lebar 354 di wadah 326); dialog sel di tengah layar | 2 |
+| Timeline Manajer | Seperti beranda | Seperti beranda | Tidak | Seperti beranda | Popover hari di tengah | 3 |
+| Whiteboard Hub dan papan | Kembali, cari, riwayat, daftar di atas; Tambah dan zoom di bawah | Kepala papan dua baris; kanvas 578 px (72 persen tinggi layar); panel zoom besar | Judul papan terpotong (wajar, ada nama lengkap) | Komentar aman | Bar format menggulir mendatar (8 alat di luar layar); teks kartu di zoom 53 persen sekitar 8 px | 1 |
+| Lonceng | Tandai semua dibaca di atas | Wajar | Tidak | Dialog tolak permintaan punya isian | Tidak | 0 |
+| Profil | Wajar | 3,1 layar | Tidak | Ganti password di bawah | Tidak | 5 |
+| Pengguna | Tambah pengguna di atas | 12 layar untuk 59 akun (kartu sekitar 137 px per akun) | Tidak | Form: footer Simpan tertutup | Tidak | 1, form 4 |
+| Pengaturan | Wajar | 2,6 layar | Tidak | Tidak diuji (form label di dialog) | Tidak | 0 |
+| Audit log | Filter di atas | 10,1 layar per halaman, kartu 139 sampai 186 px per entri | Tidak | Tidak | Tidak | 0 |
+
+Performa (CPU 4x, 360x800, median 3 lari, cache kosong, jaringan localhost):
+
+| Halaman | FCP | LCP | Network idle | Total blocking time | JS diunduh (belum gzip) |
+|---|---|---|---|---|---|
+| Login | 324 ms | 324 ms | 823 ms | 56 ms | 505 kB |
+| Timeline (beranda) | 436 | 436 | 942 | 123 | 505 |
+| Papan Staf | 432 | 588 | 968 | 189 | 505 |
+| Papan Manajer | 424 | 596 | 1.118 | 161 | 505 |
+| Arsip | 348 | 348 | 874 | 102 | 505 |
+| Aktivitas minggu Manajer | 364 | 364 | 884 | 100 | 505 |
+| Whiteboard Hub | 548 | 548 | 1.044 | 274 | 876 |
+| Profil | 388 | 388 | 943 | 86 | 505 |
+| Pengguna | 352 | 352 | 878 | 167 | 505 |
+| Audit log | 340 | 340 | 1.002 | 112 | 505 |
+
+Waktu unduh di jaringan seluler tidak diukur. Ukuran bundle ada di bagian 7.
+
+## 4. Pola mobile per halaman
+
+Setiap pola punya alasan satu kalimat. Semua pola berlaku di bawah 768 px. Mulai 768 px tampilan sekarang dipertahankan, kecuali perbaikan dasar di bagian 6 yang juga berlaku di desktop.
+
+### Kerangka
+
+- **Bar bawah lima item: Timeline, Task, Aktivitas, Whiteboard, Lainnya.** Aktivitas diisi setiap hari dan Whiteboard dibuka dari rapat, sedangkan Arsip jarang dibuka, jadi Arsip pindah ke Lainnya. Lima item adalah batas yang masih terbaca dengan label di 320 px (ui-ux-pro-max `bottom-nav-limit`, paling banyak 5 dengan label).
+- **Top bar tetap 56 px dengan logo dan lonceng saja.** Lonceng adalah satu-satunya aksi global yang muncul tanpa diminta, jadi tetap terlihat di semua halaman.
+- **Aksi utama halaman pindah ke bawah, di atas bar bawah.** Buat task, Tambah pengguna, dan Buat kartu menjadi satu tombol lebar menempel di atas bar bawah, karena aksi itu paling sering dan sekarang ada di zona atas yang paling jauh dari jempol. Tanpa tombol bulat melayang: tombol lebar dengan teks lebih jelas dan cocok dengan radius 4 px di DESIGN.md.
+- **Kepala halaman ringkas.** Judul 20 px dan deskripsi disembunyikan di bawah 768 px, karena di ponsel deskripsi satu sampai dua baris mendorong isi ke layar kedua tanpa memberi informasi baru bagi pengguna yang sudah biasa.
+- **Form sebagai lembar layar penuh dari bawah, dengan aksi menempel di bawah yang naik di atas keyboard** (bagian 6, keyboard). Pola layar penuh sudah dipakai panel sekarang; yang kurang hanya tombol yang tertutup keyboard.
+- **Kembali yang bisa diduga.** Setiap lembar dan halaman detail masuk riwayat browser, jadi tombol Kembali Android dan geser kembali di iPhone menutup lembar, bukan keluar aplikasi (ui-ux-pro-max `back-behavior`, `gesture-nav-support`).
+
+### Task
+
+- **Papan Staf: kartu Aktivitas hari ini dilipat menjadi satu baris ringkas di atas tab status** ("3 dari 8 jam terisi", tombol "Isi jam 11.00"). Task adalah isi utama halaman ini, sedangkan mengisi jam cukup satu slot sekali buka lewat lembar.
+- **Bar Profil saya dan To Do pindah dari papan ke Profil dan menu Lainnya di ponsel.** Di 360 px barisnya setinggi 62 px, sekitar 80 px dengan jaraknya, di atas setiap kunjungan papan, padahal dibuka sesekali.
+- **Tab status tetap berupa tombol, menempel di atas saat menggulir.** Pengguna yang menggulir 8 layar tetap bisa pindah status tanpa kembali ke atas. Geser mendatar di isi papan tidak dipakai, karena bertabrakan dengan geser kembali di iPhone dan Android (ui-ux-pro-max `gesture-conflicts`).
+- **Kartu task lebih pendek dengan satu aksi cepat.** Satu tombol "Pindahkan ke ..." yang sudah ada tetap di kartu, sedangkan aksi lain masuk menu "...". Satu kartu sekarang sekitar 220 px, jadi hanya dua kartu terlihat per layar.
+- **Detail task layar penuh dengan judul menempel dan aksi status menempel di bawah.** Detail sudah layar penuh; yang ditambah hanya judul tetap terlihat saat bagian bawah (riwayat, lampiran) dibaca.
+- **Sub task: form tambah dan ubah menjadi lembar sendiri**, bukan form yang terbuka di tengah detail. Sekarang tombol simpannya sekitar 1.340 px dari atas dan tertutup keyboard.
+- **Arsip dan filter tetap.** Sudah berbentuk kartu dengan Filter terlipat; cukup perbaikan dasar di bagian 6.
+
+### Aktivitas
+
+- **Daftar per hari, bukan tabel kolom per orang.** Tabel bergulir mendatar di 320 dan 360 px, sedangkan di HP satu orang dibaca per hari dari atas ke bawah. Bentuknya: satu bagian per tanggal, satu baris per orang (jam terisi dan bar kemajuan), ketuk untuk membuka jam-jamnya.
+- **Tujuh kontrol menjadi satu baris:** pemilih Minggu atau Hari, tombol tanggal (membuka pemilih tanggal native), dan tombol "Filter (n)" untuk divisi dan orang. Sekarang 75 persen layar pertama berisi kontrol.
+- **Ekspor Excel pindah ke menu "..." di kepala halaman.** Membuka file Excel di HP jarang terjadi, jadi tombol itu tidak perlu menjadi aksi utama di ponsel.
+
+### Timeline dan Important Notes
+
+- **Agenda tetap seperti sekarang.** Pola ini sudah benar untuk 360 px (`TimelineAgenda`); hanya kontrolnya yang diringkas seperti Aktivitas.
+- **Form Important Notes dilipat di balik tombol "Tambah catatan"**, yang membuka lembar. Daftar catatan dibaca lebih sering daripada ditulis, dan form yang selalu terbuka memanjangkan halaman.
+- **Buat kartu menjadi aksi utama di bawah**, sesuai pola kerangka.
+
+### Whiteboard
+
+- **Ponsel untuk melihat dan edit ringan.** Edit ringan berarti ubah teks catatan dan bentuk, komentar, tambah catatan, dan pindah kartu. Menggambar diagram, garis, lane, dan pustaka bentuk tetap tersedia, tetapi tidak dioptimalkan untuk layar kecil. Diagram ratusan bentuk tidak realistis diedit dengan jempol, sedangkan membaca dan berkomentar dari rapat sering terjadi.
+- **Kepala papan satu baris:** Kembali, judul, dan menu "..." untuk cari, riwayat, dan daftar. Kanvas naik dari 72 persen menjadi sekitar 80 persen tinggi layar.
+- **Pinch untuk zoom dan geser dua jari** (perlu dicek di perangkat nyata), ditambah tombol "Paskan ke layar" dan zoom +/- dalam satu tombol kecil. Pinch adalah gerakan standar di HP, dan tombol tetap ada sebagai padanannya.
+- **Kartu terbuka sebagai lembar baca.** Mengetuk dua kali kartu catatan di zoom kecil membuka isi dalam teks 16 px, karena teks kartu di zoom 53 persen hanya sekitar 8 px.
+- **Bar format menjadi baris alat yang bisa digulir, dengan alat yang paling sering dipakai lebih dulu** (tebal, daftar, tautan). Sekarang 8 alat berada di luar layar tanpa tanda.
+
+### Lonceng dan permintaan
+
+- **Tetap layar penuh seperti sekarang**, ditambah "Tandai semua dibaca" yang pindah ke bawah. Pola ini sudah benar; yang sulit dijangkau hanya aksi di pojok atas.
+
+### Pengguna, Pengaturan, Audit log, Profil
+
+- **Pengguna: baris ringkas satu sampai dua baris per akun** (nama, peran, status), ketuk untuk membuka lembar detail berisi aksi. Kartu sekarang sekitar 137 px dan menghabiskan 12 layar untuk 59 akun. Kelompok divisi bisa dilipat.
+- **Audit log: dikelompokkan per hari dengan baris ringkas** (jam, pelaku, aksi). Entri dibaca untuk mencari kejadian, jadi kepadatan lebih berguna daripada kartu besar.
+- **Pengaturan dan Profil: satu kolom dengan bagian yang bisa dilipat.** Isinya sudah satu kolom; yang diperbaiki isian 16 px dan tombol simpan per bagian.
+
+### Login
+
+- **Tidak berubah selain isian 16 px dan `enterkeyhint`.** Halaman ini sudah satu layar dan memakai `autocomplete` yang benar.
+
+## 5. PWA
+
+Tujuan: aplikasi bisa dipasang ke Layar Utama, tampil tanpa bar browser, dan Web Push jalan di iPhone. Safari iOS hanya mengizinkan Web Push untuk situs yang sudah dipasang ke Layar Utama (iOS 16.4 ke atas); `docs/notifikasi.md` bagian 9 (Dukungan browser) sudah mencatat ini sebagai belum didukung.
+
+Yang ditambah:
+- **`public/manifest.webmanifest`:**
+  - `name` "NVM Internal", `short_name` "NVM";
+  - `start_url` "/" (diarahkan ke Timeline oleh router), `scope` "/", `display` "standalone";
+  - `background_color` dan `theme_color` dari token canvas dan surface mode terang;
+  - `icons` 192 dan 512 px, plus versi `maskable`.
+
+  Ikon butuh keputusan Rifky (bagian 10). `apple-touch-icon.png` 180 px sudah ada.
+- **`<meta name="theme-color">` dua buah dengan `media` untuk terang dan gelap.** `tema.js` memperbarui nilainya bila pengguna memilih mode yang berbeda dari sistem, karena pilihan manual mengalahkan `prefers-color-scheme`.
+- **Area aman:** `viewport-fit=cover` sudah ada, dan bar bawah sudah memakai `env(safe-area-inset-bottom)`. Yang ditambah:
+  - `padding-top: env(safe-area-inset-top)` di top bar untuk mode standalone;
+  - inset kiri dan kanan untuk HP berponi dalam posisi mendatar;
+  - inset bawah untuk lembar dan tombol aksi yang menempel.
+- **`apple-mobile-web-app-capable` dan `apple-mobile-web-app-title`** untuk iOS, karena Safari masih membaca keduanya untuk tampilan dari Layar Utama.
+
+Push di iPhone:
+- Ajakan push (`PushPrompt.vue`) di Safari iOS yang belum dipasang tidak menawarkan "Aktifkan", karena `PushManager` tidak tersedia di sana. Sebagai gantinya, ajakan berisi langkah "Bagikan, lalu Tambah ke Layar Utama", lalu buka dari ikon itu.
+- Di mode standalone alurnya sama dengan sekarang: izin hanya diminta dari klik tombol.
+- Deteksinya memakai `matchMedia('(display-mode: standalone)')` atau `navigator.standalone`.
+
+Service worker (`public/sw.js`):
+- **Sekarang:** hanya `push`, `notificationclick`, dan `pushsubscriptionchange`, dan baru didaftarkan saat push diaktifkan (`pushDevice.ts`).
+- **Usulan:** didaftarkan sekali di setiap muat halaman, supaya aplikasi yang dipasang punya service worker sejak awal dan `notificationclick` membuka jendela aplikasi, bukan tab browser.
+- **Tanpa cache offline untuk data.** Task dan Aktivitas harus selalu segar dari server, dan menyimpan respons API di perangkat bersama menambah risiko data tertinggal setelah keluar.
+- **Halaman cadangan statis** "Tidak ada koneksi" yang ikut di-cache saat `install` dibuka hanya bila jaringan gagal, karena layar putih di mode standalone tidak punya bar browser untuk muat ulang. Perlu dicek di M1: apakah Chrome Android versi sekarang masih butuh handler `fetch` supaya bisa dipasang. Bila tidak, halaman cadangan tetap dipasang demi layar putih tadi.
+- **`notificationclick` tidak berubah.** Klik notifikasi membuka path di origin sendiri, dan di iOS yang sudah dipasang notifikasi membuka aplikasi.
+
+CSP dan nginx:
+- `manifest-src` tidak ditulis sehingga jatuh ke `default-src 'self'`. Manifest dan ikon dari origin sendiri, jadi lolos tanpa perubahan. `manifest-src 'self'` tetap ditulis eksplisit supaya niatnya terbaca di `nginx-security-headers.conf`.
+- `worker-src` jatuh ke `script-src 'self'`, jadi tidak berubah.
+- `location = /manifest.webmanifest` di `nginx.conf`: `Content-Type: application/manifest+json`, `Cache-Control: no-cache`, dan include header keamanan, seperti `/sw.js`.
+- Halaman cadangan offline tanpa script atau style inline, supaya CSP tetap utuh.
+- `uji-r64-csp.mjs` diperluas untuk manifest, ikon, dan pendaftaran service worker di setiap muat.
+
+## 6. Detail sentuh
+
+- **Tap target 44 px:** sudah dipegang. Yang ditambah:
+  - jarak minimal 8 px antar target yang bersebelahan (ui-ux-pro-max `touch-spacing`);
+  - tautan sebaris di papan Staf diberi area sentuh sendiri.
+- **Umpan balik `:active` untuk semua aksi:**
+  - satu aturan dasar di `style.css` untuk tombol, tautan berperan tombol, dan baris yang bisa diketuk: latar berubah ke token `canvas` (atau `accent-hover` untuk tombol utama) dalam 100 ms;
+  - `-webkit-tap-highlight-color: transparent` supaya kotak biru bawaan Android tidak menumpuk.
+
+  Penggantian `active:translate-y-px` dengan perubahan latar dikerjakan bertahap per halaman, karena tekan tidak boleh menggeser elemen (ui-ux-pro-max `Stable Interaction States`).
+- **Isian 16 px di bawah 768 px:** semua `input`, `select`, `textarea`, dan editor teks memakai 16 px di ponsel, termasuk isian sub task yang 14 px. Desktop tetap 15 px sesuai skala DESIGN.md. Zoom halaman tidak dimatikan (`maximum-scale` tidak dipakai, antislop R-39).
+- **`inputmode`, `type`, `autocomplete`, `enterkeyhint`:**
+  - kolom cari memakai `type="search"` dan `enterkeyhint="search"`;
+  - isian tautan tetap `inputmode="url"` dengan `autocapitalize="off"`;
+  - judul dan nama memakai `enterkeyhint="next"` di form;
+  - komentar dan catatan Important Notes memakai `enterkeyhint="send"` bila Enter mengirim;
+  - Profil: `autocomplete="name"` dan `organization-title` sudah ada; ganti password sudah benar.
+
+  Daftar per isian dibuat di M1 dari `hasil.json` (inventaris isian per skenario).
+- **Keyboard tidak menutupi isian dan tombol:**
+  - `<meta name="viewport" ... interactive-widget=resizes-content>` membuat Chrome Android mengecilkan layout saat keyboard muncul, jadi footer menempel ikut naik;
+  - Safari iOS tidak membaca atribut itu, jadi lembar form membaca `visualViewport` (event `resize`) dan mengangkat footer setinggi bagian yang tertutup;
+  - isian yang difokuskan digulir ke tengah area terlihat.
+
+  Diuji dengan simulasi di emulasi dan wajib di perangkat nyata.
+- **Gerakan hanya bila ada tombolnya:**
+  - Geser untuk menutup lembar boleh, dengan tombol Tutup tetap ada.
+  - Tarik untuk muat ulang tidak ditambah: data papan, lonceng, dan Whiteboard sudah realtime lewat WebSocket, dan tarik bawaan browser tetap ada di tab biasa. Di mode standalone `overscroll-behavior-y: contain` dipasang pada lembar, supaya menggulir lembar tidak ikut menggulir halaman di belakangnya.
+  - Geser kartu untuk pindah status tidak dipakai (tabrakan gerakan, lihat bagian 4).
+- **Dialog:** dialog tengah layar yang berisi form (sel Aktivitas mode ubah, tolak permintaan) menjadi lembar dari bawah di ponsel. Dialog konfirmasi pendek tetap di tengah. Lembar menutup dengan Escape, tombol Tutup, Kembali, dan geser ke bawah. Kalau ada isian yang belum disimpan, lembar menanyakan dulu sebelum tertutup (ui-ux-pro-max `sheet-dismiss-confirm`).
+
+## 7. Performa di HP
+
+Ukuran bundle sekarang (build produksi 2026-12-10, gzip dari keluaran Vite):
+
+| Berkas | Mentah | Gzip | Dimuat |
+|---|---|---|---|
+| `index-*.js` | 516 kB | 152 kB | Setiap halaman |
+| `WhiteboardPage-*.js` | 380 kB | 116 kB | Halaman Whiteboard (sudah dipisah) |
+| `WbNoteEditor-*.js` | 579 kB | 169 kB | Saat kartu catatan diedit (sudah dipisah) |
+| `index-*.css` | 69 kB | 14 kB | Setiap halaman |
+
+- **Isi chunk utama** (dari sourcemap, ukuran sumber sebelum minify): runtime Vue, vue-router, dan Pinia sekitar 40 persen. Sisanya semua halaman non-Whiteboard, karena router mengimpor semuanya sekaligus. Terbesar `TaskDetailBody` 67 kB, `BoardPage` 31, `ActivityPage` 29, `UsersPage` 24, `TodoCard` 24, `ArchivePage` 23, `TaskForm` 22.
+- **Code splitting per halaman:** semua rute kecuali Login dan Timeline (halaman awal) memakai `() => import(...)`, seperti Whiteboard sekarang.
+  - Target: peringatan chunk 500 kB Vite hilang tanpa menaikkan `chunkSizeWarningLimit`.
+  - Chunk awal untuk Login dan Timeline turun. Angkanya diukur di M1, tidak ditebak.
+  - Halaman yang paling sering dibuka berikutnya (Task) di-prefetch saat browser diam.
+  - `WbNoteEditor` (TipTap dan ProseMirror) sudah terpisah. Ukurannya 579 kB karena editornya lengkap, dan pemangkasannya bukan bagian revisi ini.
+- **Font:**
+  - DIN disajikan sebagai TTF (44 sampai 52 kB per ketebalan). WOFF2 biasanya sekitar 30 sampai 40 persen lebih kecil, tetapi mengubah format berkas berlisensi butuh izin lisensi (bagian 10).
+  - JetBrains Mono dari `@fontsource` memakai `unicode-range`, jadi hanya subset yang dipakai yang diunduh.
+- **Gambar:**
+  - Logo `brand/nvm-logo.png` berukuran 4084x1512 (61 kB), dipakai sebagai mask setinggi 20 px. Salinan dengan gambar yang sama di 2x ukuran tampil cukup, sekitar seperseratus piksel. Ini bukan menggambar ulang logo, tetapi tetap ditanyakan (bagian 10).
+  - Foto profil sudah diproses server (`ProcessAvatar`).
+  - Pratinjau berkas Aktivitas dimuat saat dialog dibuka.
+- **Ukuran ulang:** perf A/B seperti O6 dijalankan di M1 dan M6. Login, Timeline, papan, dan Whiteboard diukur di CPU 4x, dan ditambah satu lari dengan jaringan diperlambat (profil "Fast 4G" DevTools) supaya waktu unduh ikut terlihat. Tidak ada angka Web Vitals lapangan yang dilaporkan sebelum diukur.
+
+## 8. Dial
+
+DESIGN.md: ENERGY 2, RHYTHM 2, MOTION 2. Usulan untuk mobile: **ENERGY 2, RHYTHM 2, MOTION 2, tidak berubah.** Mobile memakai identitas yang sama (monokrom, satu aksen krem, label hangtag ID task); yang berubah susunannya, bukan karakternya.
+
+- **ENERGY 2:** aplikasi kerja yang dibuka berjam-jam di HP. Satu titik fokus per layar adalah aksi utama yang menempel di bawah; aksen krem tetap hanya untuk pilihan aktif dan tombol utama.
+- **RHYTHM 2:** daftar (task, akun, audit, agenda) berirama seragam supaya mudah dipindai, dengan jeda yang disengaja di kepala per tanggal dan per divisi. Ini sama dengan RHYTHM 2 desktop: konsisten dengan beberapa jeda.
+- **MOTION 2:** tiga gerak saja, semuanya punya tujuan orientasi:
+  - lembar naik dari bawah dalam 220 ms, supaya terlihat asalnya;
+  - umpan balik tekan dalam 100 ms;
+  - tab status menggeser garis pilihan dalam 150 ms.
+
+  Tanpa animasi geser halaman dan tanpa loop. Semua mati di `prefers-reduced-motion`, memakai aturan yang sudah ada di `style.css`.
+
+## 9. Rencana tahap
+
+Setiap tahap:
+- ditutup `./scripts/check.sh` tanpa warning;
+- E2E baru `scripts/e2e/uji-r65-m<n>.mjs` di emulasi 320, 360, 390, dan 412 dengan sentuh aktif;
+- `uji-lebar.mjs` di 1024 dan 1280 supaya desktop tidak rusak;
+- Delivery Gate.
+
+Uji revisi lama yang menyentuh halaman yang sama ikut dijalankan.
+
+| Tahap | Isi | Uji per tahap di emulasi |
+|---|---|---|
+| M1 Kerangka | Bar bawah lima item, aksi utama menempel di bawah, kepala halaman ringkas, aturan dasar sentuh (`:active`, tap highlight, `cursor`), isian 16 px di ponsel, `enterkeyhint` dan `type="search"`, lembar dasar dengan footer yang naik di atas keyboard (`interactive-widget` dan `visualViewport`), PWA (manifest, ikon, theme-color, area aman, pendaftaran service worker, halaman cadangan offline), code splitting per halaman, CSP dan nginx untuk manifest | Navigasi ke semua tujuan di 4 ukuran; isian semua 16 px atau lebih; simulasi keyboard pada lembar contoh (tombol terlihat); manifest valid dan ikon termuat; `uji-r64-csp` diperluas; ukuran chunk dan perf A/B |
+| M2 Task | Papan (kartu Aktivitas dilipat, tab menempel, kartu lebih pendek, bar Profil dan To Do pindah), detail dengan judul dan aksi menempel, Buat dan Ubah task sebagai lembar, sub task sebagai lembar, Arsip | Alur buat, ubah, pindah status, centang sub task, tambah sub task di 4 ukuran; simulasi keyboard di setiap form; uji13 createtask, centang, status, subtaskform, subtaskresult, todo, completed, navbar; uji-r58, r62 |
+| M3 Aktivitas dan Timeline | Aktivitas sebagai daftar per hari, kontrol satu baris, lembar sel; Timeline dengan kontrol ringkas, lembar Important Notes dan kartu | Isi jam, rantai jam, lampiran, lihat minggu sebagai Manajer, buat kartu dan catatan di 4 ukuran; uji13 activity, activityfiles, chain, aktivitasmundur, timeline, beranda |
+| M4 Whiteboard | Kepala satu baris, zoom ringkas, pinch dan geser dua jari, lembar baca kartu, bar format bergulir dengan urutan baru, komentar sebagai lembar | Buka Hub, buka papan, zoom tombol, buka kartu, ubah teks, komentar di 4 ukuran; uji13 wb1 sampai wb5, uji-kursor, uji-kunci, uji-lebar |
+| M5 Pengguna, Pengaturan, Audit log, Profil, lonceng | Baris ringkas dengan lembar detail, kelompok bisa dilipat, Audit log per hari, Profil dan Pengaturan dengan bagian bisa dilipat, aksi lonceng di bawah | Alur tambah dan ubah akun, filter Audit log, ganti password, tolak permintaan di 4 ukuran; uji-r63-o5, uji-r64-n1 dan n2 |
+| M6 Gerbang akhir | Semua uji di atas dari worktree bersih, perf A/B terhadap produksi, tangkapan ulang 30 skenario sebagai pembanding audit ini, daftar uji perangkat nyata | Seperti gerbang O6 |
+
+Yang perlu diuji Rifky sendiri di HP (dicentang di M6):
+
+**HP Android (Chrome):**
+- pasang ke Layar Utama, buka dari ikon, bar status sesuai mode;
+- keyboard tidak menutupi tombol Simpan di Buat task, sub task, komentar, dan form Pengguna;
+- tombol Kembali menutup lembar, bukan keluar aplikasi;
+- pinch dan geser dua jari di Whiteboard;
+- tekan terasa (umpan balik) di tombol dan kartu;
+- notifikasi push masuk saat aplikasi tertutup dan ketukannya membuka task yang benar;
+- mode gelap.
+
+**iPhone (Safari):**
+- sebelum dipasang: isian tidak memicu zoom saat difokuskan, keyboard tidak menutupi tombol Simpan, geser kembali dari tepi kiri tidak bertabrakan dengan papan atau Whiteboard;
+- sesudah Tambah ke Layar Utama: tampil tanpa bar Safari, area poni dan garis home tidak menutupi top bar dan bar bawah, ajakan push muncul dan Aktifkan meminta izin, push masuk ke Pusat Notifikasi, ketukan notifikasi membuka task yang benar;
+- mode gelap, dan teks 200 persen (Ukuran Teks di Pengaturan) tidak terpotong.
+
+**Keduanya:**
+- jaringan seluler sungguhan (buka papan pertama kali, catat kira-kira berapa detik);
+- satu tangan: Buat task, pindah status, isi satu jam Aktivitas, dan baca satu kartu Whiteboard tanpa tangan kedua.
+
+## 10. Pertanyaan terbuka
+
+1. **Bar bawah:** setuju Timeline, Task, Aktivitas, Whiteboard, Lainnya (Arsip pindah ke Lainnya)? Pilihan lain: Arsip tetap dan Whiteboard di Lainnya. Sementara dipakai usulan di bagian 4.
+2. **Ikon aplikasi (antislop R-23, aset tidak dibuat tanpa persetujuan):** ikon Layar Utama memakai logo NVM putih yang sudah ada, di atas latar tinta (`#1a1c20`), dengan ruang aman maskable? Atau Rifky menyediakan berkas 512 px sendiri? Sementara: tidak ada ikon baru dibuat sebelum dijawab.
+3. **Nama di Layar Utama:** "NVM" (pendek, muat di bawah ikon) atau "NVM Internal"?
+4. **Lisensi FF DIN untuk WOFF2:** bolehkah berkas DIN dikonversi ke WOFF2? Ini ikut pertanyaan lisensi web revisi 59 yang belum dijawab. Sementara TTF tetap.
+5. **Logo diperkecil:** boleh membuat salinan `nvm-logo.png` dengan gambar sama di ukuran tampil 2x (tanpa menggambar ulang) untuk mengurangi 61 kB di setiap muat halaman?
+6. **Whiteboard di ponsel:** setuju batas "lihat dan edit ringan"? Alat gambar lengkap tetap bisa dibuka, tetapi tidak diperbaiki untuk layar kecil di revisi ini.
+7. **Kartu Aktivitas di papan Staf:** setuju dilipat menjadi satu baris di ponsel, dengan pengisian per jam lewat lembar? Ini mengubah kebiasaan Staf yang sekarang mengisi langsung di papan.
+8. **HP uji:** model Android dan iPhone apa yang dipakai tim, dan versi iOS berapa? Push di iPhone butuh iOS 16.4 ke atas.

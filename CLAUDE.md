@@ -46,6 +46,7 @@ Sumber kebenaran urutan kerja, aturan bisnis, keputusan, dan revisi: `docs/sprin
 - Revisi dari Manajer: catat di Daftar revisi, sisipkan ke sprint yang sesuai, lalu kerjakan.
 - Akhir baris LF. File dengan CRLF ditandai `gofmt -l`.
 - Kalau aturan plugin (antislop, ponytail, ui-ux-pro-max) bertabrakan dengan file ini, file ini yang dipakai.
+- Untuk setiap pekerjaan UI, teks, dan kode, muat dan terapkan skill antislop (ui, human, copywriting, code, layoutmobile), ponytail, dan ui-ux-pro-max dengan mode DURING, tanpa perlu diminta. Sebutkan di laporan aturan skill mana yang memengaruhi keputusan.
 
 ## Konvensi kode
 
