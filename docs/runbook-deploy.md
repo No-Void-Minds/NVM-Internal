@@ -610,15 +610,15 @@ Dua `rilis.sh` tidak bisa jalan bersamaan (`flock` pada `deploy/.rilis.lock`). I
 
 `--kembali` memasang lagi image `:sebelum` dan menjalankan ulang container tanpa build. Bila entri rilis terakhir di log punya migrasi, skrip memperingatkan bahwa skema tidak ikut kembali. Bila rilis terakhir `BERHASIL` dan repo masih di commit barunya, repo ikut dikembalikan ke commit lama, supaya rilis berikutnya melihat `origin/main` sebagai hal baru.
 
-### Latihan migrasi dengan salinan produksi (revisi 63 O6)
+### Latihan migrasi dengan salinan produksi (revisi 63 O6, umum sejak revisi 66)
 
-Sebelum rilis yang membawa migrasi 000032 sampai 000036, migrasinya dilatih di laptop dengan backup produksi terbaru: naik, turun sampai 31, lalu naik lagi. Backup itu berisi data asli dan hash kata sandi, jadi:
+Sebelum rilis yang membawa migrasi, migrasinya dilatih di laptop dengan backup produksi terbaru: dari versi produksi yang terbaca di dump naik ke migrasi terbaru di repo, turun lagi ke versi awal, lalu naik lagi. Latihan pertama (revisi 63 dan 64) memakai 31 ke 36; rilis revisi 65 dan 66 memakai 36 ke 37. Backup itu berisi data asli dan hash kata sandi, jadi:
 
 - Simpan hanya di `~/latihan-nvm` (di luar repo, izin 700), jangan disalin ke tempat lain dan jangan dibuka isinya.
 - Database latihan bernama `nvm_internal_latihan`, terpisah dari `nvm_internal` (dev) dan `nvm_internal_test`. Backend dev dan `pra-deploy.sh` tidak pernah menyentuhnya.
 - Yang dibandingkan dan ditempel ke laporan hanya keluaran `scripts/latihan-migrasi.sql`: nama tabel, jumlah baris, hash isi, dan hitungan per id. Tidak ada isi baris.
 
-Cara utama: `./scripts/latihan-migrasi.sh` dari root repo di laptop (MSYS2), di commit yang akan dirilis. Skrip itu menjalankan langkah 1 sampai 4 di bawah dengan user SSH `nvmadmin`, menanyakan password postgres lokal sekali (tidak disimpan), menolak jalan bila host `DATABASE_URL` bukan localhost atau nama database latihan bukan `nvm_internal_latihan`, berhenti di galat pertama, mencetak diff beserta vonisnya (`31: SAMA`, `36: SESUAI`, lalu `LATIHAN LOLOS`), dan selalu menghapus database latihan serta `~/latihan-nvm` di akhir, juga saat gagal atau Ctrl+C. Langkah manual di bawah untuk memahami isinya atau bila skrip tidak bisa dipakai. `<user>` adalah user SSH di VM.
+Cara utama: `./scripts/latihan-migrasi.sh` dari root repo di laptop (MSYS2), di commit yang akan dirilis. Skrip itu menjalankan langkah 1 sampai 4 di bawah dengan user SSH `nvmadmin`, menanyakan password postgres lokal sekali (tidak disimpan), menolak jalan bila host `DATABASE_URL` bukan localhost atau nama database latihan bukan `nvm_internal_latihan`, membaca versi awal dari snapshot dump (berhenti bila dirty atau sudah sama dengan migrasi terbaru), berhenti di galat pertama, mencetak diff beserta vonisnya (`<awal>: SAMA`, `<terbaru>: SESUAI`, lalu `LATIHAN LOLOS`; untuk rilis revisi 65 dan 66: `36: SAMA`, `37: SESUAI`), dan selalu menghapus database latihan serta `~/latihan-nvm` di akhir, juga saat gagal atau Ctrl+C. Langkah manual di bawah untuk memahami isinya atau bila skrip tidak bisa dipakai. `<user>` adalah user SSH di VM.
 
 ```bash
 # 1. Ambil backup terbaru dari VM. Folder hanya untuk user sendiri.
@@ -652,7 +652,15 @@ diff 31-awal.txt 36-naik.txt
 cd -
 ```
 
-Hasil yang diharapkan:
+Langkah manual memakai angka latihan pertama (31 ke 36); untuk rilis lain ganti 31 dengan versi produksi dan 36 dengan migrasi terbaru.
+
+Hasil yang diharapkan, latihan 36 ke 37 (revisi 66):
+
+- `36-awal` dan `36-turun` sama persis: `36: SAMA`. Produksi belum punya data terhapus, jadi turun tidak mengubah nama apa pun.
+- `37-naik` dan `37-naik2` identik: `37: SESUAI`.
+- `36-awal` ke `37-naik`: hanya hash isi `users`, `divisions`, dan `labels` yang berubah (kolom `raw_name`, `deleted_at`, `deleted_by`, dan `name` turunan ikut di JSON baris). Jumlah baris semua tabel sama.
+
+Hasil yang diharapkan, latihan pertama 31 ke 36 (revisi 63 dan 64):
 
 - `31-awal` dan `31-turun` sama persis: `31: SAMA`. Turun mengembalikan setiap baris dan kolom, kecuali `updated_at` (trigger) serta `version`, `seq`, dan `resync_seq` papan akar Whiteboard, yang memang dinaikkan migrasi dan sengaja tidak di-hash.
 - `36-naik` dan `36-naik2` hanya berbeda di baris `tabel|wb_*` dan `wb_*.board_id` atau `parent_id`: papan divisi dibuat ulang dengan id baru saat naik kedua. Jumlah baris setiap tabel sama.
@@ -706,13 +714,47 @@ Sesudah rilis:
 - [ ] Uji push manual di Chrome, Edge, dan Firefox (bagian 12 "Uji di perangkat nyata"): muncul di Notification Center saat tab tertutup, klik membuka task, Matikan menghentikan notifikasi.
 - [ ] Pengingat dinyalakan (`NOTIF_REMINDER=on`) hanya setelah tim dikabari dan task lama dirapikan (bagian 12 "Rilis pertama revisi 64", langkah 3 sampai 5).
 
-### Daftar periksa rilis revisi 66 (hapus data nonaktif)
+### Daftar periksa rilis revisi 65 dan 66 (mobile dan PWA, hapus data nonaktif)
 
-Rilis ini menaikkan 000037 saja (produksi 36 ke 37). Grants tidak berubah: hapus memakai `UPDATE` dengan penanda `deleted_at`, jadi daftar DELETE tetap lima belas tabel. Migrasi menulis ulang tabel `users`, `divisions`, dan `labels` (puluhan baris, selesai dalam milidetik) dan mengunci ketiganya sebentar.
+Rilis ini menaikkan 000037 saja (produksi 36 ke 37). 000038 (pembuang `org_migration_backup`) belum ada di repo dan tetap rilis tersendiri. Grants tidak berubah: hapus memakai `UPDATE` dengan penanda `deleted_at`, jadi daftar DELETE tetap lima belas tabel. Migrasi menulis ulang tabel `users`, `divisions`, dan `labels` (puluhan baris, selesai dalam milidetik) dan mengunci ketiganya sebentar. Revisi 65 tidak punya migrasi: manifest PWA, ikon, halaman `offline.html` dan `offline.css`, service worker yang terdaftar di setiap muat, dan code splitting.
 
-- [ ] Job CI `pra-deploy` commit target hijau (termasuk `TestTurunNaik000037`).
+Sebelum rilis:
+
+- [ ] Gerbang M6 dari salinan bersih hasil commit lolos (`docs/sprint.md` S12w-M6), dan job CI `pra-deploy` commit target hijau (termasuk `TestTurunNaik000037`).
+- [ ] Latihan migrasi di atas lolos dengan `36: SAMA`, `37: SESUAI`, `LATIHAN LOLOS`, dan salinan produksi sudah terhapus dari laptop.
+
+Rilis:
+
 - [ ] `./deploy/rilis.sh --uji`, lalu `./deploy/rilis.sh`. Ringkasan menyebut migrasi 000037 saja, tanpa 000038. Versi produksi sesudahnya 37, tidak dirty; keluaran grants tetap lima belas tabel DELETE.
-- [ ] Sesudah rilis: halaman Pengguna, Pengaturan, dan Audit log terbuka tanpa galat; nama di riwayat tidak berubah (belum ada yang dihapus).
+
+Sesudah rilis, di VM:
+
+- [ ] Manifest, halaman cadangan, dan service worker (bagian 12 "Cek jaringan keluar dan service worker"):
+
+  ```bash
+  curl -sI http://127.0.0.1:8094/manifest.webmanifest | grep -iE '^(HTTP|content-type|cache-control|content-security-policy)'
+  # HTTP/1.1 200, content-type: application/manifest+json, cache-control: no-cache, CSP memuat manifest-src 'self'
+  curl -s -o /dev/null -w '%{http_code}
+' http://127.0.0.1:8094/offline.html   # 200
+  curl -s -o /dev/null -w '%{http_code}
+' http://127.0.0.1:8094/offline.css    # 200
+  curl -s -o /dev/null -w '%{http_code}
+' http://127.0.0.1:8094/ikon/ikon-maskable-512.png   # 200
+  curl -sI http://127.0.0.1:8094/sw.js | grep -i '^cache-control'                # no-cache
+  ```
+
+- [ ] Lewat Cloudflare, `manifest.webmanifest` dan `sw.js` tidak tersimpan di edge:
+
+  ```bash
+  curl -sI https://novoidminds.xyz/manifest.webmanifest | grep -iE '^(content-type|cache-control|cf-cache-status)'
+  curl -sI https://novoidminds.xyz/sw.js | grep -iE '^(cache-control|cf-cache-status)'   # cf-cache-status bukan HIT
+  ```
+
+- [ ] Di Chrome desktop: DevTools, Application, Manifest tanpa galat dan keempat ikon terbaca; Service workers menunjukkan `/sw.js` aktif; Cache storage hanya `nvm-offline-v1` berisi `offline.html` dan `offline.css`.
+- [ ] Mode offline (DevTools, Network, Offline), lalu muat ulang: halaman "Tidak ada koneksi" tampil dengan gayanya, tanpa galat CSP di console.
+- [ ] Tab lama yang dibuka sebelum rilis: buka halaman lain lewat menu; halaman dimuat ulang sekali tanpa layar kosong (chunk lama sudah tidak ada).
+- [ ] Halaman Pengguna, Pengaturan, dan Audit log terbuka tanpa galat; nama di riwayat tidak berubah (belum ada yang dihapus).
+- [ ] Uji perangkat nyata Android dan iPhone (`docs/mobile.md`, daftar uji perangkat M6).
 
 Memulihkan data yang terhapus (tidak ada tombolnya di UI). Jalankan sebagai `nvm_internal_migrator` di `psql`; data kembali sebagai nonaktif, lalu diaktifkan lewat UI bila perlu:
 

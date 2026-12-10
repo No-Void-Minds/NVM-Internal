@@ -123,7 +123,13 @@ try {
     await page.goto(BASE + "/task");
     await page.waitForLoadState("networkidle");
     expect(!(await page.getByTestId("board-side").isVisible()), `${width}`, "kolom kiri tampil di bawah breakpoint");
-    await page.getByRole("button", { name: /^To Do/ }).locator("visible=true").first().click();
+    // Revisi 65 M2: di ponsel To Do dibuka dari menu Lainnya di bar bawah.
+    if (width < 768) {
+      await page.locator("nav.bar-bawah").getByRole("button", { name: /Lainnya/ }).click();
+      await page.locator("#menu-lainnya").getByRole("button", { name: "To Do" }).click();
+    } else {
+      await page.getByRole("button", { name: /^To Do/ }).locator("visible=true").first().click();
+    }
     const dlg = page.getByRole("dialog", { name: "To Do" });
     await dlg.waitFor({ timeout: 8000 });
     const shape = await dlg.getByRole("textbox", { name: "Tulis to do" }).evaluate((el) => {

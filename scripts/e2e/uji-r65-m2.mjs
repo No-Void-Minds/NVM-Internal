@@ -269,6 +269,18 @@ try {
     await p.waitForTimeout(300);
     expect((await p.getByRole("dialog", { name: "Tambah sub task" }).count()) === 0, `${W} sub task tetap form di tempat`, "jadi lembar");
     expect(await detail.locator("#sub-new-form").isVisible(), `${W} form sub task terbuka di detail`, "tidak tampil");
+    // M6: di halaman penuh /task/:id bar aksi menempel di atas bar bawah (tampil sampai 1279 px), tidak tertutup.
+    await p.goto(`${BASE}/task/${id}`);
+    await p.locator("main div.sticky.z-10.mt-auto button").last().waitFor({ timeout: 10000 });
+    const fb = await p.evaluate(() => {
+      const bar = document.querySelector("main div.sticky.z-10.mt-auto");
+      const btn = [...bar.querySelectorAll("button")].pop().getBoundingClientRect();
+      const nav = document.querySelector("nav.bar-bawah");
+      const navTop = nav && getComputedStyle(nav).display !== "none" ? nav.getBoundingClientRect().top : innerHeight;
+      const hit = bar.contains(document.elementFromPoint(btn.x + btn.width / 2, btn.y + btn.height / 2));
+      return { hit, barBottom: Math.round(bar.getBoundingClientRect().bottom), navTop: Math.round(navTop) };
+    });
+    expect(fb.hit && fb.barBottom <= fb.navTop + 1, `${W} bar aksi halaman detail tidak tertutup bar bawah`, JSON.stringify(fb));
     await ctx.close();
 
     const st = await open("staf", width, height);

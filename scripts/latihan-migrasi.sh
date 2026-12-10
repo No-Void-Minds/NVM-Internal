@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Latihan migrasi 000032 sampai 000036 dengan backup produksi terbaru (runbook bagian 10), dari awal sampai bersih.
+# Latihan migrasi dengan backup produksi terbaru (runbook bagian 10), dari awal sampai bersih: dari versi produksi
+# yang terbaca di dump naik ke migrasi terbaru di repo, turun lagi ke versi awal, lalu naik lagi.
 # Backup berisi data asli dan hash kata sandi: skrip tidak pernah mencetak URL, password, atau isi baris. Yang dicetak
 # hanya nama file dump, versi migrasi, dan diff snapshot scripts/latihan-migrasi.sql (nama tabel, jumlah, hash).
 # Database latihan dan ~/latihan-nvm selalu dihapus di akhir, juga saat gagal atau Ctrl+C.
@@ -86,48 +87,56 @@ pgsu -c "CREATE DATABASE $DB OWNER nvm_dev"
 pg_restore -d "$L" --no-owner --no-privileges --exit-on-error "$DIR/prod.dump" 2>&1 | mask
 echo "pulih"
 
-echo "== 3. Naik, turun sampai 31, naik lagi"
+echo "== 3. Snapshot awal"
 snap() {
   psql -X -q -At -v ON_ERROR_STOP=1 -d "$L" -f scripts/latihan-migrasi.sql >"$DIR/$1.txt"
   echo "snapshot $1: $(head -n 1 "$DIR/$1.txt")"
 }
 expect() { [ "$(head -n 1 "$DIR/$1.txt")" = "versi|$2|dirty=false" ] || die "snapshot $1 bukan versi $2 bersih"; }
-snap 31-awal
-expect 31-awal 31
+
+# Versi awal dibaca dari dump, bukan ditulis tetap: produksi sudah naik beberapa kali sejak latihan pertama (31).
+snap awal
+A=$(head -n 1 "$DIR/awal.txt" | sed -nE 's/^versi\|([0-9]+)\|dirty=false$/\1/p')
+[ -n "$A" ] || die "versi dump tidak terbaca atau dirty: $(head -n 1 "$DIR/awal.txt")"
+Z=$(find backend/migrations -name '*.up.sql' | sed -E 's#.*/0*([0-9]+)_.*#\1#' | sort -n | tail -n 1)
+[ "$A" -lt "$Z" ] || die "dump sudah di versi $A, tidak ada migrasi baru sampai $Z untuk dilatih"
+mv "$DIR/awal.txt" "$DIR/$A-awal.txt"
+
+echo "== 3. Naik $A ke $Z, turun ke $A, naik lagi"
 migrate -path backend/migrations -database "$L" up 2>&1 | mask
-snap 36-naik
-expect 36-naik 36
-migrate -path backend/migrations -database "$L" goto 31 2>&1 | mask
-snap 31-turun
-expect 31-turun 31
+snap "$Z-naik"
+expect "$Z-naik" "$Z"
+migrate -path backend/migrations -database "$L" goto "$A" 2>&1 | mask
+snap "$A-turun"
+expect "$A-turun" "$A"
 migrate -path backend/migrations -database "$L" up 2>&1 | mask
-snap 36-naik2
-expect 36-naik2 36
+snap "$Z-naik2"
+expect "$Z-naik2" "$Z"
 
 echo "== 4. Bandingkan"
 ok=1
-echo "-- 31-awal lawan 31-turun"
-if diff "$DIR/31-awal.txt" "$DIR/31-turun.txt"; then
-  echo "31: SAMA"
+echo "-- $A-awal lawan $A-turun"
+if diff "$DIR/$A-awal.txt" "$DIR/$A-turun.txt"; then
+  echo "$A: SAMA"
 else
-  echo "31: BERBEDA (turun tidak mengembalikan data)"
+  echo "$A: BERBEDA (turun tidak mengembalikan data)"
   ok=0
 fi
-echo "-- 36-naik lawan 36-naik2"
-diff "$DIR/36-naik.txt" "$DIR/36-naik2.txt" || true
-# Naik kedua membuat ulang papan divisi dengan id baru, jadi hanya baris wb_* yang boleh berbeda, dan jumlah baris
-# setiap tabel tetap sama.
-other=$(diff "$DIR/36-naik.txt" "$DIR/36-naik2.txt" | grep -E '^[<>] ' |
+echo "-- $Z-naik lawan $Z-naik2"
+diff "$DIR/$Z-naik.txt" "$DIR/$Z-naik2.txt" || true
+# Naik melewati 000035 membuat ulang papan divisi dengan id baru, jadi hanya baris wb_* yang boleh berbeda, dan jumlah
+# baris setiap tabel tetap sama. Dari 36 ke 37 keduanya harus identik.
+other=$(diff "$DIR/$Z-naik.txt" "$DIR/$Z-naik2.txt" | grep -E '^[<>] ' |
   grep -vE '^[<>] (tabel\|wb_|wb_boards\.parent_id\||wb_cards\.board_id\|)' || true)
-counts=$(diff <(grep '^tabel|' "$DIR/36-naik.txt" | cut -d'|' -f1-3) <(grep '^tabel|' "$DIR/36-naik2.txt" | cut -d'|' -f1-3) || true)
+counts=$(diff <(grep '^tabel|' "$DIR/$Z-naik.txt" | cut -d'|' -f1-3) <(grep '^tabel|' "$DIR/$Z-naik2.txt" | cut -d'|' -f1-3) || true)
 if [ -z "$other" ] && [ -z "$counts" ]; then
-  echo "36: SESUAI (hanya id papan wb_* berbeda, jumlah baris sama)"
+  echo "$Z: SESUAI (naik kedua sama dengan naik pertama; bila melewati 000035 hanya id papan wb_* berbeda)"
 else
-  echo "36: TIDAK SESUAI (ada perbedaan di luar papan wb_* atau jumlah baris berubah)"
+  echo "$Z: TIDAK SESUAI (ada perbedaan di luar papan wb_* atau jumlah baris berubah)"
   ok=0
 fi
-echo "-- 31-awal lawan 36-naik"
-diff "$DIR/31-awal.txt" "$DIR/36-naik.txt" || true
+echo "-- $A-awal lawan $Z-naik"
+diff "$DIR/$A-awal.txt" "$DIR/$Z-naik.txt" || true
 
 [ "$ok" = 1 ] || die "hasil latihan tidak sesuai, jangan rilis"
 echo

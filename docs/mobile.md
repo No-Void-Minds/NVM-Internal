@@ -285,6 +285,40 @@ Yang perlu diuji Rifky sendiri di HP (dicentang di M6):
 - jaringan seluler sungguhan (buka papan pertama kali, catat kira-kira berapa detik);
 - satu tangan: Buat task, pindah status, isi satu jam Aktivitas, dan baca satu kartu Whiteboard tanpa tangan kedua.
 
+### Daftar uji perangkat M6 (sesudah rilis, Rifky)
+
+Di `https://novoidminds.xyz`, satu HP Android dengan Chrome dan satu iPhone dengan Safari iOS 16.4 ke atas. Catat model HP dan versi OS di Riwayat.
+
+**Pasang dan ikon**
+- [ ] Android: menu Chrome, "Instal aplikasi" atau "Tambahkan ke layar utama". iPhone: Bagikan, "Tambah ke Layar Utama".
+- [ ] Ikon "m" utuh, tidak terpotong, di latar polos; nama di bawah ikon "NVM".
+- [ ] Buka dari ikon: tanpa bar browser; bar status mengikuti mode terang atau gelap.
+
+**Bar bawah dan area aman**
+- [ ] Top bar tidak tertutup poni atau Dynamic Island; bar bawah tidak tertutup garis home.
+- [ ] Item terakhir daftar (papan, Pengguna, Audit log) bisa digulir sampai terlihat di atas bar bawah dan tombol aksi utama.
+- [ ] HP diputar mendatar: isi tidak tertutup poni di kiri atau kanan.
+
+**Keyboard di lembar bawah**
+- [ ] Tombol Simpan tetap terlihat di atas keyboard di: Buat task, Tambah sub task, sel Aktivitas (Manajer), Tambah catatan Timeline, form Pengguna, Tambah divisi, Tolak permintaan.
+- [ ] iPhone: memfokuskan isian tidak memperbesar halaman.
+- [ ] Android: tombol Kembali menutup lembar, bukan keluar dari aplikasi.
+
+**Mode offline**
+- [ ] Mode pesawat, lalu buka aplikasi dari ikon: halaman "Tidak ada koneksi" tampil dengan gayanya, bukan layar putih.
+- [ ] Matikan mode pesawat, ketuk "Coba lagi": aplikasi terbuka dan sesi masih ada.
+
+**Push dari aplikasi terpasang**
+- [ ] Profil, "Aktifkan notifikasi di perangkat ini" (iPhone: hanya dari aplikasi yang dibuka lewat ikon), izinkan.
+- [ ] Tutup aplikasi. Dari akun lain, jadikan akun ini PIC sebuah task: notifikasi masuk.
+- [ ] Ketuk notifikasi: aplikasi terpasang terbuka di detail task itu, dan item di lonceng sudah terbaca.
+- [ ] "Matikan" di Profil: notifikasi berikutnya tidak masuk.
+
+**Whiteboard**
+- [ ] Cubit untuk zoom dan geser dua jari di papan, halaman tidak ikut tergulir atau membesar.
+- [ ] Ketuk dua kali catatan saat zoom di bawah 100 persen: lembar baca terbuka; "Ubah catatan" membuka editor.
+- [ ] iPhone: geser dari tepi kiri untuk kembali tidak bertabrakan dengan kanvas.
+
 ## 10. Pertanyaan terbuka
 
 Semua sudah dijawab 2026-12-10; jawabannya di Riwayat keputusan. Pertanyaan dibiarkan apa adanya sebagai catatan.
@@ -360,3 +394,11 @@ Semua sudah dijawab 2026-12-10; jawabannya di Riwayat keputusan. Pertanyaan dibi
   - Dialog berisi form di halaman ini (Tolak permintaan, Tambah dan ganti nama divisi, label, hapus dengan ketik ulang, atur ulang password, nonaktifkan, matikan akun layanan) menjadi lembar dari bawah; tombolnya di footer lembar, jadi tetap di atas keyboard.
   - Tangkapan 1024 dan 1280 px Pengguna, Audit log, Pengaturan, dan Profil identik per byte dengan build M1.
   - Hasil uji, sebelum (build M1) dan sesudah: uji-r65-m5 baru 215/0; uji-r63-o5 66 ke 66; uji-r64-n1 74 ke 74; uji-r64-n2 67 ke 67; uji-r66 96 ke 96; uji-r60 51 ke 51; uji-lebar 190 ke 190; uji13 navbar 312 ke 312, akses 18 ke 18; uji-r65-m1 422 ke 422; uji-r65-m2 148 ke 148. Semua gagal 0.
+- 2026-12-10, M6 gerbang akhir dari worktree bersih di a431f83 (backend uji 8082, Vite 5175, Edge headless):
+  - pra-deploy 341 PASS (O6 336), `check.sh` lolos tanpa warning.
+  - E2E 5.300 pemeriksaan, semua gagal 0 sesudah perbaikan di bawah: uji13 1.790 (beranda 13 dijalankan Rifky dengan login sungguhan), uji revisi r45 sampai r66 2.936 (termasuk uji-r65-m1 sampai m5 dan uji-r64 lengkap dengan VAPID uji sekali pakai dan layanan push tiruan), uji-kursor 200, uji-kunci 48, uji-lebar 326 di 360, 768, 1024, 1280. uji-restart dijalankan Rifky (butuh login sungguhan; port bisa diganti lewat `E2E_RESTART_API` dan `E2E_RESTART_PORT`).
+  - Ditemukan dan diperbaiki: bar aksi halaman penuh `/task/:id` tertutup bar bawah di 768 sampai 1279 px sejak M1 (bar bawah `z-15` di atas bar aksi `z-10` yang menempel di `bottom-0` mulai `md`). Sekarang naik di atas bar bawah sampai `xl`. Pemeriksaan baru di `uji-r65-m2.mjs` (1024 dan 1280).
+  - Uji yang disesuaikan dengan susunan ponsel M2: uji-r46, uji-r47, uji-r48 membuka To Do lewat Lainnya di bawah 768 px. Dua pemeriksaan yang berpacu dengan pemuatan diganti menunggu: uji13 wbdasar (Tempat sampah) dan uji-r47 (penanda dialog setelah Muat ulang).
+  - Perf A/B build produksi di 1280 px, median 7 lari, dua ronde bergantian, data dev skema 37 untuk keduanya: papan task 740 ke 740 ms; Aktivitas satu divisi 705 ke 719 sampai 730 ms; Aktivitas semua divisi (1.680 sel) 781 sampai 797 ke 832 sampai 845 ms. Selisih Aktivitas 2 sampai 8 persen datang dari chunk halaman terpisah (code splitting M1, 26 kB), yang di ponsel menghemat 300 kB JS awal.
+  - Frame Whiteboard, empat ronde bergantian: wbperforma geser p95 A 26,6 ms di keempatnya, B 26,6 atau 39,6 ms; seret dan uji-perf-bentuk sama di A dan B (13,4 atau 26,5 ms). Batas 20 ms tidak tercapai oleh kedua build di laptop ini; jalur geser kanvas desktop tidak berubah sejak c0119c0.
+  - Tidak dikerjakan di M6: tangkapan ulang 30 skenario audit M0 (tidak diminta di gerbang ini).

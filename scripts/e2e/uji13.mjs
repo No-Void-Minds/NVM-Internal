@@ -4219,7 +4219,9 @@ async function checkWbDasar(width) {
     await wbOpenTrash(page, width);
     await audit(page, errors, where("tempat sampah"));
     const restore = page.locator("dialog[open]").getByRole("button", { name: "Pulihkan 1 kartu" }).first();
-    expect((await restore.count()) > 0, "tempat sampah", "batch kartu tidak ada di Tempat sampah");
+    // Judul panel muncul sebelum daftar selesai dimuat, jadi tunggu tombolnya, jangan langsung dihitung.
+    const restoreSeen = await restore.waitFor({ timeout: 10000 }).then(() => true, () => false);
+    expect(restoreSeen, "tempat sampah", "batch kartu tidak ada di Tempat sampah");
     await restore.click();
     await page.locator(`[data-card="${note.id}"]`).waitFor({ timeout: 10000 });
     await page.keyboard.press("Escape");

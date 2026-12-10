@@ -14,6 +14,7 @@
 // Cara menjalankan (dari scripts/e2e; variabel sama dengan uji13.mjs):
 //   DEV_ADMIN_PASSWORD=... DEV_STAFF_USERNAME=... DEV_STAFF_PASSWORD=... DEV_MANAGER_USERNAME=... DEV_MANAGER_PASSWORD=... \
 //     node uji-restart.mjs
+//   Bila 8081 atau 5174 dipakai proyek lain: tambahkan E2E_RESTART_API=127.0.0.1:8083 E2E_RESTART_PORT=5176.
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -21,8 +22,10 @@ import path from "node:path";
 import { chromium } from "playwright-core";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
-const BACKEND = "127.0.0.1:8081";
-const BASE = "http://localhost:5174";
+// Port bisa diganti lewat E2E_RESTART_API dan E2E_RESTART_PORT bila 8081 dan 5174 dipakai proyek lain.
+const BACKEND = process.env.E2E_RESTART_API || "127.0.0.1:8081";
+const VITE_PORT = process.env.E2E_RESTART_PORT || "5174";
+const BASE = `http://localhost:${VITE_PORT}`;
 const roles = {
   staf: [process.env.DEV_STAFF_USERNAME, process.env.DEV_STAFF_PASSWORD],
   manajer: [process.env.DEV_MANAGER_USERNAME, process.env.DEV_MANAGER_PASSWORD],
@@ -57,7 +60,7 @@ async function waitHttp(url, ms) {
   return false;
 }
 
-// Port tetap 8081 dan 5174: bila sudah dipakai proses lain (mis. nvm-doomsday), backend dan Vite kedua gagal menyala
+// Port bawaan 8081 dan 5174: bila sudah dipakai proses lain (mis. nvm-doomsday), backend dan Vite kedua gagal menyala
 // tanpa pesan dan uji diam-diam memakai server yang salah.
 for (const url of [`http://${BACKEND}/`, BASE + "/"]) {
   const busy = await fetch(url).then(() => true, () => false);
@@ -70,7 +73,7 @@ FAIL ${url} sudah dipakai proses lain. Matikan dulu (mis. nvm-doomsday), lalu ul
 
 startBackend();
 // Satu string perintah (bukan daftar argumen) karena npx di Windows butuh shell; isinya tetap, tanpa masukan luar.
-const vite = spawn("npx vite --port 5174 --strictPort", {
+const vite = spawn(`npx vite --port ${Number(VITE_PORT)} --strictPort`, {
   cwd: path.join(ROOT, "frontend"),
   env: { ...process.env, VITE_API_TARGET: `http://${BACKEND}` },
   stdio: "ignore",

@@ -48,6 +48,13 @@ const pointAt = (loc, word, n) =>
 async function openTodo(page) {
   await page.goto(BASE + "/task");
   await page.waitForLoadState("networkidle");
+  // Revisi 65 M2: di bawah 768 px To Do dibuka dari menu Lainnya di bar bawah.
+  if (page.viewportSize().width < 768) {
+    await page.locator("nav.bar-bawah").getByRole("button", { name: /Lainnya/ }).click();
+    await page.locator("#menu-lainnya").getByRole("button", { name: "To Do" }).click();
+    await page.getByRole("dialog", { name: "To Do" }).waitFor({ timeout: 8000 });
+    return;
+  }
   const panelBtn = page.getByRole("button", { name: /^To Do/ }).locator("visible=true");
   if (await panelBtn.count()) {
     await panelBtn.first().click();

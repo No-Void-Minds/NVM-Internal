@@ -189,7 +189,8 @@ router.onError((err, to) => {
   const key = 'nvm-muat-ulang-chunk'
   if (sessionStorage.getItem(key) === to.fullPath) return
   sessionStorage.setItem(key, to.fullPath)
-  window.location.assign(to.fullPath)
+  // Origin ditulis eksplisit: path seperti //evil.com akan dibaca browser sebagai alamat situs lain.
+  window.location.assign(window.location.origin + to.fullPath)
 })
 
 // Sesi habis di tengah pemakaian (umur sesi 9 jam, logout di perangkat lain, akun dinonaktifkan).

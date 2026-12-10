@@ -140,7 +140,7 @@ try {
         tag,
         `dialog tidak menampilkan status terbaru ${now}`,
       );
-      expect((await sn.count()) === 0, tag, "penanda dialog tidak hilang setelah Muat ulang");
+      expect(await sn.waitFor({ state: "detached", timeout: 5000 }).then(() => true, () => false), tag, "penanda dialog tidak hilang setelah Muat ulang");
     }
     await B.page.getByRole("button", { name: "Batal" }).click();
 
@@ -169,24 +169,35 @@ try {
       expect(await waitColumn(B.page, id, movedTo), tag, `papan Staf tidak menampilkan ${movedTo} setelah drop`);
     }
 
-    // 5a. Manajer: klik angka di kartu profil membuka Task saya.
-    let countBtn = A.page.getByRole("button", { name: /task, tampilkan di papan/ }).locator("visible=true");
-    if ((await countBtn.count()) === 0) {
-      await A.page.getByRole("button", { name: /Profil saya/ }).locator("visible=true").first().click();
-      countBtn = A.page.getByRole("button", { name: /task, tampilkan di papan/ }).locator("visible=true");
+    // 5a. Manajer: klik angka di kartu profil membuka Task saya. Revisi 65 M2: bar Profil saya tidak tampil di
+    // papan di bawah 768 px, jadi langkah ini hanya di layar lebar.
+    if (width >= 768) {
+      let countBtn = A.page.getByRole("button", { name: /task, tampilkan di papan/ }).locator("visible=true");
+      if ((await countBtn.count()) === 0) {
+        await A.page.getByRole("button", { name: /Profil saya/ }).locator("visible=true").first().click();
+        countBtn = A.page.getByRole("button", { name: /task, tampilkan di papan/ }).locator("visible=true");
+      }
+      await countBtn.first().click();
+      await A.page.waitForURL(/scope=mine/, { timeout: 5000 }).catch(() => {});
+      expect(A.page.url().includes("scope=mine"), tag, `klik angka Manajer tidak membuka Task saya: ${A.page.url()}`);
+      const mine = A.page.getByRole("group", { name: "Lingkup task" }).getByRole("button", { name: "Task saya" });
+      expect((await mine.getAttribute("aria-pressed")) === "true", tag, "tombol Task saya Manajer tidak aktif");
+    } else {
+      expect((await A.page.getByRole("button", { name: /Profil saya/ }).locator("visible=true").count()) === 0, tag, "bar Profil saya tampil di papan ponsel");
     }
-    await countBtn.first().click();
-    await A.page.waitForURL(/scope=mine/, { timeout: 5000 }).catch(() => {});
-    expect(A.page.url().includes("scope=mine"), tag, `klik angka Manajer tidak membuka Task saya: ${A.page.url()}`);
-    const mine = A.page.getByRole("group", { name: "Lingkup task" }).getByRole("button", { name: "Task saya" });
-    expect((await mine.getAttribute("aria-pressed")) === "true", tag, "tombol Task saya Manajer tidak aktif");
 
     // 5b. To Do: tanpa mode Atur tidak ada tombol Hapus, juga saat baris disorot.
     const todo = await sApi.call("POST", "/todos", { title: `E2E r47 ${width} to do panjang untuk memastikan kontrol tidak menutupi teks` });
     await B.page.goto(BASE + "/task");
     await B.page.waitForLoadState("networkidle");
-    const panelBtn = B.page.getByRole("button", { name: /^To Do/ }).locator("visible=true");
-    if (await panelBtn.count()) await panelBtn.first().click();
+    if (width < 768) {
+      // Revisi 65 M2: To Do dibuka dari menu Lainnya di bar bawah.
+      await B.page.locator("nav.bar-bawah").getByRole("button", { name: /Lainnya/ }).click();
+      await B.page.locator("#menu-lainnya").getByRole("button", { name: "To Do" }).click();
+    } else {
+      const panelBtn = B.page.getByRole("button", { name: /^To Do/ }).locator("visible=true");
+      if (await panelBtn.count()) await panelBtn.first().click();
+    }
     const ttl = B.page.getByRole("button", { name: `Ubah ${todo.body.todo.title}` }).locator("visible=true").first();
     await ttl.waitFor({ timeout: 5000 });
     const h0 = (await ttl.boundingBox()).height;

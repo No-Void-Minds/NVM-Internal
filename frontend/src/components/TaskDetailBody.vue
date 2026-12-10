@@ -1472,15 +1472,15 @@ const buttonSecondary =
       </div>
     </div>
 
-    <!-- Bar aksi menempel di bawah area gulir. Di halaman penuh ia naik di atas navigasi bawah ponsel,
-         dan margin bawahnya menutup padding bawah <main> (pb-20 ponsel, pb-10 desktop) supaya saat
+    <!-- Bar aksi menempel di bawah area gulir. Di halaman penuh ia naik di atas bar bawah, yang tampil sampai
+         1279 px, dan margin bawahnya menutup padding bawah <main> (pb-20 di bawah xl, pb-10 di xl) supaya saat
          gulir mentok bar tidak berhenti menggantung di atas tepi layar. -->
     <div
       v-if="moves.length || task.can.edit || task.can.delete"
       class="sticky z-10 mt-auto border-t border-line bg-surface py-3"
       :class="
         wide
-          ? '-mb-6 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] md:-mb-10 md:bottom-0'
+          ? '-mb-6 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] xl:-mb-10 xl:bottom-0'
           : '-mx-5 -mb-4 bottom-[-1rem] px-5'
       "
     >
