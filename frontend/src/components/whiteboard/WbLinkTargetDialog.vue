@@ -63,6 +63,7 @@ const row = 'flex min-h-11 cursor-pointer items-center gap-2 rounded-card px-2 h
         :id="`${uid}-q`"
         v-model="query"
         type="search"
+        enterkeyhint="search"
         autocomplete="off"
         class="min-h-11 w-full rounded-card border border-line bg-surface px-3"
       />

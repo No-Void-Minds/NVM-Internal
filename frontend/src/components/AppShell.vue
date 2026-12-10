@@ -13,10 +13,9 @@ import { refreshPush } from '../utils/pushDevice'
 
 type NavItem = { to: string; label: string; iconPath: string; roles?: Role[]; primary?: boolean }
 
-// Hanya halaman yang sudah ada yang boleh masuk sini. primary: tampil di bar bawah ponsel, sisanya di menu Lainnya.
-// Urutan revisi 39: Timeline (halaman awal), Task, Aktivitas, Arsip, lalu sisanya. Bar bawah ponsel memakai urutan
-// yang sama untuk item primary-nya; karena bar bawah paling banyak empat item termasuk Lainnya, Profil pindah ke
-// menu Lainnya saat Timeline masuk bar bawah.
+// Hanya halaman yang sudah ada yang boleh masuk sini. primary: tampil di bar bawah, sisanya di menu Lainnya.
+// Revisi 65 M1: bar bawah lima item (Timeline, Task, Aktivitas, Whiteboard, Lainnya), batas yang masih terbaca dengan
+// label di 320 px. Aktivitas diisi setiap hari dan Whiteboard dibuka dari rapat; Arsip jarang dibuka, jadi ke Lainnya.
 const navItems: NavItem[] = [
   {
     to: '/timeline',
@@ -30,17 +29,21 @@ const navItems: NavItem[] = [
     primary: true,
     iconPath: 'M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11',
   },
-  { to: '/aktivitas', label: 'Aktivitas', iconPath: 'M12 8v4l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18' },
-  // Whiteboard: di ponsel masuk menu Lainnya (tidak primary), di desktop sesudah Aktivitas.
+  {
+    to: '/aktivitas',
+    label: 'Aktivitas',
+    primary: true,
+    iconPath: 'M12 8v4l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18',
+  },
   {
     to: '/whiteboard',
     label: 'Whiteboard',
+    primary: true,
     iconPath: 'M3 4h18v12H3zM8 20h8M12 16v4M7 8h5M7 11h3',
   },
   {
     to: '/arsip',
     label: 'Arsip',
-    primary: true,
     iconPath:
       'M3 3h18a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4',
   },
@@ -133,7 +136,9 @@ watch(
 
 // Satu sumber padding kiri dan kanan untuk top bar dan wadah konten (Sprint 11c): selebar layar dan tanpa
 // mx-auto, jadi tepi kiri judul halaman sejajar dengan logo dan posisi top bar tidak berubah antar halaman.
-const gutter = 'px-4 md:px-8'
+// Revisi 65 M1: area aman kiri dan kanan untuk ponsel berponi dalam posisi mendatar (aplikasi terpasang).
+const gutter =
+  'pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] md:pl-[max(2rem,env(safe-area-inset-left))] md:pr-[max(2rem,env(safe-area-inset-right))]'
 
 // Papan butuh seluruh lebar layar untuk empat kolom. Halaman lain ditengahkan dan dibatasi lebarnya,
 // karena tabel dan form yang direntang sampai 1920 px menyisakan ruang kosong besar di kanan.
@@ -156,7 +161,8 @@ const contentWidth = computed(() =>
       Lewati ke konten
     </a>
 
-    <header class="border-b border-line bg-surface">
+    <!-- pt area aman atas: di mode standalone iPhone, top bar tidak tertutup poni dan bar status. -->
+    <header class="border-b border-line bg-surface pt-[env(safe-area-inset-top)]">
       <div class="flex h-14 items-center gap-4 lg:gap-6" :class="gutter">
         <!-- Logo resmi NVM diikuti "Internal". -->
         <!-- Logo mengarah ke halaman awal, Timeline (revisi 39). -->
@@ -258,13 +264,16 @@ const contentWidth = computed(() =>
       <slot />
     </main>
 
+    <!-- z-15: di atas elemen lengket halaman (z-10) dan aksi utama (12), di bawah menu baris (RowMenu z-20) yang
+         terbuka dekat dasar layar, supaya item terbawahnya tetap bisa diketuk. -->
     <nav
       aria-label="Navigasi utama"
-      class="fixed inset-x-0 bottom-0 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] xl:hidden"
+      class="bar-bawah fixed inset-x-0 bottom-0 z-15 border-t border-line bg-surface pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] xl:hidden"
     >
-      <!-- Maksimal empat item di bar bawah (keputusan Sprint 9 dan 11); halaman lain dan Keluar ada di menu Lainnya. -->
-      <ul class="flex">
-        <li v-for="item in primaryNav" :key="item.to" class="min-w-0 flex-1">
+      <!-- Lima item termasuk Lainnya (revisi 65 M1); halaman lain dan Keluar ada di menu Lainnya. Kolom sama lebar,
+           kecuali label yang lebih panjang dari bagiannya: di 320 px "Whiteboard" butuh 70 px dari 64 px. -->
+      <ul class="grid auto-cols-[minmax(min-content,1fr)] grid-flow-col">
+        <li v-for="item in primaryNav" :key="item.to">
           <RouterLink
             :to="item.to"
             :aria-current="isCurrent(item.to)"
@@ -285,7 +294,7 @@ const contentWidth = computed(() =>
             <span class="max-w-full truncate px-0.5">{{ item.label }}</span>
           </RouterLink>
         </li>
-        <li class="relative min-w-0 flex-1" @focusout="onMoreFocusOut" @keydown.esc="closeMore(true)">
+        <li class="relative" @focusout="onMoreFocusOut" @keydown.esc="closeMore(true)">
           <button
             ref="moreToggle"
             type="button"

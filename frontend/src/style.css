@@ -311,6 +311,92 @@ textarea:focus-visible:not([aria-invalid='true']) {
   outline-offset: -1px;
 }
 
+/* Revisi 65 M1, dasar sentuh (docs/mobile.md bagian 6). Di @layer base supaya kelas utilitas per komponen tetap menang:
+   kontrol dengan latar sendiri (bg-*) tidak tertimpa warna tekan di bawah. */
+@layer base {
+  /* Kotak biru bawaan Android tidak menumpuk dengan umpan balik tekan di bawah. */
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* Preflight Tailwind v4 mengembalikan tombol ke kursor panah; kursor penunjuk dipasang sekali di sini (R-39). */
+  :where(
+    button,
+    [role='button'],
+    [role='menuitem'],
+    [role='tab'],
+    [role='option'],
+    summary,
+    label[for],
+    select,
+    input[type='checkbox'],
+    input[type='radio']
+  ):not(:disabled, [aria-disabled='true']) {
+    cursor: pointer;
+  }
+  :where(button, select, input):disabled,
+  [aria-disabled='true'] {
+    cursor: not-allowed;
+  }
+  /* Umpan balik tekan dalam 100 ms untuk kontrol tanpa latar sendiri. Tekan tidak menggeser elemen. */
+  :where(button, [role='button'], [role='menuitem'], [role='tab'], summary) {
+    transition-property: background-color, color;
+    transition-duration: 100ms;
+  }
+  :where(button, [role='button'], [role='menuitem'], [role='tab'], summary):active:not(:disabled) {
+    background-color: var(--color-canvas);
+  }
+  /* Dialog berdiri di atas keyboard iPhone: --kb dari useKeyboard, 0 di Chrome Android dan desktop. */
+  dialog:modal {
+    inset-block-end: var(--kb, 0px);
+  }
+  .dialog-modal:modal {
+    max-height: calc(100dvh - var(--kb, 0px) - 2rem);
+  }
+}
+/* Tombol utama: tekan menggelapkan latar seperti hover, karena layar sentuh tidak punya hover. */
+.bg-accent:active:not(:disabled) {
+  background-color: var(--color-accent-hover);
+}
+
+/* Isian 16 px di ponsel: Safari iOS memperbesar halaman saat isian di bawah 16 px difokuskan, lalu tidak mengecil lagi.
+   Di luar @layer supaya menang atas text-sm di setiap isian. Desktop tetap 15 px (DESIGN.md). Isian di dalam kanvas
+   Whiteboard ikut skala zoom, jadi dikerjakan di M4. */
+@media (max-width: 767.98px) {
+  :is(
+    input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']),
+    select,
+    textarea
+  ):not(.wb-world *) {
+    font-size: 16px;
+  }
+
+  /* Aksi utama halaman menempel di atas bar bawah, di zona jempol (revisi 65 M1). z 12: di atas elemen lengket halaman
+     (z-10), di bawah bar bawah (z-15) supaya menu Lainnya yang terbuka ke atas tetap menutupinya. */
+  .aksi-utama {
+    position: fixed;
+    z-index: 12;
+    /* space-y-* Tailwind v4 menulis margin bawah ke anak; pada elemen fixed itu menggeser bar ke atas. */
+    margin: 0;
+    left: 0;
+    right: 0;
+    bottom: calc(3.5rem + 1px + env(safe-area-inset-bottom));
+    padding: 0.5rem max(1rem, env(safe-area-inset-right)) 0.5rem max(1rem, env(safe-area-inset-left));
+    background-color: var(--color-surface);
+    border-top: 1px solid var(--color-line);
+  }
+  .aksi-utama > * {
+    width: 100%;
+    justify-content: center;
+  }
+  main:has(.aksi-utama) {
+    padding-bottom: calc(9rem + env(safe-area-inset-bottom));
+  }
+}
+/* Keyboard terbuka: bar bawah dan aksi utama ikut naik di atas keyboard dan memakan sisa layar, jadi disembunyikan. */
+html[data-keyboard] :is(.bar-bawah, .aksi-utama) {
+  display: none;
+}
+
 /* Notifikasi muncul singkat supaya hasil aksi terlihat; pesan baru (key berganti) ikut ditandai. */
 .notice-enter-active {
   transition:

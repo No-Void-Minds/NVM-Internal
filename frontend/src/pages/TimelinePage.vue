@@ -316,15 +316,17 @@ const navBtn =
       </section>
 
       <aside class="min-w-0 space-y-4" aria-label="Kartu dan catatan">
-        <button
-          v-if="canWrite"
-          ref="createBtn"
-          type="button"
-          class="inline-flex min-h-11 w-full items-center justify-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover active:translate-y-px"
-          @click="openPanel(null, today.startsWith(month) ? today : `${month}-01`, null)"
-        >
-          Buat kartu
-        </button>
+        <!-- Aksi utama Timeline: di ponsel menempel di atas bar bawah seperti Buat task (revisi 65 M1). -->
+        <div v-if="canWrite" class="aksi-utama" data-testid="aksi-utama">
+          <button
+            ref="createBtn"
+            type="button"
+            class="inline-flex min-h-11 w-full items-center justify-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover active:translate-y-px"
+            @click="openPanel(null, today.startsWith(month) ? today : `${month}-01`, null)"
+          >
+            Buat kartu
+          </button>
+        </div>
         <p
           v-else-if="state === 'ok' && divisionFilter === undefined && session.user?.modify_all"
           class="text-sm text-ink-muted"

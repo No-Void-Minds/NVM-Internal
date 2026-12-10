@@ -1,6 +1,6 @@
 # Mobile: audit dan rancangan (revisi 65)
 
-Status: **M0 disetujui dan pertanyaan bagian 10 dijawab Rifky 2026-12-10 (Riwayat keputusan di akhir dokumen).** M1 dimulai sesudah revisi 66 (`docs/hapus.md`), karena revisi itu menyentuh halaman Pengguna dan Pengaturan.
+Status: **M0 disetujui dan pertanyaan bagian 10 dijawab Rifky 2026-12-10. M1 (kerangka) selesai 2026-12-10, menunggu commit (Riwayat keputusan di akhir dokumen).** M2 (Task) berikutnya.
 
 Tujuan revisi 65: aplikasi nyaman dipakai dari HP oleh seluruh perusahaan. Mobile diperlakukan sebagai layout sendiri, bukan desktop yang dikecilkan. Ukurannya bukan "lolos uji 360 px" (itu sudah lolos sejak Sprint 9 dan 11), tetapi enak dipakai satu tangan, rapi, dan tidak rusuh. Desktop tidak boleh rusak: setiap tahap tetap diuji di 1024 dan 1280 px.
 
@@ -310,3 +310,21 @@ Semua sudah dijawab 2026-12-10; jawabannya di Riwayat keputusan. Pertanyaan dibi
   7. Kartu Aktivitas di papan Staf dilipat jadi satu baris di ponsel dan terbuka dengan satu ketukan.
   8. Model HP tim menyusul. Sementara uji perangkat nyata di Android (Chrome) dan iPhone iOS 16.4 ke atas.
 - 2026-12-10: revisi 66 (hapus data nonaktif, `docs/hapus.md`) dikerjakan sebelum M1 karena menyentuh halaman Pengguna dan Pengaturan yang dirombak di M5.
+- 2026-12-10, M1 selesai. Keputusan saat pengerjaan:
+  - Ikon PWA (192, 512, maskable 192 dan 512) memakai potongan huruf "m" yang sama dengan `apple-touch-icon.png` (permintaan Rifky), hitam di latar `#f3f2ee`, supaya ikon iPhone dan Android seragam dan tetap terbaca di ukuran kecil. Ikon "any" selebar 80 persen sisi. Ikon maskable diukur: piksel gelap terjauh 0,351 dan 0,354 sisi dari tengah, di dalam lingkaran aman 0,4.
+  - `nvm-logo-2x.png` (173x64) adalah gambar logo yang sama diperkecil, dipakai `BrandLogo` sebagai mask. `nvm-logo.png` 4084x1512 tidak lagi diunduh di setiap muat.
+  - Bar bawah memakai grid kolom sama lebar dengan `minmax(min-content, 1fr)`: di 320 px label "Whiteboard" butuh 70 px dari jatah 64 px, jadi kolomnya melebar sedikit alih-alih memotong label atau mengecilkan teks di bawah 13 px.
+  - Urutan lapisan di ponsel: elemen lengket halaman z-10, aksi utama 12, bar bawah 15 (menu Lainnya di dalamnya menutupi aksi utama), menu baris `RowMenu` 20 (item terbawahnya di atas bar bawah, ditemukan oleh `uji-r66` saat bar sempat z-30), panel lonceng dan To-do 40 ke atas.
+  - Aksi utama (`.aksi-utama`) dipakai di Task (Buat task), Pengguna (Tambah pengguna), dan Timeline (Buat kartu). Halaman lain belum punya aksi utama tunggal; diisi di tahapnya (M2 sampai M5).
+  - `enterkeyhint="search"` di ketujuh kolom `type="search"`. `enterkeyhint="next"` untuk judul dan nama tidak dipasang: Enter di form itu mengirim form, jadi "next" akan berbohong. `send` tidak dipakai karena belum ada textarea yang mengirim dengan Enter.
+  - Isian 16 px di ponsel berlaku untuk semua `input`, `select`, dan `textarea` kecuali di dalam kanvas Whiteboard (`.wb-world`), karena teks di kanvas ikut skala zoom; kanvas dibahas di M4.
+  - Keyboard: `interactive-widget=resizes-content` di viewport (Chrome Android mengecilkan layout), dan untuk Safari iOS `--kb` dihitung dari `visualViewport`. Selama keyboard terbuka bar bawah dan aksi utama disembunyikan (`data-keyboard`), dialog dan panel memendek setinggi `--kb`, dan isian yang difokus digulir ke tengah.
+  - Service worker didaftarkan di setiap muat. Handler `fetch` hanya untuk navigasi (jaringan dulu, `offline.html` bila gagal) dan `offline.css`; respons API tidak pernah di-cache. Pertanyaan bagian 5 soal syarat pasang Chrome Android tidak lagi menentukan: handler tetap ada demi layar putih di mode standalone.
+  - Safari iOS 16.4+ yang belum dipasang (tanpa `PushManager`, bukan standalone) mendapat ajakan berisi langkah Tambah ke Layar Utama, hanya bila server punya VAPID. Di bawah 16.4 ajakan tidak muncul.
+  - Chunk halaman awal diunduh bersamaan dengan cek sesi (`main.ts`), karena router baru memuat komponen lazy sesudah guard. Tanpa ini papan task yang dibuka langsung di Fast 4G 300 ms lebih lambat dari sebelum code splitting.
+  - Hasil ukur, build produksi:
+    - JS awal 520,9 kB mentah (151,8 kB gzip) menjadi 213,7 kB (74,1 kB gzip): `index` 145,2 kB dan runtime Vue 68,6 kB. CSS 69,5 menjadi 71,8 kB.
+    - Peringatan chunk 500 kB Vite masih muncul, hanya karena `WbNoteEditor` (579 kB, sudah terpisah dan hanya dimuat saat kartu catatan diedit). Target bagian 7 untuk peringatan itu belum tercapai; batas peringatan tidak dinaikkan.
+    - CPU 4x, 360 px, localhost, median 3 lari: FCP dan TBT berubah dalam rentang derau (selisih di bawah 60 ms ke dua arah); JS yang diunduh per halaman turun 55 sampai 70 persen (Login 509 ke 143 kB, papan Manajer 509 ke 152 kB, Whiteboard 880 ke 537 kB).
+    - Kanvas Whiteboard, build produksi 5cbb3c5 lawan M1, selang-seling dua lari: wbperforma p95 geser 13,4 lawan 13,4 ms dan seret 13,4 lawan 13,4 ms; uji-perf-bentuk p95 geser dan seret 13,4 ms di keduanya. Lewat Vite dev saat mesin sepi juga 13,4 ms; angka 39,8 ms di satu run uji13 tidak muncul lagi. Aturan dasar sentuh M1 tidak mengenai kartu: kartu tanpa `role`, kursor tetap `grab`, transisi 0 di kartu dan tombol dalam `.wb-world`.
+    - Fast 4G (150 ms RTT, 9 Mbps) plus CPU 4x, tanpa kompresi (vite preview, HTTP/1.1): FCP Login 1048 ke 956 ms, Timeline 1180 ke 1064 ms, LCP papan Manajer 1420 ke 1440 ms, LCP Whiteboard 1664 ke 1448 ms. Produksi memakai gzip dan HTTP/2 lewat Cloudflare, jadi antrean 6 koneksi di uji ini tidak terjadi di sana.

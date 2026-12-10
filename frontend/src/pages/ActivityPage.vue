@@ -459,6 +459,7 @@ const timeCell = 'sticky left-0 z-20 w-28 px-3 py-2 text-left font-medium whites
             id="aktivitas-cari-orang"
             v-model="peopleSearch"
             type="search"
+            enterkeyhint="search"
             placeholder="Cari nama"
             class="block min-h-11 w-full rounded-card border border-line bg-surface px-3"
           />

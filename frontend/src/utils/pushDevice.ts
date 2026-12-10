@@ -7,6 +7,21 @@ const OWNER_KEY = 'nvm-push-user'
 
 export type PushSupport = 'ok' | 'unsupported' | 'insecure'
 
+// Revisi 65 M1: Safari iOS 16.4 ke atas hanya memberi Web Push ke situs yang sudah dipasang ke Layar Utama. Di tab
+// Safari biasa PushManager tidak ada, jadi ajakan menjelaskan cara memasang. iOS lebih lama tidak punya push sama
+// sekali. iPadOS melapor sebagai Mac, jadi dikenali dari layar sentuhnya.
+export function iosNeedsInstall(): boolean {
+  const ua = navigator.userAgent
+  const ios = /iP(hone|ad|od)/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)
+  if (!ios || (window as { PushManager?: unknown }).PushManager) return false
+  const standalone =
+    window.matchMedia('(display-mode: standalone)').matches ||
+    (navigator as Navigator & { standalone?: boolean }).standalone === true
+  if (standalone) return false
+  const v = ua.match(/OS (\d+)_(\d+)/) ?? ua.match(/Version\/(\d+)\.(\d+)/)
+  return !!v && (Number(v[1]) > 16 || (Number(v[1]) === 16 && Number(v[2]) >= 4))
+}
+
 export function pushSupport(): PushSupport {
   if (!window.isSecureContext) return 'insecure'
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {

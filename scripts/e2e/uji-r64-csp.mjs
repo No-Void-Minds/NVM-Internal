@@ -6,6 +6,8 @@
 //   - detail task: bagian permintaan dan dialog "Minta dicek";
 //   - Profil: pendaftaran service worker /sw.js sungguhan, aktifkan dan matikan perangkat (PushManager tiruan),
 //     simpan pengaturan notifikasi.
+// Revisi 65 M1 menambah: manifest PWA (manifest-src), ikon, service worker yang terdaftar saat muat tanpa membuka
+// Profil, dan halaman cadangan offline dari cache SW (gayanya harus berkas, bukan inline).
 //
 // Server statis kecil di proses ini meniru nginx.conf: berkas dari DIST, SPA ke index.html, /sw.js no-cache, dan
 // /api (termasuk upgrade WebSocket) diteruskan ke backend uji dengan Host asli supaya cek sameOrigin sama.
@@ -39,7 +41,7 @@ const confPath = path.join(import.meta.dirname, "../../frontend/nginx-security-h
 const security = [...fs.readFileSync(confPath, "utf8").matchAll(/^add_header\s+(\S+)\s+"([^"]*)"/gm)].map((m) => [m[1], m[2]]);
 expect(security.some(([k]) => k === "Content-Security-Policy"), "header", "CSP tidak terbaca dari nginx-security-headers.conf");
 
-const types = { ".html": "text/html", ".js": "application/javascript", ".css": "text/css", ".png": "image/png", ".ico": "image/x-icon", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".ttf": "font/ttf", ".json": "application/json" };
+const types = { ".html": "text/html", ".js": "application/javascript", ".css": "text/css", ".png": "image/png", ".ico": "image/x-icon", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".ttf": "font/ttf", ".json": "application/json", ".webmanifest": "application/manifest+json" };
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, BASE);
   if (url.pathname.startsWith("/api/")) {
@@ -150,6 +152,23 @@ try {
     expect(caught, W, "pendeteksi pelanggaran CSP tidak menangkap script inline");
     violations.length = 0;
 
+    // PWA: manifest diambil browser lewat manifest-src, ikon lewat img-src, SW terdaftar saat muat.
+    const cdp = await ctx.newCDPSession(page);
+    const man = await cdp.send("Page.getAppManifest");
+    expect(man.url === `${BASE}/manifest.webmanifest` && man.errors.length === 0 && man.data?.includes('"short_name": "NVM"'), W, `manifest di bawah CSP: ${man.url} ${JSON.stringify(man.errors)}`);
+    const icons = await page.evaluate(async () =>
+      Promise.all(["192", "512", "maskable-192", "maskable-512"].map((n) => new Promise((r) => {
+        const img = new Image();
+        img.onload = () => r(img.naturalWidth);
+        img.onerror = () => r(0);
+        img.src = `/ikon/ikon-${n}.png`;
+      }))),
+    );
+    expect(icons.join() === "192,512,192,512", W, `ikon di bawah CSP: ${icons}`);
+    const swLoad = await page.evaluate(async () => (await navigator.serviceWorker.ready).active?.scriptURL ?? null);
+    expect(swLoad === `${BASE}/sw.js`, W, `SW terdaftar saat muat: ${swLoad}`);
+    await collect();
+
     // Lonceng dan WebSocket.
     const bell = page.getByTestId("notif-bell");
     await bell.waitFor({ timeout: 8000 });
@@ -174,7 +193,11 @@ try {
     expect((await reqSection.getByTestId("task-request").count()) === 1, W, "permintaan terkirim lewat CSP");
     await collect();
 
-    // Profil: service worker sungguhan, aktifkan, pengaturan, matikan.
+    // Profil: service worker sungguhan, aktifkan, pengaturan, matikan. Butuh backend dengan VAPID; tanpa itu bagian
+    // perangkat tidak tampil, jadi dilewati dan dicetak supaya jumlah pemeriksaan yang turun terlihat.
+    const pushOn = (await sApi.call("GET", "/push/key")).body?.enabled === true;
+    if (!pushOn) console.log(`LEWATI ${W} Profil push: backend uji tanpa VAPID`);
+    else {
     await page.goto(`${BASE}/profil`);
     const push = page.getByTestId("push-devices");
     await push.getByRole("button", { name: "Aktifkan notifikasi di perangkat ini" }).click();
@@ -190,6 +213,19 @@ try {
     await push.getByText("Belum ada perangkat yang menerima notifikasi.").waitFor({ timeout: 5000 }).catch(() => {});
     const lay = await layout(page);
     expect(!lay.overflow && lay.small.length === 0, W, `tata letak Profil build produksi ${JSON.stringify(lay)}`);
+    await collect();
+    }
+
+    // Halaman cadangan offline disajikan SW dari cache, lengkap dengan header CSP saat disimpan.
+    await page.reload();
+    await page.evaluate(async () => navigator.serviceWorker.ready);
+    await ctx.setOffline(true);
+    await page.goto(`${BASE}/arsip`).catch(() => {});
+    const retry = page.getByRole("link", { name: "Coba lagi" });
+    await retry.waitFor({ timeout: 5000 }).catch(() => {});
+    const box = await retry.boundingBox().catch(() => null);
+    expect((box?.height ?? 0) >= 44, W, `halaman offline bergaya di bawah CSP: ${JSON.stringify(box)}`);
+    await ctx.setOffline(false);
     await collect();
 
     expect(violations.length === 0, W, `pelanggaran CSP: ${violations.join(" | ")}`);

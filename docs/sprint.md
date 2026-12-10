@@ -2072,7 +2072,7 @@ Audit operasi garis (sebelum revisi 55):
 **Tujuan:** aplikasi nyaman dipakai dari HP oleh seluruh perusahaan, dengan mobile sebagai layout sendiri, bukan desktop yang dikecilkan. Audit, pola per halaman, PWA, detail sentuh, performa, dial, dan rencana tahap ada di `docs/mobile.md`. Desktop tidak boleh rusak: setiap tahap tetap diuji di 1024 dan 1280 px.
 
 - [x] S12w-M0 Audit dan rancangan `docs/mobile.md`, tanpa kode. Audit 30 skenario di 320x568, 360x800, 390x844, dan 412x915 (emulasi sentuh, build produksi, tangkapan di luar repo) dan waktu muat dengan CPU 4x. Disetujui Rifky 2026-12-10; jawaban bagian 10 di Riwayat keputusan `docs/mobile.md`.
-- [ ] S12w-M1 Kerangka: bar bawah lima item, aksi utama di bawah, aturan dasar sentuh, isian 16 px di ponsel, lembar dengan footer di atas keyboard, PWA, code splitting per halaman.
+- [x] S12w-M1 Kerangka: bar bawah lima item (Arsip ke Lainnya), aksi utama menempel di atas bar bawah (`.aksi-utama`, slot `primary` di `PageHeader`), kepala halaman ringkas (judul 20 px, deskripsi disembunyikan di bawah 768 px), aturan dasar sentuh (`cursor`, `:active`, tanpa tap highlight), isian 16 px di ponsel, `enterkeyhint="search"`, keyboard (`interactive-widget`, `useKeyboard.ts` dengan `--kb` dan `data-keyboard`), PWA (manifest, ikon potongan "m", theme-color terang dan gelap, area aman, service worker di setiap muat, `offline.html`), ajakan Tambah ke Layar Utama di Safari iOS 16.4+, code splitting per halaman (hanya Login dan Timeline langsung, Task di-prefetch saat diam, chunk halaman awal diunduh bersamaan dengan cek sesi, muat ulang sekali bila chunk basi sesudah deploy), CSP `manifest-src 'self'` dan nginx `location = /manifest.webmanifest`, runbook bagian 12. Hasil ukur di Riwayat keputusan `docs/mobile.md`. E2E baru `scripts/e2e/uji-r65-m1.mjs` (320, 360, 390, 412 emulasi sentuh, plus 1024 dan 1280), `uji-r64-csp.mjs` diperluas.
 - [ ] S12w-M2 Task: papan, detail, Buat dan Ubah task, sub task, Arsip.
 - [ ] S12w-M3 Aktivitas dan Timeline.
 - [ ] S12w-M4 Whiteboard: lihat dan edit ringan.
@@ -2082,6 +2082,8 @@ Audit operasi garis (sebelum revisi 55):
 **Keputusan:**
 - 2026-12-10 (Rifky): bar bawah Timeline, Task, Aktivitas, Whiteboard, Lainnya (Arsip ke Lainnya); ikon dari logo NVM di repo, dipotong ke tengah di latar polos dalam area aman maskable; nama "NVM Internal", `short_name` "NVM"; DIN tetap TTF; logo boleh dikecilkan; Whiteboard di ponsel lihat dan edit ringan; kartu Aktivitas dilipat satu baris dan terbuka dengan satu ketukan; uji perangkat Android dan iPhone iOS 16.4 ke atas. Rincian di Riwayat keputusan `docs/mobile.md`.
 - M1 menunggu revisi 66 (Sprint 12x) selesai.
+- 2026-12-10 (Rifky): ikon PWA memakai potongan huruf "m" yang sama dengan `apple-touch-icon.png`, maskable di dalam lingkaran aman 80 persen.
+- M1: `enterkeyhint="next"` tidak dipasang di judul dan nama karena Enter mengirim form. Isian 16 px di ponsel tidak berlaku di kanvas Whiteboard (`.wb-world`, M4). Service worker tidak pernah menyimpan respons API; yang di-cache hanya `offline.html` dan `offline.css`. Ajakan Tambah ke Layar Utama di iPhone hanya muncul bila server punya VAPID dan iOS 16.4 ke atas.
 
 ## Sprint 12v: Notifikasi (revisi 64)
 

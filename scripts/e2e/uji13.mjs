@@ -4009,7 +4009,8 @@ async function checkWbDasar(width) {
   const { ctx, page, errors } = await open("staf", width, "terang");
   let boardCard = null;
   try {
-    // Urutan menu: Timeline, Task, Aktivitas, Whiteboard, Arsip. Di bawah 1280 px Whiteboard ada di menu Lainnya.
+    // Urutan menu: Timeline, Task, Aktivitas, Whiteboard, Arsip. Di bawah 1280 px bar bawah lima item (revisi 65 M1):
+    // Whiteboard di bar, Arsip di menu Lainnya.
     await page.goto(BASE + "/whiteboard");
     await page.waitForLoadState("networkidle");
     if (width >= 1280) {
@@ -4017,9 +4018,12 @@ async function checkWbDasar(width) {
       const i = names.indexOf("Whiteboard");
       expect(i > 0 && names[i - 1] === "Aktivitas" && names[i + 1] === "Arsip", "navbar", `urutan menu ${names.join(", ")}`);
     } else {
+      const bar = (await page.locator("nav.bar-bawah a").allTextContents()).map((t) => t.trim());
+      const i = bar.indexOf("Whiteboard");
+      expect(i > 0 && bar[i - 1] === "Aktivitas", "navbar", `bar bawah: ${bar.join(", ")}`);
       await page.getByRole("button", { name: /Lainnya/ }).first().click();
       const links = (await page.locator("#menu-lainnya a").allTextContents()).map((t) => t.trim());
-      expect(links.includes("Whiteboard"), "navbar", `menu Lainnya: ${links.join(", ")}`);
+      expect(links[0] === "Arsip" && !links.includes("Whiteboard"), "navbar", `menu Lainnya: ${links.join(", ")}`);
       await page.keyboard.press("Escape");
     }
     expect((await page.getByRole("heading", { level: 1 }).textContent())?.trim().length > 0, "akar", "judul papan akar kosong");
@@ -4047,7 +4051,8 @@ async function checkWbDasar(width) {
     await page.locator(`[data-card="${boardCard.id}"]`).dblclick();
     await page.waitForURL(new RegExp(`/whiteboard/${boardId}$`));
     await page.waitForLoadState("networkidle");
-    expect((await page.getByRole("heading", { level: 1 }).textContent())?.trim() === kunci, "buka papan", "judul papan anak");
+    const childTitle = await page.getByRole("heading", { level: 1, name: kunci }).waitFor({ timeout: 5000 }).then(() => true, () => false);
+    expect(childTitle, "buka papan", `judul papan anak: ${JSON.stringify(await page.getByRole("heading", { level: 1 }).allTextContents())}`);
     if (width >= 768) {
       const crumbs = (await page.getByRole("navigation", { name: "Lokasi papan" }).getByRole("link").allTextContents()).map((t) => t.trim());
       expect(crumbs.length === 1 && crumbs[0].length > 0, "breadcrumb", `breadcrumb ${crumbs.join(" > ")}`);

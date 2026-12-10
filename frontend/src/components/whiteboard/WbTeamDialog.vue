@@ -84,6 +84,7 @@ const btn =
           :id="`${uid}-q`"
           v-model="query"
           type="search"
+          enterkeyhint="search"
           class="min-h-11 rounded-card border border-line bg-surface px-2"
           placeholder="Ketik nama"
         />

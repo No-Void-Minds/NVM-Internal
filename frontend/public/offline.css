@@ -1,0 +1,55 @@
+/* Halaman cadangan offline (revisi 65 M1). Warna dari token terang dan gelap di src/style.css; font sistem karena
+   berkas font belum tentu ada di cache saat jaringan putus. */
+:root {
+  color-scheme: light dark;
+  --canvas: #f3f2ee;
+  --ink: #1a1c20;
+  --ink-muted: #5a5f68;
+  --accent: #1a1c20;
+  --on-accent: #e8e3d5;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --canvas: #08090b;
+    --ink: #e8ebef;
+    --ink-muted: #8a909a;
+    --accent: #e8e3d5;
+    --on-accent: #1a1c20;
+  }
+}
+body {
+  margin: 0;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  background: var(--canvas);
+  color: var(--ink);
+  font: 16px/1.5 system-ui, sans-serif;
+}
+main {
+  max-width: 24rem;
+  padding: calc(1.5rem + env(safe-area-inset-top)) 1.5rem calc(1.5rem + env(safe-area-inset-bottom));
+}
+h1 {
+  margin: 0 0 0.5rem;
+  font-size: 1.25rem;
+}
+p {
+  margin: 0 0 1.5rem;
+  color: var(--ink-muted);
+}
+a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 1rem;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 500;
+  text-decoration: none;
+}
+a:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}

@@ -2,8 +2,22 @@
 <html lang="id">
   <head>
     <meta charset="UTF-8" />
-    <!-- viewport-fit=cover supaya env(safe-area-inset-bottom) terbaca di ponsel berponi -->
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!-- viewport-fit=cover supaya env(safe-area-inset-*) terbaca di ponsel berponi. interactive-widget: Chrome Android
+         mengecilkan layout saat keyboard muncul, jadi tombol yang menempel di bawah ikut naik (revisi 65 M1). Safari
+         iOS tidak membacanya; di sana useKeyboard memakai visualViewport. Zoom tidak dikunci. -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <!-- Warna bar status sama dengan top bar (token surface). tema.js menyamakan keduanya dengan mode yang dipilih,
+         karena pilihan manual mengalahkan prefers-color-scheme. -->
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0d0f12" media="(prefers-color-scheme: dark)" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="NVM" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />

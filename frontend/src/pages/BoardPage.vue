@@ -498,7 +498,7 @@ const buttonSecondary =
       </aside>
       <div class="min-w-0">
         <PageHeader title="Papan Task">
-          <template v-if="canCreateTask" #actions>
+          <template v-if="canCreateTask" #primary>
             <button
               type="button"
               class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover active:translate-y-px"

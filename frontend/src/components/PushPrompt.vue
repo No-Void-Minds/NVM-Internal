@@ -6,7 +6,7 @@ import { RouterLink, useRoute } from 'vue-router'
 import { ApiError } from '../api/client'
 import { getPushKey } from '../api/push'
 import { useSessionStore } from '../stores/session'
-import { enablePush, PushDenied, pushSupport } from '../utils/pushDevice'
+import { enablePush, iosNeedsInstall, PushDenied, pushSupport } from '../utils/pushDevice'
 
 defineProps<{ inner: string[] }>()
 
@@ -20,6 +20,8 @@ const busy = ref(false)
 const message = ref<string | null>(null)
 const blocked = ref(false)
 const announce = ref('')
+// iPhone di tab Safari: ajakan berisi langkah memasang aplikasi, karena push baru tersedia sesudah dipasang.
+const install = ref(false)
 // Kunci server dicek sekali per muat halaman: enabled false berarti server tanpa VAPID.
 let serverReady: Promise<boolean> | null = null
 
@@ -45,11 +47,17 @@ const hiddenRoute = () => !!route.meta.canvas || route.name === 'profile'
 
 async function eligible(): Promise<boolean> {
   const u = session.user
-  if (!u || u.is_service || hiddenRoute()) return false
-  if (pushSupport() !== 'ok' || Notification.permission !== 'default' || snoozed()) return false
+  if (!u || u.is_service || hiddenRoute() || snoozed()) return false
+  install.value = iosNeedsInstall()
+  if (install.value) return serverEnabled()
+  if (pushSupport() !== 'ok' || Notification.permission !== 'default') return false
   // Izin "default" hampir pasti berarti belum berlangganan; dicek juga supaya langganan sisa tidak diajak ulang.
   const reg = await navigator.serviceWorker.getRegistration('/')
   if (await reg?.pushManager.getSubscription()) return false
+  return serverEnabled()
+}
+
+function serverEnabled(): Promise<boolean> {
   serverReady ??= getPushKey().then(
     (r) => r.enabled,
     () => false,
@@ -120,11 +128,23 @@ const button =
     data-testid="push-prompt"
   >
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1 py-1" :class="inner">
-      <p id="push-ajakan-teks" class="min-w-0 flex-1 basis-56 py-2 text-sm">
+      <p v-if="install" id="push-ajakan-teks" class="min-w-0 flex-1 basis-56 py-2 text-sm">
+        Untuk notifikasi task di iPhone, ketuk Bagikan di Safari, pilih Tambah ke Layar Utama, lalu buka NVM
+        dari ikon itu.
+      </p>
+      <p v-else id="push-ajakan-teks" class="min-w-0 flex-1 basis-56 py-2 text-sm">
         Dapatkan notifikasi task di perangkat ini?
       </p>
       <div class="flex items-center gap-2">
-        <template v-if="!blocked">
+        <button
+          v-if="install"
+          type="button"
+          :class="[button, 'border border-line hover:bg-canvas']"
+          @click="later"
+        >
+          Nanti
+        </button>
+        <template v-else-if="!blocked">
           <button
             type="button"
             :class="[button, 'bg-accent text-on-accent hover:bg-accent-hover']"

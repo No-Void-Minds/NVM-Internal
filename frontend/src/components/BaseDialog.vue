@@ -43,8 +43,9 @@ const shape = computed(() =>
   props.variant === 'panel'
     ? // overflow-hidden wajib: <dialog> bawaan browser punya overflow auto, jadi panelnya sendiri ikut
       // tergulir dan menyeret area gulir plus bar aksi naik keluar layar (terukur 431 px di Chrome).
-      // Isinya sudah diatur flex: header tetap, isian yang menggulir sendiri.
-      'dialog-panel m-0 ml-auto h-dvh max-h-dvh w-full max-w-md overflow-hidden border-l border-line shadow-dialog open:flex open:flex-col'
+      // Isinya sudah diatur flex: header tetap, isian yang menggulir sendiri. Tinggi dikurangi --kb, bagian yang
+      // tertutup keyboard iPhone (useKeyboard), supaya bar aksi di bawah tetap terlihat saat mengetik.
+      'dialog-panel m-0 ml-auto h-[calc(100dvh-var(--kb,0px))] max-h-[calc(100dvh-var(--kb,0px))] w-full max-w-md overflow-hidden border-l border-line shadow-dialog open:flex open:flex-col'
     : `dialog-modal m-auto w-[calc(100%-2rem)] ${props.wide ? 'max-w-3xl' : 'max-w-md'} rounded-card border border-line shadow-dialog`,
 )
 </script>

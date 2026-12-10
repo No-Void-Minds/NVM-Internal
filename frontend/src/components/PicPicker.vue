@@ -134,6 +134,7 @@ const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-
           ref="searchEl"
           v-model="query"
           type="search"
+          enterkeyhint="search"
           autocomplete="off"
           placeholder="Cari nama atau divisi"
           class="block min-h-11 w-full rounded-card border border-line bg-surface px-3"

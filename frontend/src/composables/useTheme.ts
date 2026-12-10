@@ -9,6 +9,10 @@ export function useTheme() {
   function toggle() {
     theme.value = theme.value === 'gelap' ? 'terang' : 'gelap'
     document.documentElement.dataset.theme = theme.value
+    // Sama dengan /tema.js: bar status ponsel ikut mode yang dipilih.
+    for (const m of document.querySelectorAll('meta[name="theme-color"]')) {
+      m.setAttribute('content', theme.value === 'gelap' ? '#0d0f12' : '#ffffff')
+    }
     try {
       localStorage.setItem('nvm-tema', theme.value)
     } catch {

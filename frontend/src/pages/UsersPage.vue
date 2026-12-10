@@ -342,9 +342,8 @@ const buttonSecondary =
 <template>
   <section>
     <PageHeader title="Pengguna">
-      <template #actions>
+      <template v-if="session.user?.assignable_roles.length" #primary>
         <button
-          v-if="session.user?.assignable_roles.length"
           type="button"
           class="inline-flex min-h-11 items-center rounded-card bg-accent px-4 font-medium text-on-accent hover:bg-accent-hover active:translate-y-px"
           @click="openCreate"
@@ -384,6 +383,7 @@ const buttonSecondary =
           id="user-search"
           v-model="search"
           type="search"
+          enterkeyhint="search"
           placeholder="Cari nama atau username"
           :class="selectClass"
         />

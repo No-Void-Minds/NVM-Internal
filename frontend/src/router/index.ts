@@ -4,20 +4,23 @@ import { useSessionStore } from '../stores/session'
 import type { Role } from '../utils/roles'
 import { homeFor, keepKembali } from './home'
 import { returnTarget } from './redirect'
+// Revisi 65 M1: hanya Login dan Timeline (halaman awal) di bundle awal. Halaman lain dimuat saat dibuka, supaya HP
+// kelas bawah tidak mengurai kode semua halaman sebelum layar pertama tampil.
 import LoginPage from '../pages/LoginPage.vue'
-import ForcePasswordPage from '../pages/ForcePasswordPage.vue'
-import StatusPage from '../pages/StatusPage.vue'
-import ProfilePage from '../pages/ProfilePage.vue'
-import UsersPage from '../pages/UsersPage.vue'
-import NotFoundPage from '../pages/NotFoundPage.vue'
-import SettingsPage from '../pages/SettingsPage.vue'
-import AuditLogPage from '../pages/AuditLogPage.vue'
-import BoardPage from '../pages/BoardPage.vue'
-import TaskPage from '../pages/TaskPage.vue'
-import TaskNewPage from '../pages/TaskNewPage.vue'
-import ArchivePage from '../pages/ArchivePage.vue'
-import ActivityPage from '../pages/ActivityPage.vue'
 import TimelinePage from '../pages/TimelinePage.vue'
+const ForcePasswordPage = () => import('../pages/ForcePasswordPage.vue')
+const StatusPage = () => import('../pages/StatusPage.vue')
+const ProfilePage = () => import('../pages/ProfilePage.vue')
+const UsersPage = () => import('../pages/UsersPage.vue')
+const NotFoundPage = () => import('../pages/NotFoundPage.vue')
+const SettingsPage = () => import('../pages/SettingsPage.vue')
+const AuditLogPage = () => import('../pages/AuditLogPage.vue')
+const BoardPage = () => import('../pages/BoardPage.vue')
+const TaskPage = () => import('../pages/TaskPage.vue')
+const TaskNewPage = () => import('../pages/TaskNewPage.vue')
+const ArchivePage = () => import('../pages/ArchivePage.vue')
+const ActivityPage = () => import('../pages/ActivityPage.vue')
+const WhiteboardPage = () => import('../pages/WhiteboardPage.vue')
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -96,18 +99,17 @@ export const router = createRouter({
     { path: '/arsip', name: 'archive', component: ArchivePage, meta: { title: 'Arsip' } },
     { path: '/aktivitas', name: 'activity', component: ActivityPage, meta: { title: 'Aktivitas Harian' } },
     { path: '/timeline', name: 'timeline', component: TimelinePage, meta: { title: 'Timeline' } },
-    // Whiteboard dimuat terpisah (dynamic import), supaya kanvas dan editornya tidak menambah berat halaman lain.
     // /whiteboard membuka papan akar bersama, /whiteboard/:id papan lain di halaman yang sama.
     {
       path: '/whiteboard',
       name: 'whiteboard',
-      component: () => import('../pages/WhiteboardPage.vue'),
+      component: WhiteboardPage,
       meta: { title: 'Whiteboard', canvas: true },
     },
     {
       path: '/whiteboard/:id',
       name: 'whiteboard-board',
-      component: () => import('../pages/WhiteboardPage.vue'),
+      component: WhiteboardPage,
       meta: { title: 'Whiteboard', canvas: true },
     },
   ],
@@ -163,8 +165,31 @@ router.beforeEach(async (to) => {
   return true
 })
 
+// Papan Task paling sering dibuka sesudah halaman awal: kodenya diunduh saat browser diam, sekali per muat.
+let prefetched = false
+
 router.afterEach((to) => {
   document.title = to.meta.title ? `${to.meta.title} | NVM Internal` : 'NVM Internal'
+  if (prefetched || !useSessionStore().user) return
+  prefetched = true
+  const idle = window.requestIdleCallback ?? ((cb: () => void) => setTimeout(cb, 2000))
+  idle(() => void BoardPage().catch(() => {}))
+})
+
+// Sesudah rilis baru, tab yang masih terbuka meminta chunk halaman lama yang sudah tidak ada (nginx menjawab 404 untuk
+// /assets/). Halaman tujuan dimuat ulang penuh sekali, supaya index.html dan chunk baru terpakai. Penanda di
+// sessionStorage mencegah muat ulang berulang bila chunk memang gagal karena hal lain (jaringan putus).
+router.onError((err, to) => {
+  if (
+    !/dynamically imported module|Importing a module script failed|error loading dynamically/i.test(
+      String(err),
+    )
+  )
+    return
+  const key = 'nvm-muat-ulang-chunk'
+  if (sessionStorage.getItem(key) === to.fullPath) return
+  sessionStorage.setItem(key, to.fullPath)
+  window.location.assign(to.fullPath)
 })
 
 // Sesi habis di tengah pemakaian (umur sesi 9 jam, logout di perangkat lain, akun dinonaktifkan).

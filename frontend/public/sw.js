@@ -1,6 +1,43 @@
 // Service worker Web Push (revisi 64 N3, docs/notifikasi.md bagian 5). Berkas statis di luar bundle Vite supaya
 // scope-nya "/", dan disajikan nginx dengan Cache-Control no-cache supaya perbaikannya langsung terpakai.
 // Isi push hanya kode, judul task, dan jenis kejadian; rinciannya dibaca di aplikasi.
+// Revisi 65 M1: didaftarkan di setiap muat halaman (main.ts), supaya aplikasi yang dipasang ke Layar Utama punya
+// halaman cadangan offline. Data API tidak pernah di-cache: task dan aktivitas harus selalu segar dari server, dan
+// respons yang tersimpan di perangkat bersama bisa tertinggal setelah keluar akun.
+
+const OFFLINE = 'nvm-offline-v1'
+const OFFLINE_FILES = ['/offline.html', '/offline.css']
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches
+      .open(OFFLINE)
+      .then((c) => c.addAll(OFFLINE_FILES))
+      .then(() => self.skipWaiting()),
+  )
+})
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    (async () => {
+      for (const key of await caches.keys()) if (key !== OFFLINE) await caches.delete(key)
+      await self.clients.claim()
+    })(),
+  )
+})
+
+// Hanya navigasi halaman, selalu ke jaringan dulu. Cadangan dipakai hanya bila jaringan gagal, karena layar putih di
+// mode standalone tidak punya bar browser untuk muat ulang. Permintaan lain (API, aset, WebSocket) tidak disentuh.
+self.addEventListener('fetch', (event) => {
+  if (event.request.mode === 'navigate') {
+    event.respondWith(fetch(event.request).catch(() => caches.match('/offline.html')))
+    return
+  }
+  // Gaya halaman cadangan ikut dari cache bila jaringan putus; selain itu tetap dari jaringan.
+  if (new URL(event.request.url).pathname === '/offline.css') {
+    event.respondWith(fetch(event.request).catch(() => caches.match('/offline.css')))
+  }
+})
 
 self.addEventListener('push', (event) => {
   let data = {}

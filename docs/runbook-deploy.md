@@ -880,6 +880,11 @@ asset=$(curl -s http://127.0.0.1:8094/ | grep -oE '/assets/[^"]+\.js' | head -n 
 curl -sI "http://127.0.0.1:8094$asset" | grep -i '^cache-control'   # public, max-age=31536000, immutable
 curl -sI http://127.0.0.1:8094/ | grep -i '^cache-control'          # no-cache
 curl -sI http://127.0.0.1:8094/favicon-32.png | grep -i '^cache-control'   # no-cache (location /, sama seperti sebelumnya)
+
+# Sejak revisi 65 M1: manifest PWA punya location sendiri, dan SW didaftarkan di setiap muat (bukan hanya saat push aktif).
+curl -sI http://127.0.0.1:8094/manifest.webmanifest | grep -iE '^(HTTP|content-type|cache-control|content-security-policy)'
+# Harus: HTTP/1.1 200, content-type: application/manifest+json, cache-control: no-cache, CSP memuat manifest-src 'self'.
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8094/offline.html   # 200
 ```
 
 ### Uji di perangkat nyata (Rifky)
