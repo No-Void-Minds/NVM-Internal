@@ -25,6 +25,8 @@ export type PersonCard = {
   job_title: string | null
   role: Role
   is_active: boolean
+  // Revisi 66: data yang dihapus; namanya sudah bertanda (dihapus), jadi tanda nonaktif tidak ditampilkan lagi.
+  deleted?: boolean
   avatar_url: string | null
 }
 

@@ -125,6 +125,7 @@ type personCard struct {
 	JobTitle     *string `json:"job_title"`
 	Role         string  `json:"role"`
 	IsActive     bool    `json:"is_active"`
+	Deleted      bool    `json:"deleted"`
 	AvatarURL    *string `json:"avatar_url"`
 }
 
@@ -145,7 +146,7 @@ func (s *Server) getPerson(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, personCard{
 		ID: p.ID, Name: p.Name, DivisionName: p.DivisionName, JobTitle: textPtr(p.JobTitle),
-		Role: string(p.Role), IsActive: p.IsActive, AvatarURL: avatar,
+		Role: string(p.Role), IsActive: p.IsActive, Deleted: p.Deleted, AvatarURL: avatar,
 	})
 }
 

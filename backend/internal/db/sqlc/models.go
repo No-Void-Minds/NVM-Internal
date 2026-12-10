@@ -315,9 +315,12 @@ type DailyActivity struct {
 
 type Division struct {
 	ID        int64
-	Name      string
+	RawName   string
 	IsActive  bool
 	CreatedAt pgtype.Timestamptz
+	DeletedAt pgtype.Timestamptz
+	DeletedBy pgtype.Int8
+	Name      string
 }
 
 type DriveExport struct {
@@ -348,11 +351,14 @@ type DriveFolder struct {
 
 type Label struct {
 	ID         int64
-	Name       string
+	RawName    string
 	Color      string
 	DivisionID pgtype.Int8
 	IsActive   bool
 	CreatedAt  pgtype.Timestamptz
+	DeletedAt  pgtype.Timestamptz
+	DeletedBy  pgtype.Int8
+	Name       string
 }
 
 type Notification struct {
@@ -537,7 +543,7 @@ type TimelineNote struct {
 
 type User struct {
 	ID                 int64
-	Name               string
+	RawName            string
 	Username           string
 	PasswordHash       string
 	Role               access.Role
@@ -556,6 +562,9 @@ type User struct {
 	CanManageTimeline  bool
 	CanManageNotes     bool
 	IsService          bool
+	DeletedAt          pgtype.Timestamptz
+	DeletedBy          pgtype.Int8
+	Name               string
 }
 
 type UserSession struct {

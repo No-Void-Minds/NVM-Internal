@@ -1,6 +1,6 @@
 # Mobile: audit dan rancangan (revisi 65)
 
-Status: **M0, rancangan tanpa kode. Menunggu persetujuan Rifky.** Tahap M1 sampai M6 di bagian 9 baru dikerjakan sesudah bagian 10 (pertanyaan terbuka) dijawab.
+Status: **M0 disetujui dan pertanyaan bagian 10 dijawab Rifky 2026-12-10 (Riwayat keputusan di akhir dokumen).** M1 dimulai sesudah revisi 66 (`docs/hapus.md`), karena revisi itu menyentuh halaman Pengguna dan Pengaturan.
 
 Tujuan revisi 65: aplikasi nyaman dipakai dari HP oleh seluruh perusahaan. Mobile diperlakukan sebagai layout sendiri, bukan desktop yang dikecilkan. Ukurannya bukan "lolos uji 360 px" (itu sudah lolos sejak Sprint 9 dan 11), tetapi enak dipakai satu tangan, rapi, dan tidak rusuh. Desktop tidak boleh rusak: setiap tahap tetap diuji di 1024 dan 1280 px.
 
@@ -287,6 +287,8 @@ Yang perlu diuji Rifky sendiri di HP (dicentang di M6):
 
 ## 10. Pertanyaan terbuka
 
+Semua sudah dijawab 2026-12-10; jawabannya di Riwayat keputusan. Pertanyaan dibiarkan apa adanya sebagai catatan.
+
 1. **Bar bawah:** setuju Timeline, Task, Aktivitas, Whiteboard, Lainnya (Arsip pindah ke Lainnya)? Pilihan lain: Arsip tetap dan Whiteboard di Lainnya. Sementara dipakai usulan di bagian 4.
 2. **Ikon aplikasi (antislop R-23, aset tidak dibuat tanpa persetujuan):** ikon Layar Utama memakai logo NVM putih yang sudah ada, di atas latar tinta (`#1a1c20`), dengan ruang aman maskable? Atau Rifky menyediakan berkas 512 px sendiri? Sementara: tidak ada ikon baru dibuat sebelum dijawab.
 3. **Nama di Layar Utama:** "NVM" (pendek, muat di bawah ikon) atau "NVM Internal"?
@@ -295,3 +297,16 @@ Yang perlu diuji Rifky sendiri di HP (dicentang di M6):
 6. **Whiteboard di ponsel:** setuju batas "lihat dan edit ringan"? Alat gambar lengkap tetap bisa dibuka, tetapi tidak diperbaiki untuk layar kecil di revisi ini.
 7. **Kartu Aktivitas di papan Staf:** setuju dilipat menjadi satu baris di ponsel, dengan pengisian per jam lewat lembar? Ini mengubah kebiasaan Staf yang sekarang mengisi langsung di papan.
 8. **HP uji:** model Android dan iPhone apa yang dipakai tim, dan versi iOS berapa? Push di iPhone butuh iOS 16.4 ke atas.
+
+## Riwayat keputusan
+
+- 2026-12-10, M0 (diputuskan Rifky): rancangan M0 disetujui dan di-commit. Jawaban bagian 10:
+  1. Bar bawah Timeline, Task, Aktivitas, Whiteboard, Lainnya. Arsip pindah ke Lainnya.
+  2. Ikon aplikasi memakai logo NVM yang sudah ada di repo, dipotong ke tengah di atas latar polos, dengan ukuran logo di dalam area aman maskable (lingkaran 80 persen). Diganti bila nanti ada aset resmi persegi.
+  3. Nama di Layar Utama: `name` "NVM Internal", `short_name` "NVM".
+  4. DIN tidak dikonversi ke WOFF2 (risiko lisensi, hemat kecil). Tetap TTF; baris WOFF2 di bagian 7 tidak dikerjakan.
+  5. Logo boleh dikecilkan: salinan gambar yang sama di ukuran tampil 2x, tanpa menggambar ulang.
+  6. Whiteboard di ponsel: lihat dan edit ringan, seperti usulan bagian 4.
+  7. Kartu Aktivitas di papan Staf dilipat jadi satu baris di ponsel dan terbuka dengan satu ketukan.
+  8. Model HP tim menyusul. Sementara uji perangkat nyata di Android (Chrome) dan iPhone iOS 16.4 ke atas.
+- 2026-12-10: revisi 66 (hapus data nonaktif, `docs/hapus.md`) dikerjakan sebelum M1 karena menyentuh halaman Pengguna dan Pengaturan yang dirombak di M5.

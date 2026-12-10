@@ -30,7 +30,7 @@ func TestWbKartuOrang(t *testing.T) {
 	}
 
 	// Profil berubah setelah kartu dibuat: papan memuat data terkini, tanpa mengubah isi kartu.
-	if _, err := f.pool.Exec(ctx, `UPDATE users SET name = 'Nala Putri', job_title = 'Kepala Konten', is_active = false WHERE id = $1`, f.nala.ID); err != nil {
+	if _, err := f.pool.Exec(ctx, `UPDATE users SET raw_name = 'Nala Putri', job_title = 'Kepala Konten', is_active = false WHERE id = $1`, f.nala.ID); err != nil {
 		t.Fatal(err)
 	}
 	v, err := f.svc.Board(ctx, f.rina, b)

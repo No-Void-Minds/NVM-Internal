@@ -574,7 +574,7 @@ const timeCell = 'sticky left-0 z-20 w-28 px-3 py-2 text-left font-medium whites
                 <span class="font-medium">{{ p.name }}</span>
               </PersonChip>
               <span class="mt-1 block text-ink-muted">
-                {{ p.division_name }}<template v-if="!p.is_active">, nonaktif</template>
+                {{ p.division_name }}<template v-if="!p.is_active && !p.deleted">, nonaktif</template>
               </span>
               <span class="mt-1 block text-ink-muted">{{ summary(p) }}</span>
               <!-- Bar ringkasan memakai token progres yang sudah ada, bukan warna baru. -->

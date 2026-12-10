@@ -34,6 +34,7 @@ type userItem struct {
 	// Pengguna tidak memakai aturan yang ditulis ulang di frontend. Servis tetap memeriksa ulang.
 	CanManage     bool `json:"can_manage"`
 	CanSetService bool `json:"can_set_service"`
+	CanDelete     bool `json:"can_delete"`
 }
 
 // listUsers mengembalikan semua akun sekaligus. Dengan sekitar 50 pengguna (revisi 63), filter peran, divisi,
@@ -64,6 +65,7 @@ func (s *Server) listUsers(c *gin.Context) {
 			IsService:     r.IsService,
 			CanManage:     account.CanManage(me, r.ID, r.Role, r.IsService),
 			CanSetService: account.CanSetService(me, r.ID, r.Role, r.IsService),
+			CanDelete:     account.CanDelete(me, r.ID, r.Role, r.IsService, r.IsActive),
 		}
 		if r.LockedUntil.Valid && r.LockedUntil.Time.After(now) {
 			item.Status = "terkunci"
@@ -165,6 +167,37 @@ func (s *Server) setUserActive(active bool) gin.HandlerFunc {
 		s.wbPersonChanged(c.Request.Context(), id)
 		c.Status(http.StatusNoContent)
 	}
+}
+
+// deleteRequest: hapus data nonaktif (revisi 66) wajib menyertakan username atau nama yang diketik ulang.
+type deleteRequest struct {
+	Confirm string `json:"confirm"`
+}
+
+func bindDelete(c *gin.Context) (string, bool) {
+	var req deleteRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		writeError(c, http.StatusBadRequest, CodeBadRequest, "Isian tidak terbaca.")
+		return "", false
+	}
+	return req.Confirm, true
+}
+
+func (s *Server) deleteUser(c *gin.Context) {
+	id, ok := pathID(c)
+	if !ok {
+		return
+	}
+	confirm, ok := bindDelete(c)
+	if !ok {
+		return
+	}
+	if err := s.accounts.Delete(c.Request.Context(), s.actor(c), id, confirm); err != nil {
+		s.writeAccountError(c, err)
+		return
+	}
+	s.wbPersonChanged(c.Request.Context(), id)
+	c.Status(http.StatusNoContent)
 }
 
 type resetPasswordRequest struct {
@@ -275,6 +308,8 @@ func (s *Server) writeAccountError(c *gin.Context, err error) {
 		writeError(c, http.StatusConflict, CodeConflict, "Harus ada minimal satu Direksi atau Admin yang aktif.")
 	case errors.Is(err, account.ErrDivisionNotFound):
 		writeError(c, http.StatusNotFound, CodeNotFound, "Divisi tidak ditemukan.")
+	case errors.Is(err, account.ErrServiceNoDelete):
+		writeError(c, http.StatusForbidden, CodeForbidden, "Akun layanan tidak bisa menghapus data. Hapus hanya oleh Direksi, Admin, atau Manajer.")
 	case errors.Is(err, account.ErrDivisionNameTaken):
 		writeError(c, http.StatusConflict, CodeConflict, "Nama divisi sudah dipakai.")
 	default:

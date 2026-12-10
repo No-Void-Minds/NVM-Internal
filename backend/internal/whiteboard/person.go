@@ -72,7 +72,9 @@ type PersonInfo struct {
 	DivisionID int64   `json:"division_id,omitempty"`
 	Division   string  `json:"division"`
 	Active     bool    `json:"active"`
-	AvatarURL  *string `json:"avatar_url"`
+	// Deleted (revisi 66): namanya sudah bertanda (dihapus), jadi tanda nonaktif tidak ditampilkan lagi.
+	Deleted   bool    `json:"deleted"`
+	AvatarURL *string `json:"avatar_url"`
 }
 
 func avatarURL(id int64, avatar pgtype.UUID) *string {
@@ -93,7 +95,7 @@ func textOrNil(t pgtype.Text) *string {
 
 func personOf(r sqlc.GetWbPersonRow) PersonInfo {
 	return PersonInfo{ID: r.ID, Name: r.Name, JobTitle: textOrNil(r.JobTitle), DivisionID: r.DivisionID.Int64,
-		Division: r.DivisionName, Active: r.IsActive, AvatarURL: avatarURL(r.ID, r.AvatarID)}
+		Division: r.DivisionName, Active: r.IsActive, Deleted: r.Deleted, AvatarURL: avatarURL(r.ID, r.AvatarID)}
 }
 
 // People: daftar alat Tim, pengguna aktif dan nonaktif.

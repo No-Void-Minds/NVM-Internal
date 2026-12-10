@@ -234,7 +234,7 @@ func TestO4PapanDivisiBaru(t *testing.T) {
 	ctx := context.Background()
 	testdb.Division(t, o.pool, "Finance", true)
 	testdb.Division(t, o.pool, "Lama", false)
-	if _, err := o.pool.Exec(ctx, `UPDATE divisions SET name = 'Kreatif' WHERE id = $1`, o.creative); err != nil {
+	if _, err := o.pool.Exec(ctx, `UPDATE divisions SET raw_name = 'Kreatif' WHERE id = $1`, o.creative); err != nil {
 		t.Fatal(err)
 	}
 	hub, err := o.svc.Board(ctx, o.rina, RootID)
@@ -276,5 +276,52 @@ func TestO4HubPerPapan(t *testing.T) {
 	out := hc.drain()
 	if last(out, "denied") != nil || last(out, "grab_result") == nil {
 		t.Fatalf("grab di papan sendiri: %v", out)
+	}
+}
+
+// Revisi 66: papan divisi yang dihapus beserta isinya disembunyikan dari Hub, daftar, dan pencarian, tanpa disentuh.
+func TestPapanDivisiTerhapusTersembunyi(t *testing.T) {
+	o := setupO4(t)
+	ctx := context.Background()
+	if _, err := o.note(t, o.cici, o.crHome); err != nil {
+		t.Fatal(err)
+	}
+	before := o.count(t, `SELECT count(*) FROM wb_cards WHERE board_id = $1::uuid`, o.crHome)
+	if _, err := o.pool.Exec(ctx, `UPDATE users SET is_active = false WHERE division_id = $1`, o.creative); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := o.pool.Exec(ctx, `UPDATE divisions SET is_active = false, deleted_at = now(), deleted_by = $2 WHERE id = $1`, o.creative, o.admin.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := o.svc.Board(ctx, o.boss, o.crHome); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("buka papan divisi terhapus: err %v, mau ErrNotFound", err)
+	}
+	hub, err := o.svc.Board(ctx, o.boss, RootID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range hub.Cards {
+		if c.Ref != nil && c.Ref.ID == o.crHome {
+			t.Fatal("kartu papan divisi terhapus masih di Hub")
+		}
+	}
+	boards, err := o.svc.Boards(ctx, o.boss)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range boards {
+		if b.ID == o.crHome {
+			t.Fatal("papan divisi terhapus masih di pilihan papan")
+		}
+	}
+	if hits, err := o.svc.Search(ctx, "Creative"); err != nil || len(hits) != 0 {
+		t.Fatalf("pencarian papan divisi terhapus: %+v (err %v)", hits, err)
+	}
+	if n := o.count(t, `SELECT count(*) FROM wb_cards WHERE board_id = $1::uuid`, o.crHome); n != before {
+		t.Fatalf("isi papan berubah: %d, sebelumnya %d", n, before)
+	}
+	// Hub tidak membuatkan papan baru untuk divisi terhapus.
+	if n := o.count(t, `SELECT count(*) FROM wb_boards WHERE division_id = $1 AND is_division_home`, o.creative); n != 1 {
+		t.Fatalf("papan divisi Creative %d, mau 1", n)
 	}
 }

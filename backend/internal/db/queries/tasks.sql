@@ -58,7 +58,7 @@ WHERE tas.task_id = ANY(@task_ids::text[])
 ORDER BY tas.task_id, tas.assigned_at, u.id;
 
 -- name: ListTaskLabels :many
-SELECT tl.task_id, l.id, l.name, l.color, l.is_active
+SELECT tl.task_id, l.id, l.name, l.color, l.is_active, (l.deleted_at IS NOT NULL)::bool AS deleted
 FROM task_labels tl
 JOIN labels l ON l.id = tl.label_id
 WHERE tl.task_id = ANY(@task_ids::text[])

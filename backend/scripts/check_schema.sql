@@ -5,12 +5,12 @@ DECLARE
   u bigint;
   t varchar;
 BEGIN
-  INSERT INTO divisions (name) VALUES ('Uji skema') RETURNING id INTO d;
-  INSERT INTO users (name, username, password_hash, role, division_id)
+  INSERT INTO divisions (raw_name) VALUES ('Uji skema') RETURNING id INTO d;
+  INSERT INTO users (raw_name, username, password_hash, role, division_id)
     VALUES ('Uji', 'Uji.A', 'x', 'manager', d) RETURNING id INTO u;
 
   BEGIN
-    INSERT INTO users (name, username, password_hash, role, division_id)
+    INSERT INTO users (raw_name, username, password_hash, role, division_id)
       VALUES ('Uji 2', 'uji.a', 'x', 'staff', d);
     RAISE NOTICE 'FAIL: username kembar beda huruf diterima';
   EXCEPTION WHEN unique_violation THEN

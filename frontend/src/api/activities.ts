@@ -37,6 +37,8 @@ export type ActivityPerson = {
   division_id: number | null
   avatar_id: string | null
   is_active: boolean
+  // Revisi 66: data yang dihapus; namanya sudah bertanda (dihapus), jadi tanda nonaktif tidak ditampilkan lagi.
+  deleted?: boolean
   // Revisi 63 O2: pelaku memimpin divisi orang ini, jadi boleh mengubah isiannya di halaman ini. Dihitung server.
   can_edit: boolean
   // filled dan total mengisi ringkasan "n dari N jam terisi" untuk rentang yang tampil.

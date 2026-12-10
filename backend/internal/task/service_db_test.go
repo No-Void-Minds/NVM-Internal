@@ -89,7 +89,7 @@ func TestCreateTaskValidation(t *testing.T) {
 	f := setup(t)
 	inactiveLabel := int64(0)
 	if err := f.pool.QueryRow(context.Background(),
-		`INSERT INTO labels (name, color, is_active) VALUES ('Lama', '#E6E1D7', false) RETURNING id`).Scan(&inactiveLabel); err != nil {
+		`INSERT INTO labels (raw_name, color, is_active) VALUES ('Lama', '#E6E1D7', false) RETURNING id`).Scan(&inactiveLabel); err != nil {
 		t.Fatal(err)
 	}
 

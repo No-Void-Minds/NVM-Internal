@@ -486,9 +486,15 @@ function inScope(l: LabelItem) {
 }
 const labelChoices = computed(() => {
   const attached = new Set(task.value?.labels.map((l) => l.id))
+  const known = new Set(props.labels.map((l) => l.id))
+  // Label yang dihapus (revisi 66) tidak ada di GET /labels, tetapi tetap bisa dilepas dari task ini.
+  const gone = (task.value?.labels ?? [])
+    .filter((l) => !known.has(l.id))
+    .map((l) => ({ ...l, division_id: null, task_count: 0, locked: false }))
   return props.labels
     .filter((l) => attached.has(l.id) || (l.is_active && inScope(l)))
     .map((l) => ({ ...l, locked: !inScope(l) }))
+    .concat(gone)
 })
 
 function startLabels() {
@@ -1366,7 +1372,7 @@ const buttonSecondary =
               class="rounded-chip px-2 py-0.5 text-sm"
               :style="{ backgroundColor: l.color, color: 'var(--color-tag-ink)' }"
             >
-              {{ l.name }}{{ l.is_active ? '' : ' (nonaktif)' }}
+              {{ l.name }}{{ l.is_active || l.deleted ? '' : ' (nonaktif)' }}
             </span>
             <span v-if="task.labels.length === 0" class="text-sm text-ink-muted">Belum ada label.</span>
           </div>

@@ -99,6 +99,7 @@ type Person struct {
 	DivisionID   *int64  `json:"division_id"`
 	AvatarID     *string `json:"avatar_id"`
 	IsActive     bool    `json:"is_active"`
+	Deleted      bool    `json:"deleted"`
 	// CanEdit (revisi 63 O2): pelaku memimpin divisi orang ini, jadi boleh mengubah isiannya di halaman
 	// Aktivitas. Diisi handler; baris milik sendiri tetap lewat tabel di papan task.
 	CanEdit bool `json:"can_edit"`
@@ -348,7 +349,7 @@ func (s *Service) collect(ctx context.Context, from, to string, division *int64)
 	for i, r := range rows {
 		index[r.ID] = i
 		people = append(people, Person{
-			ID: r.ID, Name: r.Name, DivisionName: r.DivisionName, IsActive: r.IsActive, DivisionID: ptrOf(r.DivisionID),
+			ID: r.ID, Name: r.Name, DivisionName: r.DivisionName, IsActive: r.IsActive, Deleted: r.Deleted, DivisionID: ptrOf(r.DivisionID),
 			OwnsRows: OwnsRows(r.Role, false),
 			AvatarID: avatarID(r.AvatarID), Days: map[string][]Cell{},
 		})

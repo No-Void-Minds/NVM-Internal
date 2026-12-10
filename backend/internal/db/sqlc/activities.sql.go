@@ -216,7 +216,8 @@ func (q *Queries) ListActivityAttachments(ctx context.Context, arg ListActivityA
 }
 
 const listActivityPeople = `-- name: ListActivityPeople :many
-SELECT u.id, u.name, u.role, u.avatar_id, u.is_active, u.division_id, COALESCE(d.name, '')::text AS division_name
+SELECT u.id, u.name, u.role, u.avatar_id, u.is_active, (u.deleted_at IS NOT NULL)::bool AS deleted, u.division_id,
+       COALESCE(d.name, '')::text AS division_name
 FROM users u
 LEFT JOIN divisions d ON d.id = u.division_id
 WHERE ($1::bigint IS NULL OR u.division_id = $1::bigint)
@@ -242,6 +243,7 @@ type ListActivityPeopleRow struct {
 	Role         access.Role
 	AvatarID     pgtype.UUID
 	IsActive     bool
+	Deleted      bool
 	DivisionID   pgtype.Int8
 	DivisionName string
 }
@@ -264,6 +266,7 @@ func (q *Queries) ListActivityPeople(ctx context.Context, arg ListActivityPeople
 			&i.Role,
 			&i.AvatarID,
 			&i.IsActive,
+			&i.Deleted,
 			&i.DivisionID,
 			&i.DivisionName,
 		); err != nil {

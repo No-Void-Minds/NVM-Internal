@@ -97,6 +97,9 @@ export function describeAudit(e: AuditEntry, divisionName: (id: number) => strin
       return `Menjadikan ${target} akun layanan (AI)`
     case 'user_service_off':
       return `Mematikan akun layanan ${target}`
+    // Revisi 66: nama sasaran sudah bertanda (dihapus) dari server; username diambil dari cuplikan old_value.
+    case 'user_deleted':
+      return `Menghapus akun ${target}, username ${str(before.username)}`
     case 'division_created':
       return `Membuat divisi ${str(after.name)}`
     case 'division_renamed':
@@ -105,6 +108,8 @@ export function describeAudit(e: AuditEntry, divisionName: (id: number) => strin
       return `Mengaktifkan divisi ${target}`
     case 'division_deactivated':
       return `Menonaktifkan divisi ${target}`
+    case 'division_deleted':
+      return `Menghapus divisi ${target}`
     case 'label_created':
       return `Membuat label ${str(after.name)}`
     case 'label_updated':
@@ -113,6 +118,8 @@ export function describeAudit(e: AuditEntry, divisionName: (id: number) => strin
       return `Mengaktifkan label ${target}`
     case 'label_deactivated':
       return `Menonaktifkan label ${target}`
+    case 'label_deleted':
+      return after.with_division ? `Menghapus label ${target} bersama divisinya` : `Menghapus label ${target}`
     case 'task_created':
       return `Membuat task ${e.target?.id ?? ''}`
     case 'series_created':

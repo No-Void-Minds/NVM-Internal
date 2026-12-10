@@ -7,6 +7,8 @@ package sqlc
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const countActiveDivisionUsers = `-- name: CountActiveDivisionUsers :one
@@ -20,8 +22,42 @@ func (q *Queries) CountActiveDivisionUsers(ctx context.Context, id int64) (int32
 	return column_1, err
 }
 
+const countDivisionAccounts = `-- name: CountDivisionAccounts :one
+SELECT count(*)::int FROM users WHERE division_id = $1::bigint AND deleted_at IS NULL
+`
+
+// Akun yang belum dihapus, aktif maupun nonaktif (revisi 66).
+func (q *Queries) CountDivisionAccounts(ctx context.Context, id int64) (int32, error) {
+	row := q.db.QueryRow(ctx, countDivisionAccounts, id)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countDivisionOpenTasks = `-- name: CountDivisionOpenTasks :one
+SELECT count(*)::int FROM tasks WHERE division_id = $1::bigint AND status <> 'completed' AND NOT is_deleted
+`
+
+func (q *Queries) CountDivisionOpenTasks(ctx context.Context, id int64) (int32, error) {
+	row := q.db.QueryRow(ctx, countDivisionOpenTasks, id)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countDivisionRunningSeries = `-- name: CountDivisionRunningSeries :one
+SELECT count(*)::int FROM task_series WHERE division_id = $1::bigint AND active
+`
+
+func (q *Queries) CountDivisionRunningSeries(ctx context.Context, id int64) (int32, error) {
+	row := q.db.QueryRow(ctx, countDivisionRunningSeries, id)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createDivision = `-- name: CreateDivision :one
-INSERT INTO divisions (name) VALUES ($1) RETURNING id
+INSERT INTO divisions (raw_name) VALUES ($1) RETURNING id
 `
 
 func (q *Queries) CreateDivision(ctx context.Context, name string) (int64, error) {
@@ -32,7 +68,7 @@ func (q *Queries) CreateDivision(ctx context.Context, name string) (int64, error
 }
 
 const getDivisionForUpdate = `-- name: GetDivisionForUpdate :one
-SELECT id, name, is_active FROM divisions WHERE id = $1 FOR UPDATE
+SELECT id, name, is_active FROM divisions WHERE id = $1 AND deleted_at IS NULL FOR UPDATE
 `
 
 type GetDivisionForUpdateRow struct {
@@ -49,21 +85,24 @@ func (q *Queries) GetDivisionForUpdate(ctx context.Context, id int64) (GetDivisi
 }
 
 const listDivisions = `-- name: ListDivisions :many
-SELECT d.id, d.name, d.is_active,
+SELECT d.id, d.name, d.is_active, (d.deleted_at IS NOT NULL)::bool AS deleted,
        count(u.id) FILTER (WHERE u.is_active)::int AS active_users
 FROM divisions d
 LEFT JOIN users u ON u.division_id = d.id
 GROUP BY d.id
-ORDER BY d.is_active DESC, lower(d.name)
+ORDER BY d.deleted_at IS NOT NULL, d.is_active DESC, lower(d.name)
 `
 
 type ListDivisionsRow struct {
 	ID          int64
 	Name        string
 	IsActive    bool
+	Deleted     bool
 	ActiveUsers int32
 }
 
+// Divisi yang dihapus (revisi 66) tetap ikut dengan deleted: halaman Audit log menerjemahkan division_id di riwayat
+// menjadi nama. Semua pemilih dan filter di frontend membuangnya.
 func (q *Queries) ListDivisions(ctx context.Context) ([]ListDivisionsRow, error) {
 	rows, err := q.db.Query(ctx, listDivisions)
 	if err != nil {
@@ -77,6 +116,7 @@ func (q *Queries) ListDivisions(ctx context.Context) ([]ListDivisionsRow, error)
 			&i.ID,
 			&i.Name,
 			&i.IsActive,
+			&i.Deleted,
 			&i.ActiveUsers,
 		); err != nil {
 			return nil, err
@@ -89,8 +129,60 @@ func (q *Queries) ListDivisions(ctx context.Context) ([]ListDivisionsRow, error)
 	return items, nil
 }
 
+const markDivisionDeleted = `-- name: MarkDivisionDeleted :exec
+UPDATE divisions SET deleted_at = now(), deleted_by = $1 WHERE id = $2 AND deleted_at IS NULL
+`
+
+type MarkDivisionDeletedParams struct {
+	ActorID pgtype.Int8
+	ID      int64
+}
+
+func (q *Queries) MarkDivisionDeleted(ctx context.Context, arg MarkDivisionDeletedParams) error {
+	_, err := q.db.Exec(ctx, markDivisionDeleted, arg.ActorID, arg.ID)
+	return err
+}
+
+const markDivisionLabelsDeleted = `-- name: MarkDivisionLabelsDeleted :many
+UPDATE labels SET is_active = false, deleted_at = now(), deleted_by = $1
+WHERE division_id = $2 AND deleted_at IS NULL
+RETURNING id, raw_name, color
+`
+
+type MarkDivisionLabelsDeletedParams struct {
+	ActorID pgtype.Int8
+	ID      pgtype.Int8
+}
+
+type MarkDivisionLabelsDeletedRow struct {
+	ID      int64
+	RawName string
+	Color   string
+}
+
+// Label berdivisi hanya bisa dipasang di task divisinya, jadi ikut dihapus bersama divisinya (revisi 66).
+func (q *Queries) MarkDivisionLabelsDeleted(ctx context.Context, arg MarkDivisionLabelsDeletedParams) ([]MarkDivisionLabelsDeletedRow, error) {
+	rows, err := q.db.Query(ctx, markDivisionLabelsDeleted, arg.ActorID, arg.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MarkDivisionLabelsDeletedRow{}
+	for rows.Next() {
+		var i MarkDivisionLabelsDeletedRow
+		if err := rows.Scan(&i.ID, &i.RawName, &i.Color); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const renameDivision = `-- name: RenameDivision :exec
-UPDATE divisions SET name = $1 WHERE id = $2
+UPDATE divisions SET raw_name = $1 WHERE id = $2
 `
 
 type RenameDivisionParams struct {

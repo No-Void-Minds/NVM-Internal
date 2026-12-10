@@ -35,3 +35,14 @@ test('gridAt: lima kartu tiga kolom, berpusat di titik tujuan', () => {
       personSize({ view: 'foto_nama', size: 'besar', layout: 'atas' }).h,
   )
 })
+
+test('personLines: akun dihapus tidak diberi tanda nonaktif lagi (revisi 66)', () => {
+  const gone = { ...p, name: 'Staf Uji (dihapus)', deleted: true }
+  assert.deepEqual(personLines({ user_id: 4, view: 'foto_nama', size: 'sedang', layout: 'samping' }, gone), [
+    'Staf Uji (dihapus)',
+  ])
+  assert.equal(
+    personLabel({ user_id: 4, view: 'foto_nama', size: 'kecil', layout: 'atas' }, gone),
+    'Orang: Staf Uji (dihapus), Desainer, Marketing',
+  )
+})

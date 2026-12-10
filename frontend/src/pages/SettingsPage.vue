@@ -3,10 +3,12 @@ import PageHeader from '../components/PageHeader.vue'
 import LoadingSkeleton from '../components/LoadingSkeleton.vue'
 import { onMounted, ref } from 'vue'
 import BaseDialog from '../components/BaseDialog.vue'
+import DeleteDialog from '../components/DeleteDialog.vue'
 import RowMenu, { type MenuItem } from '../components/RowMenu.vue'
 import { ApiError } from '../api/client'
 import {
   createDivision,
+  deleteDivision,
   listDivisions,
   renameDivision,
   setDivisionActive,
@@ -128,7 +130,27 @@ function actionsFor(d: DivisionItem): MenuItem[] {
   } else {
     items.push({ label: 'Aktifkan', action: () => activate(d) })
   }
+  if (d.can_delete) {
+    items.push({
+      label: 'Hapus divisi',
+      danger: true,
+      action: () => {
+        deleteTarget.value = d
+        notice.value = null
+      },
+    })
+  }
   return items
+}
+
+const deleteTarget = ref<DivisionItem | null>(null)
+
+async function onDeleted() {
+  const name = deleteTarget.value?.name ?? ''
+  deleteTarget.value = null
+  await afterChange(
+    `Divisi ${name} dihapus beserta labelnya. Papan divisinya di Whiteboard disembunyikan, isinya tidak dibuang.`,
+  )
 }
 
 const buttonSecondary =
@@ -143,7 +165,7 @@ const buttonSecondary =
       <div>
         <h2 class="text-lg font-semibold">Divisi</h2>
         <p class="text-sm text-ink-muted">
-          Pilihan divisi untuk setiap akun. Divisi tidak bisa dihapus, hanya dinonaktifkan.
+          Pilihan divisi untuk setiap akun. Divisi nonaktif tanpa akun dan tanpa task berjalan bisa dihapus.
         </p>
       </div>
       <button
@@ -212,6 +234,17 @@ const buttonSecondary =
         <RowMenu :items="actionsFor(d)" :label="`Aksi untuk divisi ${d.name}`" />
       </li>
     </ul>
+
+    <DeleteDialog
+      :open="deleteTarget !== null"
+      noun="divisi"
+      :name="deleteTarget?.name ?? ''"
+      :expected="deleteTarget?.name ?? ''"
+      expected-label="nama divisi"
+      :run="(confirm) => deleteDivision(deleteTarget?.id ?? 0, confirm)"
+      @close="deleteTarget = null"
+      @done="onDeleted"
+    />
 
     <BaseDialog
       :open="formOpen"

@@ -420,7 +420,7 @@ function onPointerDown(e: PointerEvent) {
           {{ card.person.division }}
         </p>
         <span
-          v-if="card.person && !card.person.active"
+          v-if="card.person && !card.person.active && !card.person.deleted"
           class="mt-1 inline-block rounded-chip border border-line px-1.5 text-xs font-semibold text-ink"
           data-testid="wb-person-inactive"
         >

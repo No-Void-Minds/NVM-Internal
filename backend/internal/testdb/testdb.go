@@ -65,7 +65,7 @@ func Division(t *testing.T, pool *pgxpool.Pool, name string, active bool) int64 
 	t.Helper()
 	var id int64
 	if err := pool.QueryRow(context.Background(),
-		`INSERT INTO divisions (name, is_active) VALUES ($1, $2) RETURNING id`, name, active,
+		`INSERT INTO divisions (raw_name, is_active) VALUES ($1, $2) RETURNING id`, name, active,
 	).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func User(t *testing.T, pool *pgxpool.Pool, username, role string, divisionID in
 	}
 	var id int64
 	if err := pool.QueryRow(context.Background(), `
-		INSERT INTO users (name, username, password_hash, role, division_id, is_active, must_change_password)
+		INSERT INTO users (raw_name, username, password_hash, role, division_id, is_active, must_change_password)
 		VALUES ($1, $1, $2, $3::varchar, CASE WHEN $3::varchar IN ('direksi', 'admin') THEN NULL ELSE $4::bigint END, $5, false)
 		RETURNING id`, username, string(hash), role, divisionID, active,
 	).Scan(&id); err != nil {

@@ -163,17 +163,21 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 	// Revisi 60: cabut semua sesi (Admin dan Manajer) dan penanda akun layanan (Admin manusia, dicek di handler).
 	manage.POST("/users/:id/revoke-sessions", s.revokeSessions)
 	manage.POST("/users/:id/service", s.setUserService)
+	// Revisi 66: hapus data nonaktif dengan konfirmasi ketik ulang; tanpa pulihkan.
+	manage.POST("/users/:id/delete", s.deleteUser)
 	app.GET("/divisions", s.listDivisions)
 	manage.POST("/divisions", s.createDivision)
 	manage.PUT("/divisions/:id", s.renameDivision)
 	manage.POST("/divisions/:id/deactivate", s.setDivisionActive(false))
 	manage.POST("/divisions/:id/activate", s.setDivisionActive(true))
+	manage.POST("/divisions/:id/delete", s.deleteDivision)
 	manage.GET("/audit-logs", s.listAuditLogs)
 	app.GET("/labels", s.listLabels)
 	manage.POST("/labels", s.createLabel)
 	manage.PUT("/labels/:id", s.updateLabel)
 	manage.POST("/labels/:id/deactivate", s.setLabelActive(false))
 	manage.POST("/labels/:id/activate", s.setLabelActive(true))
+	manage.POST("/labels/:id/delete", s.deleteLabel)
 	app.GET("/tasks", s.listTasks)
 	// Revisi 64: lonceng notifikasi. Jumlah belum dibaca dikirim lewat /tasks/ws hanya ke penerimanya.
 	app.GET("/notifications", s.listNotifications)

@@ -293,7 +293,7 @@ func cardOf(r sqlc.ListWbCardsRow) Card {
 	c.GroupIDs = groupStrings(r.GroupIds)
 	if r.Kind == KindPerson && r.PersonID > 0 {
 		c.Person = &PersonInfo{ID: r.PersonID, Name: r.PersonName, JobTitle: textOrNil(r.PersonTitle), Division: r.PersonDivision,
-			Active: r.PersonActive, AvatarURL: avatarURL(r.PersonID, r.PersonAvatar)}
+			Active: r.PersonActive, Deleted: r.PersonDeleted, AvatarURL: avatarURL(r.PersonID, r.PersonAvatar)}
 	}
 	return c
 }
@@ -1573,7 +1573,7 @@ func (s *Service) Since(ctx context.Context, boardText string, seq int64) (Sync,
 			PreviewImage: r.PreviewImage, CommentCount: r.CommentCount, CreatedByName: r.CreatedByName,
 			Style: r.Style, Locked: r.Locked, GroupIds: r.GroupIds,
 			PersonID: r.PersonID, PersonName: r.PersonName, PersonTitle: r.PersonTitle, PersonDivision: r.PersonDivision,
-			PersonActive: r.PersonActive, PersonAvatar: r.PersonAvatar,
+			PersonActive: r.PersonActive, PersonDeleted: r.PersonDeleted, PersonAvatar: r.PersonAvatar,
 		}))
 	}
 	conns, err := q.ListWbConnectorsSince(ctx, sqlc.ListWbConnectorsSinceParams{BoardID: b, Seq: seq})

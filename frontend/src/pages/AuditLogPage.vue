@@ -117,7 +117,7 @@ onMounted(async () => {
   void load()
   // Daftar pengguna dan divisi hanya pelengkap filter dan teks; kalau gagal, audit log tetap tampil.
   try {
-    ;[users.value, divisions.value] = await Promise.all([listUsers(), listDivisions()])
+    ;[users.value, divisions.value] = await Promise.all([listUsers(), listDivisions({ withDeleted: true })])
   } catch {
     users.value = []
   }
@@ -158,7 +158,9 @@ const pagerButton =
         <label for="audit-division" class="sr-only">Divisi pelaku</label>
         <select id="audit-division" v-model="divisionFilter" :class="filterControl">
           <option value="">Semua divisi</option>
-          <option v-for="d in divisions" :key="d.id" :value="d.id">{{ d.name }}</option>
+          <option v-for="d in divisions.filter((x) => !x.deleted)" :key="d.id" :value="d.id">
+            {{ d.name }}
+          </option>
           <option value="none">Tanpa divisi</option>
         </select>
       </div>

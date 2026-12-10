@@ -35,6 +35,8 @@ var (
 	// ErrServiceNoSet: akun layanan tidak mengubah penanda siapa pun (revisi 61).
 	ErrServiceNoSet = errors.New("akun layanan tidak bisa mengubah penanda akun layanan")
 	ErrLastKeeper   = errors.New("harus ada minimal satu Direksi atau Admin manusia aktif")
+	// ErrServiceNoDelete: hapus tidak bisa dipulihkan dari UI, jadi hanya manusia yang menghapus (revisi 66).
+	ErrServiceNoDelete = errors.New("akun layanan tidak bisa menghapus data")
 )
 
 // ValidationError membawa pesan yang aman ditampilkan langsung ke pengguna. Field diisi bila galatnya milik
@@ -153,6 +155,11 @@ func CanManage(actor Actor, id int64, role access.Role, service bool) bool {
 // CanSetService: sama, untuk menu penanda akun layanan.
 func CanSetService(actor Actor, id int64, role access.Role, service bool) bool {
 	return access.CanSetService(actor.subject(), access.Account{ID: id, Role: role, Service: service})
+}
+
+// CanDelete: menu Hapus akun (revisi 66). Akun nonaktif yang boleh dikelola, bukan akun layanan, oleh manusia.
+func CanDelete(actor Actor, id int64, role access.Role, service, active bool) bool {
+	return !actor.Service && !service && !active && CanManage(actor, id, role, service)
 }
 
 func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (int64, error) {
@@ -340,6 +347,41 @@ func (s *Service) SetActive(ctx context.Context, actor Actor, id int64, active b
 	})
 }
 
+// Delete menandai akun nonaktif sebagai dihapus (revisi 66, docs/hapus.md). Barisnya tetap, jadi riwayat utuh dan
+// username tidak bisa dipakai lagi. confirm harus sama dengan username, juga untuk pemanggil API.
+func (s *Service) Delete(ctx context.Context, actor Actor, id int64, confirm string) error {
+	if actor.Service {
+		return ErrServiceNoDelete
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		q := sqlc.New(tx)
+		u, keepers, err := guard(ctx, q, actor, id, true)
+		if err != nil {
+			return err
+		}
+		if u.IsActive {
+			return invalid("Nonaktifkan akun ini dulu sebelum menghapusnya.")
+		}
+		if u.IsService {
+			return invalid("Akun layanan tidak bisa dihapus.")
+		}
+		if !strings.EqualFold(strings.TrimSpace(confirm), u.Username) {
+			return invalidField("confirm", "Ketik username "+u.Username+" persis untuk menghapus.")
+		}
+		// Akun yang dihapus selalu nonaktif, jadi tidak pernah dihitung penjaga; pagar ini menjaga aturannya tetap
+		// berlaku tanpa bergantung pada aturan nonaktif.
+		if keepers == 0 {
+			return ErrLastKeeper
+		}
+		if err := q.MarkUserDeleted(ctx, sqlc.MarkUserDeletedParams{ID: id, ActorID: pgtype.Int8{Int64: actor.ID, Valid: true}}); err != nil {
+			return err
+		}
+		return record(ctx, q, actor, "user_deleted", id, map[string]any{
+			"name": u.Name, "username": u.Username, "role": u.Role, "division_id": ptrOf(u.DivisionID),
+		}, nil)
+	})
+}
+
 // ResetPassword memasang password sementara, membuka kunci, dan mengakhiri semua sesi akun itu.
 // Password tidak pernah ikut dicatat di audit log.
 func (s *Service) ResetPassword(ctx context.Context, actor Actor, id int64, password string) error {
@@ -514,7 +556,18 @@ func validateName(name string) error {
 	if utf8.RuneCountInString(name) > 100 {
 		return invalid("Nama maksimal 100 karakter.")
 	}
+	if HasDeletedMark(name) {
+		return invalid(DeletedMarkMessage)
+	}
 	return nil
+}
+
+// DeletedMarkMessage: tanda (dihapus) dipasang database pada data yang dihapus (revisi 66), jadi nama hidup tidak
+// boleh memakainya supaya tidak menyamar sebagai data terhapus.
+const DeletedMarkMessage = "Nama tidak boleh diakhiri \"(dihapus)\"."
+
+func HasDeletedMark(name string) bool {
+	return strings.HasSuffix(strings.ToLower(strings.TrimSpace(name)), "(dihapus)")
 }
 
 func validatePassword(p string) error {

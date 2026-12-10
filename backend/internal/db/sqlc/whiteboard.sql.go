@@ -162,7 +162,7 @@ func (q *Queries) GetWbActivityToMerge(ctx context.Context, arg GetWbActivityToM
 
 const getWbBoard = `-- name: GetWbBoard :one
 SELECT id, is_root, parent_id, title, seq, version, updated_at, is_template
-FROM wb_boards WHERE id = $1 AND deleted_at IS NULL
+FROM wb_boards WHERE id = $1 AND deleted_at IS NULL AND NOT division_deleted(division_id)
 `
 
 type GetWbBoardRow struct {
@@ -194,7 +194,7 @@ func (q *Queries) GetWbBoard(ctx context.Context, id pgtype.UUID) (GetWbBoardRow
 
 const getWbBoardForUpdate = `-- name: GetWbBoardForUpdate :one
 SELECT id, is_root, parent_id, title, seq, version
-FROM wb_boards WHERE id = $1 AND deleted_at IS NULL
+FROM wb_boards WHERE id = $1 AND deleted_at IS NULL AND NOT division_deleted(division_id)
 FOR UPDATE
 `
 
@@ -225,7 +225,7 @@ const getWbBoardScope = `-- name: GetWbBoardScope :one
 
 SELECT b.division_id, b.is_root, b.is_division_home, coalesce(d.name, '')::text AS division_name
 FROM wb_boards b LEFT JOIN divisions d ON d.id = b.division_id
-WHERE b.id = $1 AND b.deleted_at IS NULL
+WHERE b.id = $1 AND b.deleted_at IS NULL AND d.deleted_at IS NULL
 `
 
 type GetWbBoardScopeRow struct {
@@ -265,7 +265,7 @@ SELECT c.id, c.board_id, c.kind, c.ref_board_id, c.x, c.y, c.w, c.h, c.z, c.colo
        (SELECT count(*) FROM wb_comments m WHERE m.card_id = c.id AND m.deleted_at IS NULL)::bigint AS comment_count,
        coalesce(cu.name, '')::text AS created_by_name,
        coalesce(pu.id, 0)::bigint AS person_id, coalesce(pu.name, '')::text AS person_name, pu.job_title AS person_title,
-       coalesce(pd.name, '')::text AS person_division, coalesce(pu.is_active, false)::bool AS person_active,
+       coalesce(pd.name, '')::text AS person_division, coalesce(pu.is_active, false)::bool AS person_active, (pu.deleted_at IS NOT NULL)::bool AS person_deleted,
        pu.avatar_id AS person_avatar
 FROM wb_cards c
 LEFT JOIN wb_boards rb ON rb.id = c.ref_board_id
@@ -275,6 +275,8 @@ LEFT JOIN users cu ON cu.id = c.created_by
 LEFT JOIN users pu ON c.kind = 'person' AND pu.id = (c.content->>'user_id')::bigint
 LEFT JOIN divisions pd ON pd.id = pu.division_id
 WHERE c.id = $1 AND c.deleted_at IS NULL
+  -- Kartu papan yang menunjuk papan divisi terhapus disembunyikan (revisi 66); papannya sendiri tidak disentuh.
+  AND NOT (c.kind = 'board' AND division_deleted(rb.division_id))
 `
 
 type GetWbCardRow struct {
@@ -324,6 +326,7 @@ type GetWbCardRow struct {
 	PersonTitle        pgtype.Text
 	PersonDivision     string
 	PersonActive       bool
+	PersonDeleted      bool
 	PersonAvatar       pgtype.UUID
 }
 
@@ -378,6 +381,7 @@ func (q *Queries) GetWbCard(ctx context.Context, id pgtype.UUID) (GetWbCardRow, 
 		&i.PersonTitle,
 		&i.PersonDivision,
 		&i.PersonActive,
+		&i.PersonDeleted,
 		&i.PersonAvatar,
 	)
 	return i, err
@@ -523,7 +527,8 @@ func (q *Queries) GetWbFile(ctx context.Context, id pgtype.UUID) (GetWbFileRow, 
 }
 
 const getWbPerson = `-- name: GetWbPerson :one
-SELECT u.id, u.name, u.job_title, u.division_id, COALESCE(d.name, '')::text AS division_name, u.is_active, u.avatar_id
+SELECT u.id, u.name, u.job_title, u.division_id, COALESCE(d.name, '')::text AS division_name, u.is_active, u.avatar_id,
+       (u.deleted_at IS NOT NULL)::bool AS deleted
 FROM users u
 LEFT JOIN divisions d ON d.id = u.division_id
 WHERE u.id = $1
@@ -537,6 +542,7 @@ type GetWbPersonRow struct {
 	DivisionName string
 	IsActive     bool
 	AvatarID     pgtype.UUID
+	Deleted      bool
 }
 
 func (q *Queries) GetWbPerson(ctx context.Context, id int64) (GetWbPersonRow, error) {
@@ -550,6 +556,7 @@ func (q *Queries) GetWbPerson(ctx context.Context, id int64) (GetWbPersonRow, er
 		&i.DivisionName,
 		&i.IsActive,
 		&i.AvatarID,
+		&i.Deleted,
 	)
 	return i, err
 }
@@ -1091,7 +1098,8 @@ func (q *Queries) ListWbBoardDivisions(ctx context.Context, ids []pgtype.UUID) (
 }
 
 const listWbBoards = `-- name: ListWbBoards :many
-SELECT id, title, parent_id, is_root, division_id FROM wb_boards WHERE deleted_at IS NULL ORDER BY lower(title), id
+SELECT id, title, parent_id, is_root, division_id FROM wb_boards
+WHERE deleted_at IS NULL AND NOT division_deleted(division_id) ORDER BY lower(title), id
 `
 
 type ListWbBoardsRow struct {
@@ -1165,7 +1173,7 @@ SELECT c.id, c.board_id, c.kind, c.ref_board_id, c.x, c.y, c.w, c.h, c.z, c.colo
        (SELECT count(*) FROM wb_comments m WHERE m.card_id = c.id AND m.deleted_at IS NULL)::bigint AS comment_count,
        coalesce(cu.name, '')::text AS created_by_name,
        coalesce(pu.id, 0)::bigint AS person_id, coalesce(pu.name, '')::text AS person_name, pu.job_title AS person_title,
-       coalesce(pd.name, '')::text AS person_division, coalesce(pu.is_active, false)::bool AS person_active,
+       coalesce(pd.name, '')::text AS person_division, coalesce(pu.is_active, false)::bool AS person_active, (pu.deleted_at IS NOT NULL)::bool AS person_deleted,
        pu.avatar_id AS person_avatar
 FROM wb_cards c
 LEFT JOIN wb_boards rb ON rb.id = c.ref_board_id
@@ -1175,6 +1183,8 @@ LEFT JOIN users cu ON cu.id = c.created_by
 LEFT JOIN users pu ON c.kind = 'person' AND pu.id = (c.content->>'user_id')::bigint
 LEFT JOIN divisions pd ON pd.id = pu.division_id
 WHERE c.board_id = $1 AND c.deleted_at IS NULL
+  -- Kartu papan yang menunjuk papan divisi terhapus disembunyikan (revisi 66); papannya sendiri tidak disentuh.
+  AND NOT (c.kind = 'board' AND division_deleted(rb.division_id))
 ORDER BY c.z, c.created_at, c.id
 `
 
@@ -1225,6 +1235,7 @@ type ListWbCardsRow struct {
 	PersonTitle        pgtype.Text
 	PersonDivision     string
 	PersonActive       bool
+	PersonDeleted      bool
 	PersonAvatar       pgtype.UUID
 }
 
@@ -1286,6 +1297,7 @@ func (q *Queries) ListWbCards(ctx context.Context, boardID pgtype.UUID) ([]ListW
 			&i.PersonTitle,
 			&i.PersonDivision,
 			&i.PersonActive,
+			&i.PersonDeleted,
 			&i.PersonAvatar,
 		); err != nil {
 			return nil, err
@@ -1383,7 +1395,7 @@ SELECT c.id, c.board_id, c.kind, c.ref_board_id, c.x, c.y, c.w, c.h, c.z, c.colo
        (SELECT count(*) FROM wb_comments m WHERE m.card_id = c.id AND m.deleted_at IS NULL)::bigint AS comment_count,
        coalesce(cu.name, '')::text AS created_by_name,
        coalesce(pu.id, 0)::bigint AS person_id, coalesce(pu.name, '')::text AS person_name, pu.job_title AS person_title,
-       coalesce(pd.name, '')::text AS person_division, coalesce(pu.is_active, false)::bool AS person_active,
+       coalesce(pd.name, '')::text AS person_division, coalesce(pu.is_active, false)::bool AS person_active, (pu.deleted_at IS NOT NULL)::bool AS person_deleted,
        pu.avatar_id AS person_avatar,
        (c.deleted_at IS NOT NULL)::bool AS deleted
 FROM wb_cards c
@@ -1394,6 +1406,8 @@ LEFT JOIN users cu ON cu.id = c.created_by
 LEFT JOIN users pu ON c.kind = 'person' AND pu.id = (c.content->>'user_id')::bigint
 LEFT JOIN divisions pd ON pd.id = pu.division_id
 WHERE c.board_id = $1 AND c.seq > $2
+  -- Kartu papan yang menunjuk papan divisi terhapus disembunyikan (revisi 66); papannya sendiri tidak disentuh.
+  AND NOT (c.kind = 'board' AND division_deleted(rb.division_id))
 ORDER BY c.seq, c.id
 `
 
@@ -1449,6 +1463,7 @@ type ListWbCardsSinceRow struct {
 	PersonTitle        pgtype.Text
 	PersonDivision     string
 	PersonActive       bool
+	PersonDeleted      bool
 	PersonAvatar       pgtype.UUID
 	Deleted            bool
 }
@@ -1512,6 +1527,7 @@ func (q *Queries) ListWbCardsSince(ctx context.Context, arg ListWbCardsSincePara
 			&i.PersonTitle,
 			&i.PersonDivision,
 			&i.PersonActive,
+			&i.PersonDeleted,
 			&i.PersonAvatar,
 			&i.Deleted,
 		); err != nil {
@@ -1876,9 +1892,11 @@ func (q *Queries) ListWbMissingHomes(ctx context.Context) ([]ListWbMissingHomesR
 }
 
 const listWbPeople = `-- name: ListWbPeople :many
-SELECT u.id, u.name, u.job_title, u.division_id, COALESCE(d.name, '')::text AS division_name, u.is_active, u.avatar_id
+SELECT u.id, u.name, u.job_title, u.division_id, COALESCE(d.name, '')::text AS division_name, u.is_active, u.avatar_id,
+       (u.deleted_at IS NOT NULL)::bool AS deleted
 FROM users u
 LEFT JOIN divisions d ON d.id = u.division_id
+WHERE u.deleted_at IS NULL
 ORDER BY u.is_active DESC, lower(u.name), u.id
 `
 
@@ -1890,6 +1908,7 @@ type ListWbPeopleRow struct {
 	DivisionName string
 	IsActive     bool
 	AvatarID     pgtype.UUID
+	Deleted      bool
 }
 
 // Daftar alat Tim (revisi 51): pengguna aktif dan nonaktif. Kolom dipilih satu per satu supaya username, peran,
@@ -1911,6 +1930,7 @@ func (q *Queries) ListWbPeople(ctx context.Context) ([]ListWbPeopleRow, error) {
 			&i.DivisionName,
 			&i.IsActive,
 			&i.AvatarID,
+			&i.Deleted,
 		); err != nil {
 			return nil, err
 		}
@@ -1972,7 +1992,7 @@ const listWbTemplates = `-- name: ListWbTemplates :many
 SELECT b.id, b.title, b.parent_id,
        (SELECT count(*) FROM wb_cards k WHERE k.board_id = b.id AND k.deleted_at IS NULL)::bigint AS cards
 FROM wb_boards b
-WHERE b.is_template AND b.deleted_at IS NULL
+WHERE b.is_template AND b.deleted_at IS NULL AND NOT division_deleted(b.division_id)
 ORDER BY lower(b.title), b.id
 `
 
@@ -2015,7 +2035,7 @@ SELECT b.id, b.title, b.parent_id, b.deleted_at, b.deleted_batch, u.name AS dele
 FROM wb_boards b
 JOIN users u ON u.id = b.deleted_by
 LEFT JOIN wb_boards p ON p.id = b.parent_id
-WHERE b.deleted_at IS NOT NULL
+WHERE b.deleted_at IS NOT NULL AND NOT division_deleted(b.division_id)
 ORDER BY b.deleted_at DESC, b.id
 `
 
@@ -2067,7 +2087,7 @@ SELECT c.id, c.kind, c.plain, c.board_id, c.deleted_at, c.deleted_batch, u.name 
 FROM wb_cards c
 JOIN users u ON u.id = c.deleted_by
 JOIN wb_boards b ON b.id = c.board_id
-WHERE c.deleted_at IS NOT NULL
+WHERE c.deleted_at IS NOT NULL AND NOT division_deleted(b.division_id)
 ORDER BY c.deleted_at DESC, c.id
 `
 
@@ -2119,7 +2139,7 @@ SELECT n.deleted_batch, n.deleted_at, n.board_id, u.name AS deleted_by_name, b.t
 FROM wb_connectors n
 JOIN users u ON u.id = n.deleted_by
 JOIN wb_boards b ON b.id = n.board_id
-WHERE n.deleted_at IS NOT NULL
+WHERE n.deleted_at IS NOT NULL AND NOT division_deleted(b.division_id)
 `
 
 type ListWbTrashConnectorsRow struct {
@@ -2525,7 +2545,7 @@ func (q *Queries) RestoreWbConnectors(ctx context.Context, arg RestoreWbConnecto
 const searchWbBoards = `-- name: SearchWbBoards :many
 SELECT b.id, b.title, b.parent_id
 FROM wb_boards b
-WHERE b.deleted_at IS NULL AND NOT b.is_root AND b.title ILIKE '%' || $1::text || '%'
+WHERE b.deleted_at IS NULL AND NOT b.is_root AND NOT division_deleted(b.division_id) AND b.title ILIKE '%' || $1::text || '%'
 ORDER BY lower(b.title), b.id
 LIMIT 50
 `
@@ -2568,14 +2588,14 @@ WITH hits AS (
   -- Kartu orang dicari lewat nama terkini penggunanya (revisi 51), karena namanya tidak disalin ke kartu.
   SELECT c.id FROM users u
   JOIN wb_cards c ON c.kind = 'person' AND c.deleted_at IS NULL AND (c.content->>'user_id')::bigint = u.id
-  WHERE u.name ILIKE '%' || $1::text || '%'
+  WHERE u.deleted_at IS NULL AND u.name ILIKE '%' || $1::text || '%'
 )
 SELECT c.id, c.board_id, c.kind,
        (CASE WHEN c.kind = 'person' THEN coalesce(pu.name, '') ELSE c.plain END)::text AS plain,
        coalesce(lp.title, '')::text AS preview_title
 FROM hits
 JOIN wb_cards c ON c.id = hits.id
-JOIN wb_boards b ON b.id = c.board_id AND b.deleted_at IS NULL
+JOIN wb_boards b ON b.id = c.board_id AND b.deleted_at IS NULL AND NOT division_deleted(b.division_id)
 LEFT JOIN wb_link_previews lp ON c.kind = 'link' AND lp.id = nullif(c.content->>'preview_id', '')::uuid
 LEFT JOIN users pu ON c.kind = 'person' AND pu.id = (c.content->>'user_id')::bigint
 ORDER BY c.updated_at DESC, c.id
@@ -2682,7 +2702,7 @@ func (q *Queries) SoftDeleteWbComment(ctx context.Context, arg SoftDeleteWbComme
 const syncWbHomeTitles = `-- name: SyncWbHomeTitles :many
 UPDATE wb_boards b SET title = d.name, version = b.version + 1
 FROM divisions d
-WHERE b.is_division_home AND b.division_id = d.id AND b.title <> d.name AND b.deleted_at IS NULL
+WHERE b.is_division_home AND b.division_id = d.id AND b.title <> d.name AND b.deleted_at IS NULL AND d.deleted_at IS NULL
 RETURNING b.id, b.parent_id
 `
 

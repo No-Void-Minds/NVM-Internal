@@ -243,7 +243,7 @@ watch(current, async (c, old) => {
               </dd>
             </dl>
             <p
-              v-if="!state.person.is_active"
+              v-if="!state.person.is_active && !state.person.deleted"
               class="mt-3 inline-flex items-center gap-1.5 rounded-chip border border-line px-2 py-0.5 text-sm text-ink-muted"
             >
               <svg

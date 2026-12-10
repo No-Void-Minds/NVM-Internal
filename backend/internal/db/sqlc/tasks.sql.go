@@ -646,7 +646,7 @@ func (q *Queries) ListTaskHistory(ctx context.Context, taskID string) ([]ListTas
 }
 
 const listTaskLabels = `-- name: ListTaskLabels :many
-SELECT tl.task_id, l.id, l.name, l.color, l.is_active
+SELECT tl.task_id, l.id, l.name, l.color, l.is_active, (l.deleted_at IS NOT NULL)::bool AS deleted
 FROM task_labels tl
 JOIN labels l ON l.id = tl.label_id
 WHERE tl.task_id = ANY($1::text[])
@@ -659,6 +659,7 @@ type ListTaskLabelsRow struct {
 	Name     string
 	Color    string
 	IsActive bool
+	Deleted  bool
 }
 
 func (q *Queries) ListTaskLabels(ctx context.Context, taskIds []string) ([]ListTaskLabelsRow, error) {
@@ -676,6 +677,7 @@ func (q *Queries) ListTaskLabels(ctx context.Context, taskIds []string) ([]ListT
 			&i.Name,
 			&i.Color,
 			&i.IsActive,
+			&i.Deleted,
 		); err != nil {
 			return nil, err
 		}

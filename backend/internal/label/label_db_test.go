@@ -116,3 +116,62 @@ func TestLabelPerDivisi(t *testing.T) {
 		t.Errorf("manajer menonaktifkan label divisinya: %v", err)
 	}
 }
+
+// Revisi 66: label nonaktif dihapus dengan penanda; tetap menempel di task lama dengan nama bertanda, hilang dari
+// daftar, dan namanya boleh dipakai lagi.
+func TestHapusLabel(t *testing.T) {
+	pool := testdb.Pool(t)
+	ctx := context.Background()
+	svc := NewService(pool)
+	mk := testdb.Division(t, pool, "Marketing", true)
+	admin := testdb.User(t, pool, "admin.a", "admin", 0, true)
+	actor := audit.Actor{ID: admin}
+	subj := access.Subject{ID: admin, Role: access.RoleAdmin}
+
+	id, err := svc.Create(ctx, actor, subj, Input{Name: "Promo", Color: Palette[0]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO tasks (title, urgency, division_id, requested_by) VALUES ('Poster', 'low', $1, $2)`, mk, admin); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO task_labels (task_id, label_id) VALUES ('T-0001', $1)`, id); err != nil {
+		t.Fatal(err)
+	}
+	var v *apperr.Validation
+	if err := svc.Delete(ctx, actor, subj, id, "Promo"); !errors.As(err, &v) {
+		t.Fatalf("label aktif: err %v, mau Validation", err)
+	}
+	if err := svc.SetActive(ctx, actor, subj, id, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Delete(ctx, actor, access.Subject{ID: admin, Role: access.RoleManager, Service: true}, id, "Promo"); !errors.Is(err, ErrServiceNoDelete) {
+		t.Fatalf("akun layanan: err %v, mau ErrServiceNoDelete", err)
+	}
+	if err := svc.Delete(ctx, actor, subj, id, "promo"); !errors.As(err, &v) {
+		t.Fatalf("ketik ulang salah: err %v, mau Validation", err)
+	}
+	if err := svc.Delete(ctx, actor, subj, id, "Promo"); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := svc.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 0 {
+		t.Fatalf("label terhapus masih di daftar: %+v", rows)
+	}
+	var name string
+	if err := pool.QueryRow(ctx, `SELECT l.name FROM task_labels tl JOIN labels l ON l.id = tl.label_id WHERE tl.task_id = 'T-0001'`).Scan(&name); err != nil || name != "Promo (dihapus)" {
+		t.Fatalf("label di task lama %q (err %v)", name, err)
+	}
+	if err := svc.SetActive(ctx, actor, subj, id, true); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("aktifkan label terhapus: err %v, mau ErrNotFound", err)
+	}
+	if _, err := svc.Create(ctx, actor, subj, Input{Name: "promo", Color: Palette[1]}); err != nil {
+		t.Fatalf("nama label terhapus dipakai lagi: %v", err)
+	}
+	if _, err := svc.Create(ctx, actor, subj, Input{Name: "Ads (dihapus)", Color: Palette[1]}); !errors.As(err, &v) {
+		t.Fatalf("nama bertanda dihapus: err %v, mau Validation", err)
+	}
+}

@@ -674,7 +674,9 @@ ls ~/latihan-nvm 2>&1 | head -n 1                                               
 
 ### Daftar periksa rilis revisi 63 dan 64
 
-Rilis ini menaikkan migrasi 000032 sampai 000036. Migrasi 000037 (membuang `org_migration_backup`) sengaja tidak ikut: cadangan itu yang dipakai migrasi turun bila harus mundur di hari-hari pertama. 000037 dibuat di rilis tersendiri setelah sekitar dua minggu stabil (`docs/organisasi.md` bagian 5 dan 8).
+Sudah dirilis 2026-12-09; produksi di versi 36. Daftar ini disimpan sebagai catatan.
+
+Rilis ini menaikkan migrasi 000032 sampai 000036. Migrasi pembuang `org_migration_backup` (dulu dipesan 000037, sekarang 000038 karena revisi 66) sengaja tidak ikut: cadangan itu yang dipakai migrasi turun bila harus mundur di hari-hari pertama. Pembuangnya dibuat di rilis tersendiri setelah sekitar dua minggu stabil (`docs/organisasi.md` bagian 5 dan 8).
 
 Sebelum rilis:
 
@@ -703,6 +705,26 @@ Sesudah rilis:
 - [ ] Header `/sw.js` di 127.0.0.1:8094 dan lewat Cloudflare: `cache-control: no-cache`, `cf-cache-status` bukan HIT; aset lain tetap seperti sebelumnya (bagian 12 "Cek jaringan keluar dan service worker").
 - [ ] Uji push manual di Chrome, Edge, dan Firefox (bagian 12 "Uji di perangkat nyata"): muncul di Notification Center saat tab tertutup, klik membuka task, Matikan menghentikan notifikasi.
 - [ ] Pengingat dinyalakan (`NOTIF_REMINDER=on`) hanya setelah tim dikabari dan task lama dirapikan (bagian 12 "Rilis pertama revisi 64", langkah 3 sampai 5).
+
+### Daftar periksa rilis revisi 66 (hapus data nonaktif)
+
+Rilis ini menaikkan 000037 saja (produksi 36 ke 37). Grants tidak berubah: hapus memakai `UPDATE` dengan penanda `deleted_at`, jadi daftar DELETE tetap lima belas tabel. Migrasi menulis ulang tabel `users`, `divisions`, dan `labels` (puluhan baris, selesai dalam milidetik) dan mengunci ketiganya sebentar.
+
+- [ ] Job CI `pra-deploy` commit target hijau (termasuk `TestTurunNaik000037`).
+- [ ] `./deploy/rilis.sh --uji`, lalu `./deploy/rilis.sh`. Ringkasan menyebut migrasi 000037 saja, tanpa 000038. Versi produksi sesudahnya 37, tidak dirty; keluaran grants tetap lima belas tabel DELETE.
+- [ ] Sesudah rilis: halaman Pengguna, Pengaturan, dan Audit log terbuka tanpa galat; nama di riwayat tidak berubah (belum ada yang dihapus).
+
+Memulihkan data yang terhapus (tidak ada tombolnya di UI). Jalankan sebagai `nvm_internal_migrator` di `psql`; data kembali sebagai nonaktif, lalu diaktifkan lewat UI bila perlu:
+
+```sql
+-- Akun
+UPDATE users SET deleted_at = NULL, deleted_by = NULL WHERE id = <id>;
+-- Divisi (label yang ikut terhapus bersamanya dipulihkan terpisah, lihat audit label_deleted dengan with_division)
+UPDATE divisions SET deleted_at = NULL, deleted_by = NULL WHERE id = <id>;
+UPDATE labels SET deleted_at = NULL, deleted_by = NULL WHERE id = <id>;
+```
+
+Divisi dan label yang namanya sudah dipakai lagi ditolak indeks unik (`*_name_lower_key`); ganti dulu nama salah satunya (`UPDATE ... SET raw_name = ...`). Pemulihan tidak tercatat di audit log, jadi catat alasannya di catatan rilis.
 
 ### Darurat (manual)
 
@@ -748,6 +770,8 @@ docker run --rm --network "$PG_NETWORK" -v "$PWD/backend/migrations:/migrations:
 # Migrasi 000031 (revisi 60, akun layanan) hanya menambah kolom is_service di users: 10-grants.sql TIDAK perlu
 # dijalankan ulang (hak pada users berlaku per tabel). Akun cocom dibuat Admin lewat halaman Pengguna sesudah rilis,
 # lalu "Jadikan akun layanan (AI)"; tidak ada akun di seed atau migrasi.
+# Migrasi 000037 (revisi 66, hapus data nonaktif) hanya mengubah kolom users, divisions, dan labels: 10-grants.sql
+# TIDAK perlu dijalankan ulang, dan daftar DELETE tetap lima belas tabel.
 docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d --build
 curl -s http://127.0.0.1:8094/api/health
 ```

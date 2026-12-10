@@ -12,7 +12,7 @@ func (f fixture) label(t *testing.T, name string, division *int64, active bool) 
 	t.Helper()
 	var id int64
 	if err := f.pool.QueryRow(context.Background(),
-		`INSERT INTO labels (name, color, division_id, is_active) VALUES ($1, '#E6E1D7', $2, $3) RETURNING id`,
+		`INSERT INTO labels (raw_name, color, division_id, is_active) VALUES ($1, '#E6E1D7', $2, $3) RETURNING id`,
 		name, division, active).Scan(&id); err != nil {
 		t.Fatal(err)
 	}

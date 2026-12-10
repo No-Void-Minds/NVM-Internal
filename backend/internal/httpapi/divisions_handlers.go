@@ -4,13 +4,18 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+
+	"nvm-internal/internal/access"
 )
 
 type divisionItem struct {
 	ID          int64  `json:"id"`
 	Name        string `json:"name"`
 	IsActive    bool   `json:"is_active"`
+	Deleted     bool   `json:"deleted"`
 	ActiveUsers int32  `json:"active_users"`
+	// CanDelete (revisi 66): divisi nonaktif, pelaku pengelola divisi manusia. Syarat akun dan task dicek saat hapus.
+	CanDelete bool `json:"can_delete"`
 }
 
 // listDivisions terbuka untuk semua akun yang sudah masuk, karena daftar divisi dipakai
@@ -21,9 +26,12 @@ func (s *Server) listDivisions(c *gin.Context) {
 		s.internalError(c, err)
 		return
 	}
+	subj := subjectOf(currentUser(c))
+	manages := access.CanManageDivisions(subj) && !subj.Service
 	items := make([]divisionItem, 0, len(rows))
 	for _, r := range rows {
-		items = append(items, divisionItem{ID: r.ID, Name: r.Name, IsActive: r.IsActive, ActiveUsers: r.ActiveUsers})
+		items = append(items, divisionItem{ID: r.ID, Name: r.Name, IsActive: r.IsActive, Deleted: r.Deleted,
+			ActiveUsers: r.ActiveUsers, CanDelete: manages && !r.IsActive && !r.Deleted})
 	}
 	c.JSON(http.StatusOK, gin.H{"divisions": items})
 }
@@ -75,4 +83,20 @@ func (s *Server) setDivisionActive(active bool) gin.HandlerFunc {
 		}
 		c.Status(http.StatusNoContent)
 	}
+}
+
+func (s *Server) deleteDivision(c *gin.Context) {
+	id, ok := pathID(c)
+	if !ok {
+		return
+	}
+	confirm, ok := bindDelete(c)
+	if !ok {
+		return
+	}
+	if err := s.accounts.DeleteDivision(c.Request.Context(), s.actor(c), id, confirm); err != nil {
+		s.writeAccountError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
 }

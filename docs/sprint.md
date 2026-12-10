@@ -2046,11 +2046,32 @@ Audit operasi garis (sebelum revisi 55):
 
 **Hasil:** revisi 58 selesai, dirilis ke produksi 2026-12-01 bersama 57a sampai 57d1, commit `ac1cb3a`; migrasi produksi di versi 30, grants tidak berubah.
 
+## Sprint 12x: Hapus data nonaktif (revisi 66)
+
+**Tujuan:** akun, divisi, dan label yang sudah nonaktif bisa dihapus: hilang dari semua daftar, pilihan, filter, dan pencarian untuk selamanya, sementara riwayat lama tetap utuh dengan nama bertanda "(dihapus)". Tanpa tombol pulihkan di UI. Rancangan di `docs/hapus.md`. Dikerjakan sebelum M1 revisi 65.
+
+- [x] S12x-H0 Rancangan data dan migrasi `docs/hapus.md`, tanpa kode. Disetujui Rifky 2026-12-10 dengan koreksi (tanpa hapus permanen, grants tetap, O6 sudah dirilis).
+- [x] S12x-H1 Migrasi 000037 (`raw_name`, `name` turunan, `deleted_at`, `deleted_by`, indeks unik parsial divisi dan label, fungsi `division_deleted`), query tulis ke `raw_name`, filter daftar; pembuang `org_migration_backup` jadi 000038 di dokumen. Grants tidak berubah. `TestTurunNaik000037` di DB test.
+- [x] S12x-H2 Service dan rute `POST .../delete` (pagar level, akun layanan, keeper, ketik ulang, syarat divisi, label ikut, papan divisi tersembunyi, 404 untuk aksi pada data terhapus). `TestHapusAkun`, `TestHapusDivisi`, `TestHapusLabel`, `TestPapanDivisiTerhapusTersembunyi`.
+- [ ] S12x-H3 UI hapus di Pengguna, Divisi, dan Label (`DeleteDialog`), tanda "(dihapus)" tanpa "(nonaktif)" bertumpuk, teks audit. Kode dan unit test selesai; E2E `scripts/e2e/uji-r66.mjs` menunggu DB dev versi 37.
+
+**Keputusan:**
+- Hapus memakai penanda `deleted_at` dan `deleted_by`, tidak pernah membuang baris. Kolom `name` jadi kolom turunan dari `raw_name` yang otomatis bertanda " (dihapus)", jadi riwayat di semua join menampilkan tanda tanpa query baca diubah. Yang dihapus pasti nonaktif (CHECK), jadi login, sesi, dan daftar yang menyaring `is_active` ikut menolaknya.
+- Hanya data nonaktif yang bisa dihapus. Konfirmasi dicek server: username tanpa beda huruf besar dan kecil, nama divisi dan label sama persis setelah `btrim`. Salah: 400 "Ketik username X persis untuk menghapus."
+- Akun: pelaku mengikuti aturan level revisi 63 (`CanManageAccount`); akun sendiri, akun layanan, dan Direksi atau Admin manusia terakhir tidak bisa dihapus. Mematikan penanda layanan lalu menghapus dibolehkan.
+- Akun layanan (cocom) tidak bisa menghapus apa pun: 403.
+- Divisi: Direksi, Admin, Manajer. Ditolak selama masih punya akun yang belum dihapus, task belum Completed, atau seri berulang yang berjalan. Label divisinya ikut terhapus (audit `label_deleted` dengan `with_division`). Papan Whiteboard divisinya disembunyikan (404) tanpa isinya dibuang.
+- Label: pengelola label sekarang (`CanManageLabel`). Label terhapus tetap tampil "(dihapus)" di task lama dan bisa dilepas, tidak bisa dipasang.
+- Username akun terhapus tidak bisa dipakai lagi. Nama divisi dan label boleh (indeks unik parsial).
+- Nama berakhiran "(dihapus)" ditolak saat membuat atau mengganti nama.
+- Semua hapus tercatat di audit log (`user_deleted`, `division_deleted`, `label_deleted`). Tanpa tombol pulihkan; pemulihan lewat SQL di runbook bagian 10.
+- Menunggu jawaban Manajer: enam keputusan di `docs/hapus.md` bagian 8 (penolakan nama "(dihapus)", `GET /divisions` memuat divisi terhapus untuk Audit log, label terhapus bisa dilepas dari task, Tempat sampah papan tersembunyi, kartu orang terhapus tetap di papan, berkas papan tersembunyi masih bisa dibuka lewat alamatnya).
+
 ## Sprint 12w: Mobile (revisi 65)
 
 **Tujuan:** aplikasi nyaman dipakai dari HP oleh seluruh perusahaan, dengan mobile sebagai layout sendiri, bukan desktop yang dikecilkan. Audit, pola per halaman, PWA, detail sentuh, performa, dial, dan rencana tahap ada di `docs/mobile.md`. Desktop tidak boleh rusak: setiap tahap tetap diuji di 1024 dan 1280 px.
 
-- [ ] S12w-M0 Audit dan rancangan `docs/mobile.md`, tanpa kode. Audit 30 skenario di 320x568, 360x800, 390x844, dan 412x915 (emulasi sentuh, build produksi, tangkapan di luar repo) dan waktu muat dengan CPU 4x. Menunggu persetujuan Rifky dan jawaban pertanyaan di bagian 10.
+- [x] S12w-M0 Audit dan rancangan `docs/mobile.md`, tanpa kode. Audit 30 skenario di 320x568, 360x800, 390x844, dan 412x915 (emulasi sentuh, build produksi, tangkapan di luar repo) dan waktu muat dengan CPU 4x. Disetujui Rifky 2026-12-10; jawaban bagian 10 di Riwayat keputusan `docs/mobile.md`.
 - [ ] S12w-M1 Kerangka: bar bawah lima item, aksi utama di bawah, aturan dasar sentuh, isian 16 px di ponsel, lembar dengan footer di atas keyboard, PWA, code splitting per halaman.
 - [ ] S12w-M2 Task: papan, detail, Buat dan Ubah task, sub task, Arsip.
 - [ ] S12w-M3 Aktivitas dan Timeline.
@@ -2058,7 +2079,9 @@ Audit operasi garis (sebelum revisi 55):
 - [ ] S12w-M5 Pengguna, Pengaturan, Audit log, Profil, lonceng.
 - [ ] S12w-M6 Gerbang akhir, termasuk uji di HP Android dan iPhone oleh Rifky.
 
-**Keputusan:** belum ada. Usulan dan pertanyaan terbuka di `docs/mobile.md` bagian 4 dan 10; aturan yang disetujui dicatat di sini supaya Sprint 13 tahu apa yang diuji.
+**Keputusan:**
+- 2026-12-10 (Rifky): bar bawah Timeline, Task, Aktivitas, Whiteboard, Lainnya (Arsip ke Lainnya); ikon dari logo NVM di repo, dipotong ke tengah di latar polos dalam area aman maskable; nama "NVM Internal", `short_name` "NVM"; DIN tetap TTF; logo boleh dikecilkan; Whiteboard di ponsel lihat dan edit ringan; kartu Aktivitas dilipat satu baris dan terbuka dengan satu ketukan; uji perangkat Android dan iPhone iOS 16.4 ke atas. Rincian di Riwayat keputusan `docs/mobile.md`.
+- M1 menunggu revisi 66 (Sprint 12x) selesai.
 
 ## Sprint 12v: Notifikasi (revisi 64)
 
@@ -2120,7 +2143,7 @@ Audit operasi garis (sebelum revisi 55):
   - [x] O5-05 Akses Timeline dan Notes ke Staf mengikuti jawaban 7 (sudah sejak O3), diuji lewat form Pengguna oleh Manajer untuk Staf divisi lain.
   - [x] O5-06 Laporan akun uji `deploy/sql/laporan-akun-uji.sql` (runbook bagian 5); data uji dev `scripts/e2e/data-uji-o5.mjs` dan `scripts/data-uji-o5-hapus.sql`.
   - [x] O5-07 Test: `TestListFilterDivisi` (baru), `TestDeactivatedDivisionKeepsUsers` disesuaikan (ditolak selama ada akun aktif, boleh sesudahnya). `pra-deploy.sh` 311 PASS. E2E `uji-r63-o5.mjs` (1280 dan 360 px) 66 pemeriksaan hijau, kontras jumlah anggota 5,73:1; E2E menemukan nama dan jumlah di kepala kelompok tanpa spasi ("Marketing5 anggota", juga bagi pembaca layar), sudah diperbaiki. Regresi (sesi tersimpan, 8082 dan 5175, data uji O5 terpasang) dibanding run sebelum O5: `uji-r60.mjs` 51 dan 51, `uji-kunci.mjs` 48 dan 48, `uji-r63-o1.mjs` 52 menjadi 55, `uji-lebar.mjs` (360, 768, 1024, 1280) 290 menjadi 326, semuanya hijau. Tambahan o1 datang dari pemeriksaan "Manajer lain" yang hanya jalan bila ada Manajer aktif lain (sekarang ada Manajer UJI O5); tambahan uji-lebar dari halaman Pengguna, Pengaturan, dan Audit log untuk Manajer di empat lebar (36). Penyesuaian uji: o1 mencari "Tanpa divisi" di kepala kelompok, bukan di baris (perilaku O5); r60 mengirim divisi task untuk akun layanan (sudah merah sejak O2, aturan O2: akun tanpa divisi memilih divisi task); uji-lebar di bawah 768 px hanya memeriksa halaman utama Whiteboard karena sidebar alat papan baru ada mulai 768 (skrip semula untuk 768 dan 1024). Temuan lama, tidak diubah: menu baris yang baru ditutup masih memudar di belakang dialog Ubah sampai dialog ditutup (kosmetik).
-- [ ] S12u-O6 Gerbang akhir rilis revisi 63 dan 64 (migrasi 000032 sampai 000036; 000037 pembuang `org_migration_backup` ditunda ke rilis terpisah sekitar dua minggu sesudahnya, `docs/organisasi.md` bagian 5 dan 8).
+- [ ] S12u-O6 Gerbang akhir rilis revisi 63 dan 64 (migrasi 000032 sampai 000036; pembuang `org_migration_backup` (sekarang 000038, revisi 66) ditunda ke rilis terpisah sekitar dua minggu sesudahnya, `docs/organisasi.md` bagian 5 dan 8).
   - [x] O6-01 Gerbang penuh dari worktree bersih di 595fa25 (backend 8080 mati, DB dev versi 36): `pra-deploy.sh` 336 PASS, `check.sh` lolos tanpa warning, E2E 4.080 pemeriksaan tanpa gagal. uji13: wb1 107, wb2 380, wb3 188, wb4 83, wb5 52, createtask 45, centang 16, schedule 20, revision 28, subtaskform 18, subtaskresult 10, popover 27, todo 65, paste 17, completed 14, status 22, navbar 312, activity 179, activityfiles 22, chain 32, outputlinks 46, aktivitasmundur 32, timeline 62, beranda 13, akses 18. Revisi: r45 42, r46 48, r47 52, r48 29, r49 74, r50 67, r51 22, r52 55, r53 46, r54a 40, r54b 29, r54c 16, r54d 28, r54e 19, r54f 67, r55 72, r56 28, r57a 50, r57b 23, r57c 34, r57d1 28, r57d2 27, r57d3 14, r57d4 18, r57d5 26, r57d5b 37, r58 22, r60 51, r62 15, o1 55, o2 48, o3 58, o4 58, o5 66, n1 74, n2 67, n3 51, n4 25, csp 23, ajakan 76. Lain: uji-kursor 200, uji-kunci 48, uji-lebar (360, 768, 1024, 1280) 326, uji-restart 18. Perbaikan uji yang ditemukan gerbang (sudah dicommit): paste activityfiles mencari textarea di `main`, o2 menunggu tombol Ekspor hilang setelah ganti divisi, wbdobel dan fillRich menunggu focus editor.
   - [x] O6-02 uji-wss (Rifky, backend 8080 tanpa VAPID) menemukan 404 `GET /api/push/key` di console Chrome dan Edge. Diperbaiki: tanpa VAPID jawabannya 200 `{"enabled": false}` (`docs/notifikasi.md`). Ulang: ajakan 82, n1 74, n3 51, n4 25, csp 23, semua hijau.
   - [x] O6-03 uji-wss ulang oleh Rifky setelah perbaikan O6-02: lolos di Chrome, Edge, dan Firefox dengan galat console 0 (Safari tidak tersedia di Windows). Skema `ab` dihapus Rifky, DB dev tetap versi 36 bersih.
@@ -2462,10 +2485,11 @@ Masih terbuka: uji restart Windows di PC tim (S14-18), salinan backup ke luar VM
 | 63 | 2026-12-08 | Aplikasi untuk seluruh perusahaan: divisi sebagai tim, peran Direksi dan SPV, semua melihat semua divisi tetapi mengubah hanya divisinya, task tidak lintas divisi, Whiteboard Hub NVM dengan papan divisi, data lama ke Commerce. Tahap O0 (rancangan) dulu. Jawaban 13 pertanyaan dan O1 (peran Direksi dan SPV, aturan level, migrasi 000032) 2026-12-08 | Sprint 12u, `docs/organisasi.md` |
 | 64 | 2026-12-09 | Notifikasi: lonceng di navbar dengan realtime ke penerima, Web Push ke Notification Center lewat service worker dan VAPID, permintaan "Minta dicek" dan "Minta dihapus" dari PIC ke pembuat task dengan alasan wajib, notifikasi otomatis (jadi PIC, Ready, revisi, Completed), pengingat task terbengkalai yang bisa dimatikan. Dikerjakan sebelum O6 revisi 63. Tahap N0 (rancangan) dulu | Sprint 12v, `docs/notifikasi.md` |
 | 65 | 2026-12-10 | Mobile sebagai layout sendiri: nyaman satu tangan di HP untuk seluruh perusahaan (navigasi bawah, papan dan form untuk jempol, Aktivitas dan Timeline per hari, Whiteboard untuk melihat dan edit ringan, PWA dengan Web Push di iPhone, detail sentuh, performa). Desktop tetap diuji di 1024 dan 1280 px. Tahap M0 (audit dan rancangan) dulu | Sprint 12w, `docs/mobile.md` |
+| 66 | 2026-12-10 | Hapus untuk data yang sudah nonaktif (akun, divisi, label): konfirmasi mengetik nama atau username, tercatat di audit log, hilang dari semua daftar, pilihan, filter, dan pencarian, riwayat tetap utuh dengan tanda "(dihapus)", tanpa pulihkan di UI; tanpa hapus permanen (semua lewat penanda `deleted_at`, grants tetap, koreksi H0 2026-12-10); akun layanan dan Direksi atau Admin manusia terakhir tidak bisa dihapus; divisi hanya bila tanpa akun, papan divisinya disembunyikan. Dikerjakan sebelum M1 revisi 65, migrasi 000037 | Sprint 12x, `docs/hapus.md` |
 | 33b | 2026-11-20 | Poles tampilan kartu Aktivitas: tombol rantai pindah ke celah antar isian dan jadi ikon kecil tanpa bingkai, tombol mati tidak dirender, jam tersambung menyatu dengan jam kepalanya, status simpan punya baris tetap, Tambah berkas di sel tabel tanpa bingkai | Sprint 12c |
 | 5 | 2026-11-16 | NVM-Internal publik di `https://novoidminds.xyz`, bukan LAN-only. NVM Launcher (`https://dash.novoidminds.xyz`) dan Remotion Studio (`https://studio.novoidminds.xyz`) di PC tim dijaga Caddy forward_auth ke NVM-Internal, jadi hanya akun NVM-Internal yang sudah login yang bisa masuk | Sprint 12 (kode) dan 14 (pemasangan) |
 
-SRS v1.0 belum memuat keenam puluh lima revisi (revisi 5 di S14-17). SRS diperbarui sebelum UAT supaya checklist AC sesuai aplikasi.
+SRS v1.0 belum memuat keenam puluh enam revisi (revisi 5 di S14-17). SRS diperbarui sebelum UAT supaya checklist AC sesuai aplikasi.
 
 ## Menunggu jawaban Manajer
 

@@ -6,12 +6,14 @@ import RowMenu, { type MenuItem } from '../components/RowMenu.vue'
 import AiBadge from '../components/AiBadge.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import UserFormPanel from '../components/UserFormPanel.vue'
+import DeleteDialog from '../components/DeleteDialog.vue'
 import PageHeader from '../components/PageHeader.vue'
 import FilterToolbar from '../components/FilterToolbar.vue'
 import { filterControl } from '../utils/ui'
 import { ApiError } from '../api/client'
 import { listDivisions, type DivisionItem } from '../api/divisions'
 import {
+  deleteUser,
   listUsers,
   resetUserPassword,
   setUserActive,
@@ -203,6 +205,18 @@ async function submitDeactivate() {
   }
 }
 
+const deleteTarget = ref<UserItem | null>(null)
+
+function openDelete(u: UserItem) {
+  deleteTarget.value = u
+  notice.value = null
+}
+async function onDeleted() {
+  const name = deleteTarget.value?.name ?? ''
+  deleteTarget.value = null
+  await afterChange(`Akun ${name} dihapus. Riwayatnya tetap ada dengan tanda (dihapus).`, null)
+}
+
 async function quickAction(run: () => Promise<void>, text: string, id: number) {
   notice.value = null
   try {
@@ -253,6 +267,7 @@ function manageItems(u: UserItem): MenuItem[] {
   } else {
     items.push({ label: 'Nonaktifkan', danger: true, action: () => openDeactivate(u) })
   }
+  if (u.can_delete) items.push({ label: 'Hapus akun', danger: true, action: () => openDelete(u) })
   // Revisi 60: cabut semua sesi, juga untuk akun layanan yang sesinya tidak berakhir sendiri.
   if (u.status !== 'nonaktif') {
     items.push({
@@ -593,6 +608,18 @@ const buttonSecondary =
         </button>
       </template>
     </BaseDialog>
+
+    <DeleteDialog
+      :open="deleteTarget !== null"
+      noun="akun"
+      :name="deleteTarget?.name ?? ''"
+      :expected="deleteTarget?.username ?? ''"
+      expected-label="username"
+      ignore-case
+      :run="(confirm) => deleteUser(deleteTarget?.id ?? 0, confirm)"
+      @close="deleteTarget = null"
+      @done="onDeleted"
+    />
 
     <BaseDialog
       :open="serviceOffTarget !== null"

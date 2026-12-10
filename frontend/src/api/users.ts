@@ -21,6 +21,8 @@ export type UserItem = {
   // Dihitung server dari aturan level (revisi 63); menu baris mengikuti nilai ini.
   can_manage: boolean
   can_set_service: boolean
+  // Revisi 66: akun nonaktif yang boleh dihapus pelaku.
+  can_delete?: boolean
 } & UserAccess
 
 // Akses tambahan per pengguna (revisi 38). Tersimpan hanya untuk Staf; Manajer selalu punya keduanya.
@@ -47,6 +49,11 @@ export function updateUser(id: number, input: UserProfileInput) {
 
 export function setUserActive(id: number, active: boolean) {
   return apiPost<void>(`/users/${id}/${active ? 'activate' : 'deactivate'}`)
+}
+
+// Revisi 66: confirm adalah username yang diketik ulang, diperiksa juga di server.
+export function deleteUser(id: number, confirm: string) {
+  return apiPost<void>(`/users/${id}/delete`, { confirm })
 }
 
 export function resetUserPassword(id: number, password: string) {

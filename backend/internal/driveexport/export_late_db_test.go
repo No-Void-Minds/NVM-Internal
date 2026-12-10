@@ -45,11 +45,11 @@ func TestEksporMengambilIsianTerlambat(t *testing.T) {
 	f.svc.now = func() time.Time { return seninAwalBulan }
 	ctx := context.Background()
 	var div, user int64
-	if err := f.pool.QueryRow(ctx, `INSERT INTO divisions (name, is_active) VALUES ('Marketing', true) RETURNING id`).Scan(&div); err != nil {
+	if err := f.pool.QueryRow(ctx, `INSERT INTO divisions (raw_name, is_active) VALUES ('Marketing', true) RETURNING id`).Scan(&div); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.pool.QueryRow(ctx, `
-		INSERT INTO users (name, username, password_hash, role, division_id, is_active, must_change_password)
+		INSERT INTO users (raw_name, username, password_hash, role, division_id, is_active, must_change_password)
 		VALUES ('Dina', 'dina', 'x', 'staff', $1, true, false) RETURNING id`, div).Scan(&user); err != nil {
 		t.Fatal(err)
 	}

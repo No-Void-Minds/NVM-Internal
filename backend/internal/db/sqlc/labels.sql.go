@@ -12,7 +12,7 @@ import (
 )
 
 const createLabel = `-- name: CreateLabel :one
-INSERT INTO labels (name, color, division_id)
+INSERT INTO labels (raw_name, color, division_id)
 VALUES ($1, $2, $3)
 RETURNING id
 `
@@ -31,7 +31,7 @@ func (q *Queries) CreateLabel(ctx context.Context, arg CreateLabelParams) (int64
 }
 
 const getLabelForUpdate = `-- name: GetLabelForUpdate :one
-SELECT id, name, color, division_id, is_active FROM labels WHERE id = $1 FOR UPDATE
+SELECT id, name, color, division_id, is_active FROM labels WHERE id = $1 AND deleted_at IS NULL FOR UPDATE
 `
 
 type GetLabelForUpdateRow struct {
@@ -62,6 +62,7 @@ SELECT l.id, l.name, l.color, l.division_id, d.name AS division_name, l.is_activ
          WHERE tl.label_id = l.id AND NOT t.is_deleted)::int AS task_count
 FROM labels l
 LEFT JOIN divisions d ON d.id = l.division_id
+WHERE l.deleted_at IS NULL
 ORDER BY l.is_active DESC, lower(l.name)
 `
 
@@ -103,6 +104,20 @@ func (q *Queries) ListLabels(ctx context.Context) ([]ListLabelsRow, error) {
 	return items, nil
 }
 
+const markLabelDeleted = `-- name: MarkLabelDeleted :exec
+UPDATE labels SET deleted_at = now(), deleted_by = $1 WHERE id = $2 AND deleted_at IS NULL
+`
+
+type MarkLabelDeletedParams struct {
+	ActorID pgtype.Int8
+	ID      int64
+}
+
+func (q *Queries) MarkLabelDeleted(ctx context.Context, arg MarkLabelDeletedParams) error {
+	_, err := q.db.Exec(ctx, markLabelDeleted, arg.ActorID, arg.ID)
+	return err
+}
+
 const setLabelActive = `-- name: SetLabelActive :exec
 UPDATE labels SET is_active = $1 WHERE id = $2
 `
@@ -119,7 +134,7 @@ func (q *Queries) SetLabelActive(ctx context.Context, arg SetLabelActiveParams) 
 
 const updateLabel = `-- name: UpdateLabel :exec
 UPDATE labels
-SET name = $1, color = $2, division_id = $3
+SET raw_name = $1, color = $2, division_id = $3
 WHERE id = $4
 `
 

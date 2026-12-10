@@ -34,6 +34,7 @@ type taskLabel struct {
 	Name     string `json:"name"`
 	Color    string `json:"color"`
 	IsActive bool   `json:"is_active"`
+	Deleted  bool   `json:"deleted"`
 }
 
 type subtaskRequest struct {
@@ -387,7 +388,7 @@ func people(rows []sqlc.ListTaskAssigneesRow) []taskPerson {
 func labelsOf(rows []sqlc.ListTaskLabelsRow) []taskLabel {
 	out := make([]taskLabel, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, taskLabel{ID: r.ID, Name: r.Name, Color: r.Color, IsActive: r.IsActive})
+		out = append(out, taskLabel{ID: r.ID, Name: r.Name, Color: r.Color, IsActive: r.IsActive, Deleted: r.Deleted})
 	}
 	return out
 }

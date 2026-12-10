@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"nvm-internal/internal/audit"
 	"nvm-internal/internal/db/sqlc"
@@ -103,6 +104,63 @@ func (s *Service) SetDivisionActive(ctx context.Context, actor Actor, id int64, 
 	})
 }
 
+// DeleteDivision menandai divisi nonaktif sebagai dihapus (revisi 66). Label milik divisi itu ikut dihapus; papan
+// divisinya di Whiteboard tidak disentuh, hanya tersembunyi lewat division_deleted di query papan.
+func (s *Service) DeleteDivision(ctx context.Context, actor Actor, id int64, confirm string) error {
+	if actor.Service {
+		return ErrServiceNoDelete
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		q := sqlc.New(tx)
+		d, err := getDivisionForUpdate(ctx, q, id)
+		if err != nil {
+			return err
+		}
+		if d.IsActive {
+			return invalid("Nonaktifkan divisi ini dulu sebelum menghapusnya.")
+		}
+		if strings.TrimSpace(confirm) != d.Name {
+			return invalidField("confirm", "Ketik nama divisi "+d.Name+" persis untuk menghapus.")
+		}
+		checks := []struct {
+			count func(context.Context, int64) (int32, error)
+			msg   string
+		}{
+			{q.CountDivisionAccounts, "Divisi ini masih punya %d akun. Pindahkan atau hapus akunnya dulu di halaman Pengguna."},
+			// Task yang masih berjalan akan tertinggal di divisi yang tidak muncul di filter mana pun.
+			{q.CountDivisionOpenTasks, "Divisi ini masih punya %d task yang belum Completed."},
+			{q.CountDivisionRunningSeries, "Divisi ini masih punya %d task berulang yang berjalan. Hentikan pengulangannya dulu."},
+		}
+		for _, c := range checks {
+			n, err := c.count(ctx, id)
+			if err != nil {
+				return err
+			}
+			if n > 0 {
+				return invalid(fmt.Sprintf(c.msg, n))
+			}
+		}
+		by := pgtype.Int8{Int64: actor.ID, Valid: true}
+		if err := q.MarkDivisionDeleted(ctx, sqlc.MarkDivisionDeletedParams{ID: id, ActorID: by}); err != nil {
+			return err
+		}
+		labels, err := q.MarkDivisionLabelsDeleted(ctx, sqlc.MarkDivisionLabelsDeletedParams{ID: pgtype.Int8{Int64: id, Valid: true}, ActorID: by})
+		if err != nil {
+			return err
+		}
+		for _, l := range labels {
+			if err := audit.Record(ctx, q, audit.Entry{
+				ActorID: &actor.ID, Action: "label_deleted", Entity: "label", EntityID: strconv.FormatInt(l.ID, 10), IP: actor.IP,
+				Old: map[string]any{"name": l.RawName, "color": l.Color, "division_id": id},
+				New: map[string]any{"with_division": true},
+			}); err != nil {
+				return err
+			}
+		}
+		return recordDivision(ctx, q, actor, "division_deleted", id, map[string]any{"name": d.Name}, nil)
+	})
+}
+
 func cleanDivisionName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -110,6 +168,9 @@ func cleanDivisionName(name string) (string, error) {
 	}
 	if utf8.RuneCountInString(name) > 50 {
 		return "", invalid("Nama divisi maksimal 50 karakter.")
+	}
+	if HasDeletedMark(name) {
+		return "", invalid(DeletedMarkMessage)
 	}
 	return name, nil
 }

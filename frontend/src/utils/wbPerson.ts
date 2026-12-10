@@ -13,6 +13,8 @@ export type PersonInfo = {
   division_id?: number
   division: string
   active: boolean
+  // Revisi 66: data yang dihapus; namanya sudah bertanda (dihapus), jadi tanda nonaktif tidak ditampilkan lagi.
+  deleted?: boolean
   avatar_url: string | null
 }
 
@@ -60,13 +62,13 @@ export function personLines(c: PersonContent, p: PersonInfo | undefined): string
   const out = [p.name]
   if (c.view !== 'foto_nama' && p.job_title) out.push(p.job_title)
   if (c.view === 'lengkap' && p.division) out.push(p.division)
-  if (!p.active) out.push('Nonaktif')
+  if (!p.active && !p.deleted) out.push('Nonaktif')
   return out
 }
 
 export function personLabel(_c: PersonContent, p: PersonInfo | undefined): string {
   if (!p) return 'Orang: pengguna tidak ditemukan'
-  return `Orang: ${[p.name, p.job_title, p.division, p.active ? '' : 'nonaktif'].filter(Boolean).join(', ')}`
+  return `Orang: ${[p.name, p.job_title, p.division, p.active || p.deleted ? '' : 'nonaktif'].filter(Boolean).join(', ')}`
 }
 
 // gridAt: posisi kiri atas setiap kartu baru, berjajar rapi (kolom sebanyak akar jumlah dibulatkan ke atas) dan

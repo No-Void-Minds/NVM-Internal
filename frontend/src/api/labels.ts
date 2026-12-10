@@ -10,6 +10,8 @@ export type LabelItem = {
   task_count: number
   // Revisi 63 O2: pelaku boleh mengubah dan menonaktifkan label ini. Hanya diisi GET /labels.
   can_manage?: boolean
+  // Revisi 66: label nonaktif yang boleh dihapus pelaku. Dihitung server.
+  can_delete?: boolean
 }
 
 export type LabelInput = { name: string; color: string; division_id: number | null }
@@ -31,4 +33,9 @@ export function updateLabel(id: number, input: LabelInput) {
 
 export function setLabelActive(id: number, active: boolean) {
   return apiPost<void>(`/labels/${id}/${active ? 'activate' : 'deactivate'}`)
+}
+
+// Revisi 66: confirm adalah nama label yang diketik ulang, diperiksa juga di server.
+export function deleteLabel(id: number, confirm: string) {
+  return apiPost<void>(`/labels/${id}/delete`, { confirm })
 }

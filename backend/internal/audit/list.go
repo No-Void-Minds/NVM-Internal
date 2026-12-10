@@ -21,12 +21,14 @@ var Categories = map[string][]string{
 		"password_reset", "user_unlocked", "profile_updated",
 		// Revisi 60: cabut semua sesi dan penanda akun layanan.
 		"sessions_revoked", "user_service_on", "user_service_off",
+		// Revisi 66: hapus data nonaktif.
+		"user_deleted",
 	},
 	"division": {
-		"division_created", "division_renamed", "division_activated", "division_deactivated",
+		"division_created", "division_renamed", "division_activated", "division_deactivated", "division_deleted",
 	},
 	"label": {
-		"label_created", "label_updated", "label_activated", "label_deactivated",
+		"label_created", "label_updated", "label_activated", "label_deactivated", "label_deleted",
 	},
 	"task": {
 		"task_created", "task_updated", "task_deleted", "task_pics_changed",

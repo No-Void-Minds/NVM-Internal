@@ -21,6 +21,8 @@ type labelItem struct {
 	TaskCount    int32  `json:"task_count"`
 	// CanManage: pelaku boleh mengubah dan menonaktifkan label ini (revisi 63 O2, access.CanManageLabel).
 	CanManage bool `json:"can_manage"`
+	// CanDelete (revisi 66): label nonaktif yang boleh dikelola, oleh manusia.
+	CanDelete bool `json:"can_delete"`
 }
 
 // listLabels terbuka untuk semua akun yang sudah masuk: Staf butuh daftar ini untuk memasang label
@@ -41,6 +43,7 @@ func (s *Server) listLabels(c *gin.Context) {
 			item.DivisionName = r.DivisionName.String
 		}
 		item.CanManage = access.CanManageLabel(subj, item.DivisionID)
+		item.CanDelete = item.CanManage && !r.IsActive && !subj.Service
 		items = append(items, item)
 	}
 	// can_manage_shared: boleh membuat label untuk semua divisi; Manajer hanya label divisinya.
@@ -99,6 +102,22 @@ func (s *Server) setLabelActive(active bool) gin.HandlerFunc {
 	}
 }
 
+func (s *Server) deleteLabel(c *gin.Context) {
+	id, ok := pathID(c)
+	if !ok {
+		return
+	}
+	confirm, ok := bindDelete(c)
+	if !ok {
+		return
+	}
+	if err := s.labels.Delete(c.Request.Context(), s.auditActor(c), subjectOf(currentUser(c)), id, confirm); err != nil {
+		s.writeLabelError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
 func (s *Server) writeLabelError(c *gin.Context, err error) {
 	var ve *apperr.Validation
 	switch {
@@ -108,6 +127,8 @@ func (s *Server) writeLabelError(c *gin.Context, err error) {
 		writeError(c, http.StatusNotFound, CodeNotFound, "Label tidak ditemukan.")
 	case errors.Is(err, label.ErrForbidden):
 		writeError(c, http.StatusForbidden, CodeForbidden, "Kamu hanya bisa mengelola label divisimu sendiri.")
+	case errors.Is(err, label.ErrServiceNoDelete):
+		writeError(c, http.StatusForbidden, CodeForbidden, "Akun layanan tidak bisa menghapus data. Hapus hanya oleh Direksi, Admin, atau Manajer.")
 	case errors.Is(err, label.ErrNameTaken):
 		writeError(c, http.StatusConflict, CodeConflict, "Nama label sudah dipakai.")
 	default:

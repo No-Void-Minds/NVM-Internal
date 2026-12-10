@@ -13,7 +13,7 @@ import (
 )
 
 const createUser = `-- name: CreateUser :one
-INSERT INTO users (name, username, password_hash, role, division_id, must_change_password,
+INSERT INTO users (raw_name, username, password_hash, role, division_id, must_change_password,
                    can_manage_timeline, can_manage_notes)
 VALUES ($1, $2, $3, $4, $5, true,
         $6, $7)
@@ -88,7 +88,8 @@ func (q *Queries) GetOwnProfileForUpdate(ctx context.Context, id int64) (GetOwnP
 }
 
 const getPersonCard = `-- name: GetPersonCard :one
-SELECT u.id, u.name, COALESCE(d.name, '')::text AS division_name, u.job_title, u.role, u.is_active, u.avatar_id
+SELECT u.id, u.name, COALESCE(d.name, '')::text AS division_name, u.job_title, u.role, u.is_active, u.avatar_id,
+       (u.deleted_at IS NOT NULL)::bool AS deleted
 FROM users u
 LEFT JOIN divisions d ON d.id = u.division_id
 WHERE u.id = $1
@@ -102,6 +103,7 @@ type GetPersonCardRow struct {
 	Role         access.Role
 	IsActive     bool
 	AvatarID     pgtype.UUID
+	Deleted      bool
 }
 
 // Kartu profil (revisi 14) untuk semua pengguna yang login. Kolom dipilih satu per satu supaya username,
@@ -117,6 +119,7 @@ func (q *Queries) GetPersonCard(ctx context.Context, id int64) (GetPersonCardRow
 		&i.Role,
 		&i.IsActive,
 		&i.AvatarID,
+		&i.Deleted,
 	)
 	return i, err
 }
@@ -136,7 +139,7 @@ const getUserForUpdate = `-- name: GetUserForUpdate :one
 SELECT id, name, username, role, division_id, is_active, locked_until,
        can_manage_timeline, can_manage_notes, is_service
 FROM users
-WHERE id = $1
+WHERE id = $1 AND deleted_at IS NULL
 FOR UPDATE
 `
 
@@ -153,6 +156,7 @@ type GetUserForUpdateRow struct {
 	IsService         bool
 }
 
+// Akun yang dihapus (revisi 66) tidak ditemukan, jadi semua aksi pengelolaan atasnya dijawab 404.
 func (q *Queries) GetUserForUpdate(ctx context.Context, id int64) (GetUserForUpdateRow, error) {
 	row := q.db.QueryRow(ctx, getUserForUpdate, id)
 	var i GetUserForUpdateRow
@@ -177,6 +181,7 @@ SELECT u.id, u.name, u.username, u.role, u.division_id, COALESCE(d.name, '')::te
        u.can_manage_timeline, u.can_manage_notes, u.is_service
 FROM users u
 LEFT JOIN divisions d ON d.id = u.division_id
+WHERE u.deleted_at IS NULL
 ORDER BY u.is_active DESC, lower(u.name)
 `
 
@@ -262,6 +267,22 @@ func (q *Queries) LockActiveKeepers(ctx context.Context) ([]int64, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const markUserDeleted = `-- name: MarkUserDeleted :exec
+UPDATE users SET deleted_at = now(), deleted_by = $1
+WHERE id = $2 AND deleted_at IS NULL
+`
+
+type MarkUserDeletedParams struct {
+	ActorID pgtype.Int8
+	ID      int64
+}
+
+// Revisi 66: hapus selalu berupa penanda, baris dan riwayatnya tetap. Hanya akun nonaktif (CHECK users_deleted_inactive).
+func (q *Queries) MarkUserDeleted(ctx context.Context, arg MarkUserDeletedParams) error {
+	_, err := q.db.Exec(ctx, markUserDeleted, arg.ActorID, arg.ID)
+	return err
 }
 
 const resetUserPassword = `-- name: ResetUserPassword :exec
@@ -367,7 +388,7 @@ func (q *Queries) UnlockUser(ctx context.Context, id int64) error {
 
 const updateOwnProfile = `-- name: UpdateOwnProfile :exec
 UPDATE users
-SET name = $1, job_title = $2
+SET raw_name = $1, job_title = $2
 WHERE id = $3
 `
 
@@ -385,7 +406,7 @@ func (q *Queries) UpdateOwnProfile(ctx context.Context, arg UpdateOwnProfilePara
 
 const updateUserProfile = `-- name: UpdateUserProfile :exec
 UPDATE users
-SET name = $1, role = $2, division_id = $3,
+SET raw_name = $1, role = $2, division_id = $3,
     can_manage_timeline = $4, can_manage_notes = $5
 WHERE id = $6
 `

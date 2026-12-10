@@ -56,7 +56,7 @@ func run(ctx context.Context) error {
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		for _, name := range initialDivisions {
 			tag, err := tx.Exec(ctx,
-				`INSERT INTO divisions (name) VALUES ($1) ON CONFLICT (lower(name)) DO NOTHING`, name)
+				`INSERT INTO divisions (raw_name) VALUES ($1) ON CONFLICT (lower(raw_name)) WHERE deleted_at IS NULL DO NOTHING`, name)
 			if err != nil {
 				return fmt.Errorf("divisi %s: %w", name, err)
 			}
@@ -82,7 +82,7 @@ func run(ctx context.Context) error {
 		// Admin tanpa divisi (revisi 63, CHECK users_division_by_role).
 		var userID int64
 		if err := tx.QueryRow(ctx, `
-			INSERT INTO users (name, username, password_hash, role, must_change_password)
+			INSERT INTO users (raw_name, username, password_hash, role, must_change_password)
 			VALUES ('Admin', $1, $2, 'admin', true)
 			RETURNING id`, username, string(hash),
 		).Scan(&userID); err != nil {

@@ -2,10 +2,18 @@
 import LoadingSkeleton from './LoadingSkeleton.vue'
 import { computed, onMounted, ref } from 'vue'
 import BaseDialog from './BaseDialog.vue'
+import DeleteDialog from './DeleteDialog.vue'
 import RowMenu, { type MenuItem } from './RowMenu.vue'
 import { ApiError } from '../api/client'
 import { listDivisions, type DivisionItem } from '../api/divisions'
-import { createLabel, listLabels, setLabelActive, updateLabel, type LabelItem } from '../api/labels'
+import {
+  createLabel,
+  deleteLabel,
+  listLabels,
+  setLabelActive,
+  updateLabel,
+  type LabelItem,
+} from '../api/labels'
 import { useSessionStore } from '../stores/session'
 
 // Nama warna ditampilkan di samping kotak warna supaya pilihan tidak dibedakan lewat warna saja.
@@ -129,12 +137,31 @@ async function toggleActive(l: LabelItem) {
 }
 
 function actionsFor(l: LabelItem): MenuItem[] {
-  return [
+  const items: MenuItem[] = [
     { label: 'Ubah', action: () => openForm(l) },
     l.is_active
       ? { label: 'Nonaktifkan', danger: true, action: () => toggleActive(l) }
       : { label: 'Aktifkan', action: () => toggleActive(l) },
   ]
+  if (l.can_delete) {
+    items.push({
+      label: 'Hapus label',
+      danger: true,
+      action: () => {
+        deleteTarget.value = l
+        notice.value = null
+      },
+    })
+  }
+  return items
+}
+
+const deleteTarget = ref<LabelItem | null>(null)
+
+async function onDeleted() {
+  const name = deleteTarget.value?.name ?? ''
+  deleteTarget.value = null
+  await afterChange(`Label ${name} dihapus. Task lama tetap menampilkannya dengan tanda (dihapus).`)
 }
 
 const buttonSecondary =
@@ -224,6 +251,17 @@ const buttonSecondary =
         <RowMenu v-if="l.can_manage" :items="actionsFor(l)" :label="`Aksi untuk label ${l.name}`" />
       </li>
     </ul>
+
+    <DeleteDialog
+      :open="deleteTarget !== null"
+      noun="label"
+      :name="deleteTarget?.name ?? ''"
+      :expected="deleteTarget?.name ?? ''"
+      expected-label="nama label"
+      :run="(confirm) => deleteLabel(deleteTarget?.id ?? 0, confirm)"
+      @close="deleteTarget = null"
+      @done="onDeleted"
+    />
 
     <BaseDialog :open="formOpen" :title="editing ? 'Ubah label' : 'Tambah label'" @close="formOpen = false">
       <form id="label-form" class="space-y-4" novalidate @submit.prevent="submitForm">

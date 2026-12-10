@@ -1,10 +1,20 @@
 import { apiGet, apiPost, apiPut } from './client'
 
-export type DivisionItem = { id: number; name: string; is_active: boolean; active_users: number }
+export type DivisionItem = {
+  id: number
+  name: string
+  is_active: boolean
+  deleted: boolean
+  active_users: number
+  // Revisi 66: divisi nonaktif yang boleh dihapus pelaku. Syarat akun dan task diperiksa server saat menghapus.
+  can_delete?: boolean
+}
 
-export async function listDivisions(): Promise<DivisionItem[]> {
+// Divisi yang dihapus (revisi 66) hanya dipakai halaman Audit log untuk menerjemahkan riwayat; pemilih dan filter
+// lain tidak pernah menampilkannya.
+export async function listDivisions(opts: { withDeleted?: boolean } = {}): Promise<DivisionItem[]> {
   const res = await apiGet<{ divisions: DivisionItem[] }>('/divisions')
-  return res.divisions
+  return opts.withDeleted ? res.divisions : res.divisions.filter((d) => !d.deleted)
 }
 
 export function createDivision(name: string) {
@@ -17,4 +27,9 @@ export function renameDivision(id: number, name: string) {
 
 export function setDivisionActive(id: number, active: boolean) {
   return apiPost<void>(`/divisions/${id}/${active ? 'activate' : 'deactivate'}`)
+}
+
+// Revisi 66: confirm adalah nama divisi yang diketik ulang, diperiksa juga di server.
+export function deleteDivision(id: number, confirm: string) {
+  return apiPost<void>(`/divisions/${id}/delete`, { confirm })
 }

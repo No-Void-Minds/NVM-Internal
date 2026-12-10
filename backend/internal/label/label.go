@@ -23,6 +23,8 @@ var (
 	ErrNameTaken = errors.New("nama label sudah dipakai")
 	// ErrForbidden: label di luar divisi yang boleh dikelola pelaku (revisi 63 O2, access.CanManageLabel).
 	ErrForbidden = errors.New("label di luar divisi pelaku")
+	// ErrServiceNoDelete: hapus hanya oleh manusia (revisi 66).
+	ErrServiceNoDelete = errors.New("akun layanan tidak bisa menghapus label")
 )
 
 // Palette adalah warna latar yang boleh dipakai label. Teks label selalu warna ink, dan semua warna
@@ -146,6 +148,35 @@ func (s *Service) SetActive(ctx context.Context, actor audit.Actor, subj access.
 	})
 }
 
+// Delete menandai label nonaktif sebagai dihapus (revisi 66). Label tetap menempel di task lama dengan nama bertanda
+// (dihapus); seri berulang sudah melewati label nonaktif saat membuat kemunculan.
+func (s *Service) Delete(ctx context.Context, actor audit.Actor, subj access.Subject, id int64, confirm string) error {
+	if subj.Service {
+		return ErrServiceNoDelete
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		q := sqlc.New(tx)
+		cur, err := getForUpdate(ctx, q, id)
+		if err != nil {
+			return err
+		}
+		if !access.CanManageLabel(subj, fromInt8(cur.DivisionID)) {
+			return ErrForbidden
+		}
+		if cur.IsActive {
+			return apperr.Invalid("Nonaktifkan label ini dulu sebelum menghapusnya.")
+		}
+		if strings.TrimSpace(confirm) != cur.Name {
+			return apperr.Invalid("Ketik nama label " + cur.Name + " persis untuk menghapus.")
+		}
+		if err := q.MarkLabelDeleted(ctx, sqlc.MarkLabelDeletedParams{ID: id, ActorID: pgtype.Int8{Int64: actor.ID, Valid: true}}); err != nil {
+			return err
+		}
+		return audit.Change(ctx, q, actor, "label_deleted", "label", strconv.FormatInt(id, 10),
+			map[string]any{"name": cur.Name, "color": cur.Color, "division_id": fromInt8(cur.DivisionID)}, nil)
+	})
+}
+
 func clean(in Input) (Input, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	in.Color = strings.ToUpper(strings.TrimSpace(in.Color))
@@ -154,6 +185,9 @@ func clean(in Input) (Input, error) {
 	}
 	if utf8.RuneCountInString(in.Name) > 50 {
 		return in, apperr.Invalid("Nama label maksimal 50 karakter.")
+	}
+	if strings.HasSuffix(strings.ToLower(in.Name), "(dihapus)") {
+		return in, apperr.Invalid("Nama tidak boleh diakhiri \"(dihapus)\".")
 	}
 	if !inPalette(in.Color) {
 		return in, apperr.Invalid("Pilih warna dari palet yang tersedia.")

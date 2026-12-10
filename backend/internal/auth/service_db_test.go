@@ -26,11 +26,11 @@ func createUser(t *testing.T, pool *pgxpool.Pool, username string, active bool) 
 		t.Fatal(err)
 	}
 	var divisionID, userID int64
-	if err := pool.QueryRow(ctx, `INSERT INTO divisions (name) VALUES ('Uji') ON CONFLICT (lower(name)) DO UPDATE SET name = EXCLUDED.name RETURNING id`).Scan(&divisionID); err != nil {
+	if err := pool.QueryRow(ctx, `INSERT INTO divisions (raw_name) VALUES ('Uji') ON CONFLICT (lower(raw_name)) WHERE deleted_at IS NULL DO UPDATE SET raw_name = EXCLUDED.raw_name RETURNING id`).Scan(&divisionID); err != nil {
 		t.Fatal(err)
 	}
 	if err := pool.QueryRow(ctx, `
-		INSERT INTO users (name, username, password_hash, role, division_id, is_active)
+		INSERT INTO users (raw_name, username, password_hash, role, division_id, is_active)
 		VALUES ($1, $1, $2, 'staff', $3, $4) RETURNING id`, username, hash, divisionID, active,
 	).Scan(&userID); err != nil {
 		t.Fatal(err)

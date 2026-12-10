@@ -2,7 +2,8 @@
 -- Kolom tabel Aktivitas: semua Staf dan SPV aktif, ditambah akun apa pun yang punya isian di rentang itu (mis. Staf
 -- yang sudah dinonaktifkan). Manajer, Direksi, dan Admin tidak punya tabel aktivitas, jadi tanpa isian mereka tidak
 -- muncul. division_id (revisi 63 O2) menyaring menurut divisi orangnya saat ini; NULL berarti semua divisi.
-SELECT u.id, u.name, u.role, u.avatar_id, u.is_active, u.division_id, COALESCE(d.name, '')::text AS division_name
+SELECT u.id, u.name, u.role, u.avatar_id, u.is_active, (u.deleted_at IS NOT NULL)::bool AS deleted, u.division_id,
+       COALESCE(d.name, '')::text AS division_name
 FROM users u
 LEFT JOIN divisions d ON d.id = u.division_id
 WHERE (sqlc.narg(division_id)::bigint IS NULL OR u.division_id = sqlc.narg(division_id)::bigint)

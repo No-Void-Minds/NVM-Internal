@@ -11,7 +11,8 @@ export type TaskPerson = {
   // Revisi 63 O2: PIC lama dari divisi lain, ditampilkan dengan tanda "beda divisi". Dihitung server.
   other_division?: boolean
 }
-export type TaskLabel = { id: number; name: string; color: string; is_active: boolean }
+// deleted (revisi 66): label yang dihapus tetap menempel di task lama dengan nama bertanda (dihapus).
+export type TaskLabel = { id: number; name: string; color: string; is_active: boolean; deleted?: boolean }
 export type TaskSubtask = {
   id: number
   title: string

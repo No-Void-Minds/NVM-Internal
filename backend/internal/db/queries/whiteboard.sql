@@ -14,11 +14,11 @@ RETURNING id;
 
 -- name: GetWbBoard :one
 SELECT id, is_root, parent_id, title, seq, version, updated_at, is_template
-FROM wb_boards WHERE id = @id AND deleted_at IS NULL;
+FROM wb_boards WHERE id = @id AND deleted_at IS NULL AND NOT division_deleted(division_id);
 
 -- name: GetWbBoardForUpdate :one
 SELECT id, is_root, parent_id, title, seq, version
-FROM wb_boards WHERE id = @id AND deleted_at IS NULL
+FROM wb_boards WHERE id = @id AND deleted_at IS NULL AND NOT division_deleted(division_id)
 FOR UPDATE;
 
 -- name: ListWbAncestors :many
@@ -60,7 +60,7 @@ RETURNING id, title;
 -- name: SearchWbBoards :many
 SELECT b.id, b.title, b.parent_id
 FROM wb_boards b
-WHERE b.deleted_at IS NULL AND NOT b.is_root AND b.title ILIKE '%' || @q::text || '%'
+WHERE b.deleted_at IS NULL AND NOT b.is_root AND NOT division_deleted(b.division_id) AND b.title ILIKE '%' || @q::text || '%'
 ORDER BY lower(b.title), b.id
 LIMIT 50;
 
@@ -88,7 +88,7 @@ SELECT c.id, c.board_id, c.kind, c.ref_board_id, c.x, c.y, c.w, c.h, c.z, c.colo
        (SELECT count(*) FROM wb_comments m WHERE m.card_id = c.id AND m.deleted_at IS NULL)::bigint AS comment_count,
        coalesce(cu.name, '')::text AS created_by_name,
        coalesce(pu.id, 0)::bigint AS person_id, coalesce(pu.name, '')::text AS person_name, pu.job_title AS person_title,
-       coalesce(pd.name, '')::text AS person_division, coalesce(pu.is_active, false)::bool AS person_active,
+       coalesce(pd.name, '')::text AS person_division, coalesce(pu.is_active, false)::bool AS person_active, (pu.deleted_at IS NOT NULL)::bool AS person_deleted,
        pu.avatar_id AS person_avatar
 FROM wb_cards c
 LEFT JOIN wb_boards rb ON rb.id = c.ref_board_id
@@ -99,6 +99,8 @@ LEFT JOIN users cu ON cu.id = c.created_by
 LEFT JOIN users pu ON c.kind = 'person' AND pu.id = (c.content->>'user_id')::bigint
 LEFT JOIN divisions pd ON pd.id = pu.division_id
 WHERE c.board_id = @board_id AND c.deleted_at IS NULL
+  -- Kartu papan yang menunjuk papan divisi terhapus disembunyikan (revisi 66); papannya sendiri tidak disentuh.
+  AND NOT (c.kind = 'board' AND division_deleted(rb.division_id))
 ORDER BY c.z, c.created_at, c.id;
 
 -- name: GetWbCardForUpdate :one
@@ -161,7 +163,7 @@ SELECT b.id, b.title, b.parent_id, b.deleted_at, b.deleted_batch, u.name AS dele
 FROM wb_boards b
 JOIN users u ON u.id = b.deleted_by
 LEFT JOIN wb_boards p ON p.id = b.parent_id
-WHERE b.deleted_at IS NOT NULL
+WHERE b.deleted_at IS NOT NULL AND NOT division_deleted(b.division_id)
 ORDER BY b.deleted_at DESC, b.id;
 
 -- name: ListWbTrashCards :many
@@ -170,7 +172,7 @@ SELECT c.id, c.kind, c.plain, c.board_id, c.deleted_at, c.deleted_batch, u.name 
 FROM wb_cards c
 JOIN users u ON u.id = c.deleted_by
 JOIN wb_boards b ON b.id = c.board_id
-WHERE c.deleted_at IS NOT NULL
+WHERE c.deleted_at IS NOT NULL AND NOT division_deleted(b.division_id)
 ORDER BY c.deleted_at DESC, c.id;
 
 -- name: RestoreWbBoards :many
@@ -245,7 +247,7 @@ SELECT c.id, c.board_id, c.kind, c.ref_board_id, c.x, c.y, c.w, c.h, c.z, c.colo
        (SELECT count(*) FROM wb_comments m WHERE m.card_id = c.id AND m.deleted_at IS NULL)::bigint AS comment_count,
        coalesce(cu.name, '')::text AS created_by_name,
        coalesce(pu.id, 0)::bigint AS person_id, coalesce(pu.name, '')::text AS person_name, pu.job_title AS person_title,
-       coalesce(pd.name, '')::text AS person_division, coalesce(pu.is_active, false)::bool AS person_active,
+       coalesce(pd.name, '')::text AS person_division, coalesce(pu.is_active, false)::bool AS person_active, (pu.deleted_at IS NOT NULL)::bool AS person_deleted,
        pu.avatar_id AS person_avatar
 FROM wb_cards c
 LEFT JOIN wb_boards rb ON rb.id = c.ref_board_id
@@ -255,7 +257,9 @@ LEFT JOIN users cu ON cu.id = c.created_by
 -- Kartu orang (revisi 51): data profil dibaca saat papan dimuat, tidak disalin ke isi kartu.
 LEFT JOIN users pu ON c.kind = 'person' AND pu.id = (c.content->>'user_id')::bigint
 LEFT JOIN divisions pd ON pd.id = pu.division_id
-WHERE c.id = @id AND c.deleted_at IS NULL;
+WHERE c.id = @id AND c.deleted_at IS NULL
+  -- Kartu papan yang menunjuk papan divisi terhapus disembunyikan (revisi 66); papannya sendiri tidak disentuh.
+  AND NOT (c.kind = 'board' AND division_deleted(rb.division_id));
 
 -- name: GetWbCardKind :one
 SELECT kind FROM wb_cards WHERE id = @id AND board_id = @board_id AND deleted_at IS NULL;
@@ -281,7 +285,7 @@ SELECT c.id, c.board_id, c.kind, c.ref_board_id, c.x, c.y, c.w, c.h, c.z, c.colo
        (SELECT count(*) FROM wb_comments m WHERE m.card_id = c.id AND m.deleted_at IS NULL)::bigint AS comment_count,
        coalesce(cu.name, '')::text AS created_by_name,
        coalesce(pu.id, 0)::bigint AS person_id, coalesce(pu.name, '')::text AS person_name, pu.job_title AS person_title,
-       coalesce(pd.name, '')::text AS person_division, coalesce(pu.is_active, false)::bool AS person_active,
+       coalesce(pd.name, '')::text AS person_division, coalesce(pu.is_active, false)::bool AS person_active, (pu.deleted_at IS NOT NULL)::bool AS person_deleted,
        pu.avatar_id AS person_avatar,
        (c.deleted_at IS NOT NULL)::bool AS deleted
 FROM wb_cards c
@@ -293,6 +297,8 @@ LEFT JOIN users cu ON cu.id = c.created_by
 LEFT JOIN users pu ON c.kind = 'person' AND pu.id = (c.content->>'user_id')::bigint
 LEFT JOIN divisions pd ON pd.id = pu.division_id
 WHERE c.board_id = @board_id AND c.seq > @seq
+  -- Kartu papan yang menunjuk papan divisi terhapus disembunyikan (revisi 66); papannya sendiri tidak disentuh.
+  AND NOT (c.kind = 'board' AND division_deleted(rb.division_id))
 ORDER BY c.seq, c.id;
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -386,7 +392,7 @@ SELECT n.deleted_batch, n.deleted_at, n.board_id, u.name AS deleted_by_name, b.t
 FROM wb_connectors n
 JOIN users u ON u.id = n.deleted_by
 JOIN wb_boards b ON b.id = n.board_id
-WHERE n.deleted_at IS NOT NULL;
+WHERE n.deleted_at IS NOT NULL AND NOT division_deleted(b.division_id);
 
 -- name: DeleteWbExpiredConnectors :execrows
 DELETE FROM wb_connectors WHERE deleted_at < @before;
@@ -431,7 +437,8 @@ UPDATE wb_comments SET deleted_at = now(), deleted_by = @actor_id::bigint WHERE 
 
 -- name: ListWbBoards :many
 -- Semua papan hidup untuk pilihan "Pindahkan ke papan"; jumlah papan tim kecil, jadi pohonnya disusun di klien.
-SELECT id, title, parent_id, is_root, division_id FROM wb_boards WHERE deleted_at IS NULL ORDER BY lower(title), id;
+SELECT id, title, parent_id, is_root, division_id FROM wb_boards
+WHERE deleted_at IS NULL AND NOT division_deleted(division_id) ORDER BY lower(title), id;
 
 -- name: MoveWbCards :many
 -- Pindah kartu ke papan lain. Kartu yang tetap berada di kolomnya (kolomnya ikut pindah) mempertahankan column_id;
@@ -499,7 +506,7 @@ RETURNING id, is_template;
 SELECT b.id, b.title, b.parent_id,
        (SELECT count(*) FROM wb_cards k WHERE k.board_id = b.id AND k.deleted_at IS NULL)::bigint AS cards
 FROM wb_boards b
-WHERE b.is_template AND b.deleted_at IS NULL
+WHERE b.is_template AND b.deleted_at IS NULL AND NOT division_deleted(b.division_id)
 ORDER BY lower(b.title), b.id;
 
 -- name: ListWbSubtreeBoards :many
@@ -547,14 +554,14 @@ WITH hits AS (
   -- Kartu orang dicari lewat nama terkini penggunanya (revisi 51), karena namanya tidak disalin ke kartu.
   SELECT c.id FROM users u
   JOIN wb_cards c ON c.kind = 'person' AND c.deleted_at IS NULL AND (c.content->>'user_id')::bigint = u.id
-  WHERE u.name ILIKE '%' || @q::text || '%'
+  WHERE u.deleted_at IS NULL AND u.name ILIKE '%' || @q::text || '%'
 )
 SELECT c.id, c.board_id, c.kind,
        (CASE WHEN c.kind = 'person' THEN coalesce(pu.name, '') ELSE c.plain END)::text AS plain,
        coalesce(lp.title, '')::text AS preview_title
 FROM hits
 JOIN wb_cards c ON c.id = hits.id
-JOIN wb_boards b ON b.id = c.board_id AND b.deleted_at IS NULL
+JOIN wb_boards b ON b.id = c.board_id AND b.deleted_at IS NULL AND NOT division_deleted(b.division_id)
 LEFT JOIN wb_link_previews lp ON c.kind = 'link' AND lp.id = nullif(c.content->>'preview_id', '')::uuid
 LEFT JOIN users pu ON c.kind = 'person' AND pu.id = (c.content->>'user_id')::bigint
 ORDER BY c.updated_at DESC, c.id
@@ -563,13 +570,16 @@ LIMIT 50;
 -- name: ListWbPeople :many
 -- Daftar alat Tim (revisi 51): pengguna aktif dan nonaktif. Kolom dipilih satu per satu supaya username, peran,
 -- email, dan data akun lain tidak pernah ikut terbaca.
-SELECT u.id, u.name, u.job_title, u.division_id, COALESCE(d.name, '')::text AS division_name, u.is_active, u.avatar_id
+SELECT u.id, u.name, u.job_title, u.division_id, COALESCE(d.name, '')::text AS division_name, u.is_active, u.avatar_id,
+       (u.deleted_at IS NOT NULL)::bool AS deleted
 FROM users u
 LEFT JOIN divisions d ON d.id = u.division_id
+WHERE u.deleted_at IS NULL
 ORDER BY u.is_active DESC, lower(u.name), u.id;
 
 -- name: GetWbPerson :one
-SELECT u.id, u.name, u.job_title, u.division_id, COALESCE(d.name, '')::text AS division_name, u.is_active, u.avatar_id
+SELECT u.id, u.name, u.job_title, u.division_id, COALESCE(d.name, '')::text AS division_name, u.is_active, u.avatar_id,
+       (u.deleted_at IS NOT NULL)::bool AS deleted
 FROM users u
 LEFT JOIN divisions d ON d.id = u.division_id
 WHERE u.id = @id;
@@ -580,7 +590,7 @@ WHERE u.id = @id;
 -- Divisi papan untuk hak tulis; division_id NULL berarti papan bersama.
 SELECT b.division_id, b.is_root, b.is_division_home, coalesce(d.name, '')::text AS division_name
 FROM wb_boards b LEFT JOIN divisions d ON d.id = b.division_id
-WHERE b.id = @id AND b.deleted_at IS NULL;
+WHERE b.id = @id AND b.deleted_at IS NULL AND d.deleted_at IS NULL;
 
 -- name: ListWbBoardDivisions :many
 SELECT id, division_id FROM wb_boards WHERE id = ANY(@ids::uuid[]);
@@ -614,7 +624,7 @@ RETURNING id;
 -- Judul papan divisi mengikuti nama divisinya (nama diganti di halaman Divisi). Mengembalikan papan yang berubah.
 UPDATE wb_boards b SET title = d.name, version = b.version + 1
 FROM divisions d
-WHERE b.is_division_home AND b.division_id = d.id AND b.title <> d.name AND b.deleted_at IS NULL
+WHERE b.is_division_home AND b.division_id = d.id AND b.title <> d.name AND b.deleted_at IS NULL AND d.deleted_at IS NULL
 RETURNING b.id, b.parent_id;
 
 -- name: WbCardsBottom :one
