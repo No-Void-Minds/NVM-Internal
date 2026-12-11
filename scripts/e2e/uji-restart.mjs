@@ -99,13 +99,16 @@ try {
     if (res.status() !== 200) throw new Error(`login ${r} ${res.status()}`);
     ctxs[r] = ctx;
   }
-  const api = async (method, p, data) => {
+  const call = async (method, p, data) => {
     const r = await ctxs.staf.request.fetch(BASE + "/api" + p, { method, headers: { Origin: BASE }, data });
-    return r.json().catch(() => null);
+    return { status: r.status(), body: await r.json().catch(() => null) };
   };
-  const holder = (await api("POST", `/whiteboard/boards/${await wbHome(api)}/cards`, { kind: "board", title: `E2E restart ${Date.now()}`, x: 9000, y: 9000, w: 200, h: 120 }))?.card;
+  const api = async (method, p, data) => (await call(method, p, data)).body;
+  // Revisi 68: Staf tidak melihat Hub, jadi papan uji dibuat di papan divisinya (wbHome butuh status HTTP).
+  const home = await wbHome(call);
+  const holder = (await api("POST", `/whiteboard/boards/${home}/cards`, { kind: "board", title: `E2E restart ${Date.now()}`, x: 9000, y: 9000, w: 200, h: 120 }))?.card;
   // Backend kedua dibangun dari kode kerja; DB dev yang tertinggal migrasinya membuat papan gagal dibuat.
-  if (!holder) throw new Error("papan uji gagal dibuat di Hub; cek DB dev sudah dimigrasi ke versi terbaru");
+  if (!holder) throw new Error("papan uji gagal dibuat di papan divisi; cek DB dev sudah dimigrasi ke versi terbaru");
   const board = holder.ref.id;
   const note = (await api("POST", `/whiteboard/boards/${board}/cards`, { kind: "note", x: 0, y: 0, w: 240, h: 120, content: { doc: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Restart" }] }] } } })).card;
   await api("POST", `/whiteboard/boards/${board}/cards`, { kind: "note", x: 500, y: 300, w: 240, h: 120 });
@@ -203,7 +206,7 @@ try {
   expect(reconnectTimes.every((t) => t > 0), `ada klien yang tidak mencoba menyambung ulang: ${JSON.stringify(firstAfter)}`);
   expect(spread > 20, `sambung ulang serentak (selisih ${spread} ms)`);
   console.log(`percobaan sambung ulang per klien: ${Object.entries(firstAfter).map(([r, ts]) => `${r} ${ts.length}`).join(", ")}; selisih sambungan terakhir ${spread} ms`);
-  await api("POST", `/whiteboard/boards/${await wbHome(api)}/cards/delete`, { ids: [holder.id] });
+  await api("POST", `/whiteboard/boards/${home}/cards/delete`, { ids: [holder.id] });
 } catch (e) {
   fails.push(String(e.message ?? e));
 } finally {
