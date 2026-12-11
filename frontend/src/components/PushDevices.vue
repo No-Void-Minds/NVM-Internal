@@ -6,7 +6,7 @@ import { ApiError } from '../api/client'
 import { deletePushDevice, getPushKey, listPushDevices, type PushDevice } from '../api/push'
 import { useSessionStore } from '../stores/session'
 import { formatDateTime } from '../utils/format'
-import { enablePush, forgetPushHere, PushDenied, pushSupport, refreshPush } from '../utils/pushDevice'
+import { enablePush, PushDenied, pushSupport, refreshPush, turnOffPushHere } from '../utils/pushDevice'
 
 const session = useSessionStore()
 const support = pushSupport()
@@ -34,7 +34,9 @@ async function load() {
   try {
     serverOff.value = !(await getPushKey()).enabled
     // Gagal mendaftar ulang tidak menghalangi daftar perangkat; tombol aktifkan tetap tersedia.
-    if (support === 'ok' && !serverOff.value) currentId.value = await refreshPush(userId).catch(() => null)
+    if (support === 'ok' && !serverOff.value && !session.user?.is_service) {
+      currentId.value = await refreshPush().catch(() => null)
+    }
     devices.value = (await listPushDevices()).items
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : 'Daftar perangkat tidak bisa dimuat.'
@@ -50,7 +52,7 @@ async function enable() {
   actionError.value = null
   status.value = null
   try {
-    currentId.value = await enablePush(userId)
+    currentId.value = await enablePush()
     devices.value = (await listPushDevices()).items
     status.value = 'Notifikasi aktif di perangkat ini.'
   } catch (err) {
@@ -80,7 +82,7 @@ async function turnOff(d: PushDevice) {
       if (!(err instanceof ApiError && err.status === 404)) throw err
     })
     if (d.id === currentId.value) {
-      await forgetPushHere()
+      await turnOffPushHere()
       currentId.value = null
     }
     devices.value = devices.value.filter((x) => x.id !== d.id)

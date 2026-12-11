@@ -79,11 +79,12 @@ const navItems: NavItem[] = [
 
 const session = useSessionStore()
 // Revisi 64 N3: sekali per akun yang login di tab ini. Memperbarui last_seen_at perangkat dan mendaftarkannya ulang
-// setelah sesi berakhir di server. Galat diabaikan: push hanya pelengkap lonceng.
+// setelah sesi berakhir di server (revisi 67: juga setelah logout di perangkat ini). Gagal mendaftar memunculkan
+// ajakan "Aktifkan lagi" lewat autoPushFailed. Akun layanan tidak pernah menerima push.
 watch(
   () => session.user?.id,
   (id) => {
-    if (id) refreshPush(id).catch(() => {})
+    if (id && !session.user?.is_service) refreshPush().catch(() => {})
   },
   { immediate: true },
 )

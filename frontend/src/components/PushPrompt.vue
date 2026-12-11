@@ -6,7 +6,7 @@ import { RouterLink, useRoute } from 'vue-router'
 import { ApiError } from '../api/client'
 import { getPushKey } from '../api/push'
 import { useSessionStore } from '../stores/session'
-import { enablePush, iosNeedsInstall, PushDenied, pushSupport } from '../utils/pushDevice'
+import { autoPushFailed, enablePush, iosNeedsInstall, PushDenied, pushSupport } from '../utils/pushDevice'
 
 defineProps<{ inner: string[] }>()
 
@@ -22,6 +22,8 @@ const blocked = ref(false)
 const announce = ref('')
 // iPhone di tab Safari: ajakan berisi langkah memasang aplikasi, karena push baru tersedia sesudah dipasang.
 const install = ref(false)
+// Revisi 67: pendaftaran ulang otomatis gagal walaupun izin sudah granted, jadi ajakannya "Aktifkan lagi".
+const again = ref(false)
 // Kunci server dicek sekali per muat halaman: enabled false berarti server tanpa VAPID.
 let serverReady: Promise<boolean> | null = null
 
@@ -48,6 +50,8 @@ const hiddenRoute = () => !!route.meta.canvas || route.name === 'profile'
 async function eligible(): Promise<boolean> {
   const u = session.user
   if (!u || u.is_service || hiddenRoute() || snoozed()) return false
+  again.value = autoPushFailed.value && pushSupport() === 'ok' && Notification.permission === 'granted'
+  if (again.value) return true
   install.value = iosNeedsInstall()
   if (install.value) return serverEnabled()
   if (pushSupport() !== 'ok' || Notification.permission !== 'default') return false
@@ -74,7 +78,7 @@ async function check() {
   visible.value = await eligible().catch(() => false)
 }
 
-watch(() => [session.user?.id, route.name], check, { immediate: true })
+watch(() => [session.user?.id, route.name, autoPushFailed.value], check, { immediate: true })
 
 function moveFocus() {
   document.getElementById('konten')?.focus()
@@ -88,12 +92,11 @@ function later() {
 }
 
 async function enable() {
-  const userId = session.user?.id
-  if (!userId || busy.value) return
+  if (!session.user || busy.value) return
   busy.value = true
   message.value = null
   try {
-    await enablePush(userId)
+    await enablePush()
     visible.value = false
     announce.value = 'Notifikasi aktif di perangkat ini.'
     moveFocus()
@@ -132,6 +135,9 @@ const button =
         Untuk notifikasi task di iPhone, ketuk Bagikan di Safari, pilih Tambah ke Layar Utama, lalu buka NVM
         dari ikon itu.
       </p>
+      <p v-else-if="again" id="push-ajakan-teks" class="min-w-0 flex-1 basis-56 py-2 text-sm">
+        Notifikasi task di perangkat ini berhenti setelah login ulang dan tidak bisa dinyalakan otomatis.
+      </p>
       <p v-else id="push-ajakan-teks" class="min-w-0 flex-1 basis-56 py-2 text-sm">
         Dapatkan notifikasi task di perangkat ini?
       </p>
@@ -151,7 +157,7 @@ const button =
             :disabled="busy"
             @click="enable"
           >
-            {{ busy ? 'Mengaktifkan...' : 'Aktifkan' }}
+            {{ busy ? 'Mengaktifkan...' : again ? 'Aktifkan lagi' : 'Aktifkan' }}
           </button>
           <button type="button" :class="[button, 'border border-line hover:bg-canvas']" @click="later">
             Nanti

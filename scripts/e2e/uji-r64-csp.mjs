@@ -126,6 +126,14 @@ try {
     const ctx = await browser.newContext({ storageState: staf.state, viewport: { width, height: 900 } });
     await ctx.grantPermissions(["notifications"], { origin: BASE });
     await ctx.addInitScript(fakePush, { endpoint: `https://127.0.0.1:9443/push/csp-${stamp}-${width}`, ...keys });
+    // Revisi 67: izin granted tanpa penanda Matikan langsung mendaftar otomatis, jadi tab ini mulai dari perangkat
+    // yang pernah dimatikan supaya Aktifkan manual di Profil tetap diuji. Dipasang sekali per tab.
+    await ctx.addInitScript(() => {
+      if (!sessionStorage.getItem("e2e-seeded")) {
+        localStorage.setItem("nvm-push-mati", "1");
+        sessionStorage.setItem("e2e-seeded", "1");
+      }
+    });
     await ctx.addInitScript(() => {
       window.__csp = [];
       document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`));
@@ -205,6 +213,7 @@ try {
     const sw = await page.evaluate(async () => (await navigator.serviceWorker.getRegistration("/"))?.active?.scriptURL ?? null);
     expect(sw === `${BASE}/sw.js`, W, `service worker di bawah CSP: ${sw}`);
     expect((await push.getByTestId("push-device").count()) === 1, W, "perangkat terdaftar");
+    expect((await page.evaluate(() => localStorage.getItem("nvm-push-mati"))) === null, W, "Aktifkan tidak menghapus penanda Matikan");
     const settings = page.getByTestId("notif-settings");
     await settings.getByRole("button", { name: "Simpan pengaturan notifikasi" }).click();
     await settings.getByRole("status").filter({ hasText: "Pengaturan notifikasi disimpan." }).waitFor({ timeout: 5000 }).catch(() => {});

@@ -1,9 +1,32 @@
+import { ref } from 'vue'
 import { getPushKey, savePushSubscription } from '../api/push'
 
 // Langganan Web Push di perangkat ini (revisi 64 N3, docs/notifikasi.md bagian 5).
-// OWNER_KEY mencatat akun yang mengaktifkannya. Langganan browser berlaku per profil browser, bukan per akun, jadi
-// tanpa catatan ini orang lain yang login di PC bersama akan ikut terdaftar tanpa pernah memilihnya.
-const OWNER_KEY = 'nvm-push-user'
+// Revisi 67: logout tetap menghapus pendaftaran, lalu login berikutnya di browser dengan izin granted mendaftar ulang
+// otomatis. OFF_KEY dipasang tombol Matikan per browser (bukan per akun) dan tidak ikut terhapus saat logout, supaya
+// perangkat yang sengaja dimatikan tidak menyala lagi. Aktifkan manual menghapusnya.
+const OFF_KEY = 'nvm-push-mati'
+
+// Pendaftaran ulang otomatis gagal: ajakan menampilkan "Aktifkan lagi" walaupun izin browser sudah granted.
+export const autoPushFailed = ref(false)
+
+// localStorage bisa dilarang (mode privat ketat); tanpa penanda, perangkat diperlakukan belum pernah dimatikan.
+function turnedOff(): boolean {
+  try {
+    return localStorage.getItem(OFF_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function setTurnedOff(off: boolean) {
+  try {
+    if (off) localStorage.setItem(OFF_KEY, '1')
+    else localStorage.removeItem(OFF_KEY)
+  } catch {
+    // Lihat turnedOff().
+  }
+}
 
 export type PushSupport = 'ok' | 'unsupported' | 'insecure'
 
@@ -57,32 +80,46 @@ async function subscribe(reg: ServiceWorkerRegistration): Promise<PushSubscripti
 export class PushDenied extends Error {}
 
 // enablePush dipanggil hanya dari klik tombol: izin browser tidak pernah diminta saat halaman dimuat.
-export async function enablePush(userId: number): Promise<number> {
+export async function enablePush(): Promise<number> {
   const permission = await Notification.requestPermission()
   if (permission !== 'granted') throw new PushDenied(permission)
   await navigator.serviceWorker.register('/sw.js')
   const sub = await subscribe(await navigator.serviceWorker.ready)
   const { id } = await savePushSubscription(sub.toJSON())
-  localStorage.setItem(OWNER_KEY, String(userId))
+  setTurnedOff(false)
+  autoPushFailed.value = false
   return id
 }
 
-// refreshPush dipanggil setiap aplikasi dibuka: memperbarui last_seen_at dan endpoint yang mungkin berganti, dan
-// mendaftarkan ulang perangkat setelah sesi akun berakhir di server (logout, ganti password). Hanya untuk akun yang
-// mengaktifkannya di perangkat ini. Mengembalikan id perangkat ini, atau null.
-export async function refreshPush(userId: number): Promise<number | null> {
-  if (pushSupport() !== 'ok' || Notification.permission !== 'granted') return null
-  if (localStorage.getItem(OWNER_KEY) !== String(userId)) return null
-  const reg = await navigator.serviceWorker.getRegistration('/')
-  if (!reg) return null
-  const sub = await subscribe(reg)
-  return (await savePushSubscription(sub.toJSON())).id
+// refreshPush dipanggil setiap aplikasi dibuka dan setelah login: memperbarui last_seen_at dan endpoint yang mungkin
+// berganti, dan mendaftarkan ulang perangkat tanpa dialog bila izin browser sudah granted dan perangkat ini tidak
+// pernah dimatikan (revisi 67). Upsert server idempoten, jadi perangkat yang sudah terdaftar hanya diperbarui.
+// Mengembalikan id perangkat ini, atau null bila tidak berlaku.
+export async function refreshPush(): Promise<number | null> {
+  if (pushSupport() !== 'ok' || Notification.permission !== 'granted' || turnedOff()) return null
+  try {
+    if (!(await getPushKey()).enabled) return null
+    await navigator.serviceWorker.register('/sw.js')
+    const sub = await subscribe(await navigator.serviceWorker.ready)
+    const { id } = await savePushSubscription(sub.toJSON())
+    autoPushFailed.value = false
+    return id
+  } catch (err) {
+    autoPushFailed.value = true
+    throw err
+  }
 }
 
-// forgetPushHere dipanggil saat keluar akun dan saat "Matikan" perangkat ini. Baris server sudah dihapus
-// pemanggilnya (atau oleh logout); ini mencabut langganan di browser.
+// turnOffPushHere dipanggil dari "Matikan" perangkat ini: pendaftaran otomatis tidak menyalakannya lagi.
+export async function turnOffPushHere(): Promise<void> {
+  setTurnedOff(true)
+  await forgetPushHere()
+}
+
+// forgetPushHere dipanggil saat keluar akun (dan dari turnOffPushHere). Baris server sudah dihapus pemanggilnya
+// atau oleh logout; ini mencabut langganan di browser. Penanda Matikan sengaja tidak disentuh.
 export async function forgetPushHere(): Promise<void> {
-  localStorage.removeItem(OWNER_KEY)
+  autoPushFailed.value = false
   if (pushSupport() !== 'ok') return
   try {
     const reg = await navigator.serviceWorker.getRegistration('/')
