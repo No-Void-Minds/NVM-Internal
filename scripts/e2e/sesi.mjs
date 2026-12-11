@@ -116,3 +116,12 @@ export async function contrastOf(locator) {
     return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
   });
 }
+
+// Revisi 68: Hub NVM hanya untuk Direksi. Uji Staf dan Manajer menaruh papan uji di papan divisinya; GET root
+// menjawab 403 no_access berisi id papan divisi itu. call: fungsi (method, url, data) milik klien API peran itu.
+export async function wbHome(call) {
+  const r = await call("GET", "/whiteboard/boards/root");
+  if (r.status === 200) return "root";
+  if (!r.body?.error?.home) throw new Error(`papan divisi tidak terbaca: ${r.status}`);
+  return r.body.error.home;
+}

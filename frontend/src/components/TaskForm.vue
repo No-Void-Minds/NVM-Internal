@@ -103,20 +103,38 @@ const divisionName = computed(
     null,
 )
 
-// Hanya akun aktif dengan peran Staf, SPV, atau Manajer yang bisa jadi PIC; Direksi dan Admin tidak (revisi 63).
-// Calon baru dari divisi task atau akun AI; PIC lama dari divisi lain tetap tampil supaya bisa dilepas.
+// Hanya akun aktif dengan peran Staf, SPV, atau Manajer yang bisa jadi PIC; Direksi dan Admin tidak (revisi 63), akun AI
+// juga tidak (revisi 68). Revisi 68 P4: calon dari semua divisi; dari divisi lain menunggu persetujuan Manajernya.
+// PIC lama (termasuk akun AI dari data lama) tetap tampil supaya bisa dilepas.
 const eligible = computed(() =>
   props.users.filter((u) => u.status !== 'nonaktif' && ['staff', 'spv', 'manager'].includes(u.role)),
 )
-const inDivision = (u: PicCandidate) => u.is_service || u.division_id === taskDivision.value
+const inDivision = (u: PicCandidate) => u.division_id === taskDivision.value
 const picCandidates = computed(() =>
-  eligible.value.filter((u) => inDivision(u) || picIds.value.includes(u.id)),
+  eligible.value.filter((u) => !u.is_service || picIds.value.includes(u.id)),
 )
-// Calon PIC sub task: aturan revisi 13 (Staf dan Manajer aktif) di divisi task, PIC task yang dipilih di atas.
+// PIC aktif tersimpan dan PIC pinjaman yang menunggu, untuk tanda di chip.
+const activePICs = computed(() => props.task?.assignees.map((a) => a.id) ?? [])
+const pendingPICs = computed(
+  () =>
+    new Map(
+      (props.task?.borrows ?? [])
+        .filter((b) => b.subtask_id === null)
+        .map((b) => [b.user.id, b.division.name]),
+    ),
+)
+// Calon PIC sub task: divisi task dulu, lalu divisi lain dengan tanda persetujuan; PIC task terpilih paling atas.
 const subtaskPicOptions = computed(() => {
   const chosen = new Set(picIds.value)
-  const all = eligible.value.filter(inDivision).map((u) => ({ id: u.id, name: u.name }))
-  return [...all.filter((p) => chosen.has(p.id)), ...all.filter((p) => !chosen.has(p.id))]
+  const all = eligible.value
+    .filter((u) => !u.is_service)
+    .map((u) => ({
+      id: u.id,
+      name: inDivision(u) ? u.name : `${u.name} (${u.division_name}, perlu persetujuan)`,
+      own: inDivision(u),
+    }))
+  const rank = (p: { id: number; own: boolean }) => (chosen.has(p.id) ? 0 : p.own ? 1 : 2)
+  return all.sort((a, b) => rank(a) - rank(b)).map(({ id, name }) => ({ id, name }))
 })
 // Label divisi task atau label semua divisi; label lain yang sudah menempel tetap tampil (revisi 63 O2).
 const labelOptions = computed(() =>
@@ -143,7 +161,11 @@ watch(
     title.value = t?.title ?? ''
     urgency.value = t?.urgency ?? 'medium'
     subtasks.value = draftsFromTask(t)
-    picIds.value = t?.assignees.map((a) => a.id) ?? []
+    // PIC pinjaman yang menunggu ikut terpilih; server tidak menganggapnya PIC baru.
+    picIds.value = [
+      ...(t?.assignees.map((a) => a.id) ?? []),
+      ...(t?.borrows.filter((b) => b.subtask_id === null).map((b) => b.user.id) ?? []),
+    ]
     labelIds.value = t?.labels.map((l) => l.id) ?? []
     description.value = t?.description ?? ''
     startDate.value = t?.start_date ?? ''
@@ -426,7 +448,7 @@ const optionClass =
         <option v-for="d in divisions" :key="d.id" :value="d.id">{{ d.name }}</option>
       </select>
       <p id="task-division-hint" class="mt-1 text-sm text-ink-muted">
-        Divisi tidak bisa diubah setelah task dibuat. PIC dipilih dari divisi ini atau akun AI.
+        Divisi tidak bisa diubah setelah task dibuat. PIC dari divisi lain menunggu persetujuan Manajernya.
       </p>
       <p v-if="divisionsError" class="mt-1 text-sm text-danger" role="alert">
         Daftar divisi gagal dimuat.
@@ -441,13 +463,15 @@ const optionClass =
         :candidates="picCandidates"
         :names="nameById"
         :division="taskDivision"
+        :active="activePICs"
+        :pending="pendingPICs"
         subject="task ini"
         class="mt-1"
       />
       <p class="mt-2 text-sm text-ink-muted" aria-live="polite">
         {{
           divisionName
-            ? `Divisi task: ${divisionName}. PIC baru dari divisi ini atau akun AI.`
+            ? `Divisi task: ${divisionName}. PIC dari divisi lain baru aktif setelah Manajer divisinya menyetujui.`
             : 'Pilih divisi task dulu untuk melihat calon PIC.'
         }}
       </p>

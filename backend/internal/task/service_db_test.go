@@ -116,11 +116,11 @@ func TestListMineOnlyReturnsOwnTasks(t *testing.T) {
 	f.newTask(t, f.stafA.ID)
 	f.newTask(t, f.stafC.ID)
 
-	all, err := f.svc.List(context.Background(), nil)
+	all, err := f.svc.List(context.Background(), Viewer{All: true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	mine, err := f.svc.List(context.Background(), &f.stafA.ID)
+	mine, err := f.svc.List(context.Background(), Viewer{All: true}, &f.stafA.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

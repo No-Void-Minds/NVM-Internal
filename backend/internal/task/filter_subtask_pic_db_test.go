@@ -92,6 +92,7 @@ func TestBoardPICFilterIncludesSubtaskPIC(t *testing.T) {
 		"pic id":       {PICIDs: []int64{f.stafC.ID}},
 		"pic username": {PICUsernames: []string{"Staf.C"}},
 	} {
+		filter.Viewer = Viewer{All: true}
 		cols, err := f.svc.Board(ctx, filter, time.Now())
 		if err != nil {
 			t.Fatal(err)
@@ -109,7 +110,7 @@ func TestBoardPICFilterIncludesSubtaskPIC(t *testing.T) {
 	}
 
 	// Revisi 22: tanpa filter PIC pun PIC sub task tetap dikirim.
-	cols, err := f.svc.Board(ctx, BoardFilter{}, time.Now())
+	cols, err := f.svc.Board(ctx, BoardFilter{Viewer: Viewer{All: true}}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +123,7 @@ func TestBoardPICFilterIncludesSubtaskPIC(t *testing.T) {
 	}
 
 	// GET /tasks?scope=mine memakai List.
-	list, err := f.svc.List(ctx, &f.stafC.ID)
+	list, err := f.svc.List(ctx, Viewer{All: true}, &f.stafC.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,6 +151,7 @@ func TestArchivePICFilterIncludesSubtaskPIC(t *testing.T) {
 		"pic id":       {PICIDs: []int64{f.stafC.ID}},
 		"pic username": {PICUsernames: []string{"staf.c"}},
 	} {
+		filter.Viewer = Viewer{All: true}
 		page, err := f.svc.Archive(ctx, filter)
 		if err != nil {
 			t.Fatal(err)

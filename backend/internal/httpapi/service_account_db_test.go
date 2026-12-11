@@ -197,13 +197,13 @@ func TestPagarAkunLayanan(t *testing.T) {
 	if code := tm.me(t, tm.admin); code != http.StatusOK {
 		t.Fatalf("sesi Admin harus utuh: %d", code)
 	}
-	// Terhadap Staf: seperti Manajer.
+	// Terhadap Staf pun ditolak: akun layanan hanya lihat (revisi 68).
 	staff := fmt.Sprintf("/api/users/%d", tm.staffID)
-	if code := tm.call(t, tm.service, http.MethodPut, staff, fmt.Sprintf(`{"name":"Staf Ganti","role":"staff","division_id":%d}`, tm.division)); code != http.StatusNoContent {
-		t.Errorf("akun layanan ubah Staf: %d", code)
+	if code := tm.call(t, tm.service, http.MethodPut, staff, fmt.Sprintf(`{"name":"Staf Ganti","role":"staff","division_id":%d}`, tm.division)); code != http.StatusForbidden {
+		t.Errorf("akun layanan ubah Staf: %d, mau 403 (revisi 68: hanya lihat)", code)
 	}
-	if code := tm.call(t, tm.service, http.MethodPost, staff+"/reset-password", `{"password":"rahasia-baru-1"}`); code != http.StatusNoContent {
-		t.Errorf("akun layanan reset Staf: %d", code)
+	if code := tm.call(t, tm.service, http.MethodPost, staff+"/reset-password", `{"password":"rahasia-baru-1"}`); code != http.StatusForbidden {
+		t.Errorf("akun layanan reset Staf: %d, mau 403", code)
 	}
 	// Penanda (revisi 61): Admin dan Manajer manusia boleh, akun layanan dan akun sendiri ditolak 403, Staf ditolak,
 	// dan setiap perubahan tercatat dengan pelakunya.
@@ -257,6 +257,7 @@ func TestPagarAkunLayanan(t *testing.T) {
 // menunggu pemeriksaan ulang 60 detik. Berlaku juga untuk akun layanan.
 func TestCabutSemuaSesi(t *testing.T) {
 	tm := newServiceTeam(t)
+	home := tm.wbHome(t, tm.staff)
 	for _, target := range []struct {
 		name string
 		c    *http.Client
@@ -270,7 +271,7 @@ func TestCabutSemuaSesi(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: WebSocket Whiteboard %v", target.name, err)
 		}
-		wsSend(t, wb, map[string]any{"t": "join", "board": "root"})
+		wsSend(t, wb, map[string]any{"t": "join", "board": home})
 		wsWait(t, wb, "joined")
 		start := time.Now()
 		if code := tm.call(t, tm.manager, http.MethodPost, fmt.Sprintf("/api/users/%d/revoke-sessions", target.id), ""); code != http.StatusNoContent {

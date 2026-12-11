@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -199,6 +200,8 @@ var kindText = map[string]string{
 	"request_rejected": "Permintaanmu ditolak",
 	"request_done":     "Permintaanmu sudah ditindaklanjuti",
 	"reminder_stale":   "Task ini belum berubah beberapa hari",
+	"borrow_approved":  "PIC dari divisi lain disetujui",
+	"borrow_rejected":  "PIC dari divisi lain ditolak",
 }
 
 func message(id int64, kind, taskID, title string) Message {
@@ -206,6 +209,34 @@ func message(id int64, kind, taskID, title string) Message {
 		title = string([]rune(title)[:79]) + "…"
 	}
 	return Message{Title: taskID + " " + title, Body: kindText[kind], URL: "/task/" + taskID, Tag: "notif-" + strconv.FormatInt(id, 10), ID: id}
+}
+
+var accessKindName = map[string]string{
+	"task": "Task", "arsip": "Arsip", "aktivitas": "Aktivitas", "timeline": "Timeline", "whiteboard": "Whiteboard",
+}
+
+var shortMonth = [...]string{"Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"}
+
+var wib = time.FixedZone("WIB", 7*3600)
+
+// accessMessage: push izin lihat (revisi 68), tanpa nama peminta atau penyetuju (e2). until disimpan sebagai awal
+// hari sesudah tanggal terakhir, jadi tanggal yang ditampilkan mundur satu detik.
+func accessMessage(id int64, kind, accessKind, division string, until time.Time) Message {
+	d := until.Add(-time.Second).In(wib)
+	date := fmt.Sprintf("%d %s", d.Day(), shortMonth[d.Month()-1])
+	what := accessKindName[accessKind]
+	m := Message{URL: "/akses", Tag: "notif-" + strconv.FormatInt(id, 10), ID: id}
+	switch kind {
+	case "access_request":
+		m.Title, m.Body = "Permintaan akses", "Permintaan lihat "+what+" timmu sampai "+date
+	case "access_approved":
+		m.Title, m.Body = "Akses disetujui", "Kamu bisa melihat "+what+" "+division+" sampai "+date
+	case "access_rejected":
+		m.Title, m.Body = "Permintaan akses ditolak", "Permintaan lihat "+what+" "+division+" ditolak"
+	case "access_revoked":
+		m.Title, m.Body = "Akses dicabut", "Akses lihat "+what+" "+division+" dicabut"
+	}
+	return m
 }
 
 // Send mengirim satu notifikasi ke semua perangkat penerimanya. Galat hanya dicatat: tidak ada ulang kirim.
@@ -224,7 +255,15 @@ func (s *Sender) Send(ctx context.Context, notificationID int64) {
 			_ = q.DeletePushSubscription(ctx, t.ID)
 			continue
 		}
-		body, _ := json.Marshal(message(notificationID, t.Kind, t.TaskID, t.TaskTitle))
+		m := message(notificationID, t.Kind, t.TaskID.String, t.TaskTitle)
+		switch {
+		case strings.HasPrefix(t.Kind, "access_"):
+			m = accessMessage(notificationID, t.Kind, t.AccessKind.String, t.AccessDivision.String, t.AccessUntil.Time)
+		case t.Kind == "borrow_request":
+			// Revisi 68 P4, tanpa nama (e2): penyetuju membuka halaman Akses untuk memutus.
+			m.Title, m.Body, m.URL = "Permintaan PIC", "Anggota timmu diminta tim "+t.TaskDivision.String+" untuk "+t.TaskID.String, "/akses"
+		}
+		body, _ := json.Marshal(m)
 		urgency := webpush.UrgencyNormal
 		if t.Kind == "request_check" || t.Kind == "request_delete" {
 			urgency = webpush.UrgencyHigh

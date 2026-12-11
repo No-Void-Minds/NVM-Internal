@@ -291,6 +291,12 @@ export function listBoards() {
   return apiGet<{ boards: BoardOption[] }>('/whiteboard/boards')
 }
 
+// Revisi 68: papan divisi per divisi untuk pemilih "Papan divisi lain"; board_id null berarti belum ada izin lihat.
+export type HomeOption = { division_id: number; name: string; board_id: string | null }
+export function listHomes() {
+  return apiGet<{ homes: HomeOption[] }>('/whiteboard/homes')
+}
+
 export type MoveResult = {
   from: string
   to: string

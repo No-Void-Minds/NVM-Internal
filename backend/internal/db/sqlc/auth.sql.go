@@ -86,7 +86,11 @@ func (q *Queries) GetPasswordHash(ctx context.Context, id int64) (string, error)
 const getSessionUser = `-- name: GetSessionUser :one
 SELECT u.id, u.name, u.username, u.role, u.division_id, COALESCE(d.name, '')::text AS division_name,
        u.is_active, u.must_change_password, u.token_version, u.job_title, u.avatar_id,
-       u.can_manage_timeline, u.can_manage_notes, u.is_service
+       u.can_manage_timeline, u.can_manage_notes, u.is_service,
+       COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', r.kind, 'division', r.division_id, 'until', r.until))
+                 FROM access_requests r
+                 WHERE r.requester_id = u.id AND r.status = 'approved' AND r.until > now()
+                   AND u.is_active AND r.requester_division_id = u.division_id), '[]')::jsonb AS grants
 FROM users u
 LEFT JOIN divisions d ON d.id = u.division_id
 WHERE u.id = $1
@@ -107,8 +111,11 @@ type GetSessionUserRow struct {
 	CanManageTimeline  bool
 	CanManageNotes     bool
 	IsService          bool
+	Grants             []byte
 }
 
+// grants: izin lihat yang berlaku (aturannya sama dengan ListActiveGrants), ikut di sini supaya aturan lihat tidak
+// menambah satu round trip di setiap request (revisi 68 P6, papan task).
 func (q *Queries) GetSessionUser(ctx context.Context, id int64) (GetSessionUserRow, error) {
 	row := q.db.QueryRow(ctx, getSessionUser, id)
 	var i GetSessionUserRow
@@ -127,6 +134,7 @@ func (q *Queries) GetSessionUser(ctx context.Context, id int64) (GetSessionUserR
 		&i.CanManageTimeline,
 		&i.CanManageNotes,
 		&i.IsService,
+		&i.Grants,
 	)
 	return i, err
 }

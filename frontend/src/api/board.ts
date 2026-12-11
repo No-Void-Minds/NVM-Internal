@@ -14,6 +14,8 @@ export type BoardQuery = {
   label?: number
   urgency?: Urgency
   due?: DueFilter
+  // Revisi 68 P4: sembunyikan kartu task divisi lain yang meminjam PIC dari tim ini. Hanya di klien.
+  borrowed?: 'hide'
 }
 
 export type BoardTask = TaskSummary & {
@@ -22,6 +24,8 @@ export type BoardTask = TaskSummary & {
   revision_note_required: boolean
   // Revisi 45: pengguna peminta task ini tetapi bukan PIC task atau PIC sub task. Hanya penanda, bukan hak.
   requester_only?: boolean
+  // Revisi 68 P4: task divisi lain yang meminjam PIC dari divisi pengguna ini (kartu "Dari tim ...").
+  borrowed?: boolean
 }
 export type BoardColumn = { status: TaskStatus; count: number; tasks: BoardTask[] }
 export type Board = { columns: BoardColumn[]; completed_days: number }

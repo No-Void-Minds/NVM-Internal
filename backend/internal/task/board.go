@@ -52,6 +52,35 @@ type BoardFilter struct {
 	Urgency     string
 	Due         string
 	Keyword     string
+	Viewer      Viewer
+}
+
+// Viewer: aturan lihat pelaku (revisi 68, docs/akses.md bagian 3), dihitung httpapi dari paket access supaya paket
+// task tidak bergantung pada izin. All untuk Direksi, Admin, dan akun layanan.
+type Viewer struct {
+	ID  int64
+	All bool
+	// TaskDivisions dan ArsipDivisions: divisi sendiri ditambah izin Task dan izin Arsip yang berlaku.
+	TaskDivisions  []int64
+	ArsipDivisions []int64
+	// LeadDivision: divisi Manajer, yang melihat task divisi lain yang meminjam PIC dari divisinya.
+	LeadDivision *int64
+	// OwnDivision untuk penanda kartu pinjaman ("Dari tim <divisi>").
+	OwnDivision *int64
+}
+
+func int8Of(v *int64) pgtype.Int8 {
+	if v == nil {
+		return pgtype.Int8{}
+	}
+	return pgtype.Int8{Int64: *v, Valid: true}
+}
+
+func nonNil(v []int64) []int64 {
+	if v == nil {
+		return []int64{}
+	}
+	return v
 }
 
 type BoardColumn struct {
@@ -146,6 +175,11 @@ func (f BoardFilter) params(now time.Time) (sqlc.ListBoardTasksParams, error) {
 		Today:        pgtype.Date{Time: time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC), Valid: true},
 		PicIds:       append([]int64{}, f.PICIDs...),
 		PicUsernames: []string{},
+		SeeAll:       f.Viewer.All,
+		ViewerID:     f.Viewer.ID,
+		SeeDivisions: nonNil(f.Viewer.TaskDivisions),
+		LeadDivision: int8Of(f.Viewer.LeadDivision),
+		OwnDivision:  int8Of(f.Viewer.OwnDivision),
 	}
 	// Slice nil terkirim sebagai NULL, dan cardinality(NULL) bukan 0, sehingga semua task akan tersaring habis.
 	for _, u := range f.PICUsernames {

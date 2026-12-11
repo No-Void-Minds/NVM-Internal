@@ -3972,17 +3972,29 @@ if (ONLY === "completed")
 // Whiteboard W1 (docs/whiteboard.md). Setiap skenario membuat satu papan uji berjudul unik sebagai kartu di papan
 // akar, bekerja di dalamnya, lalu memindahkan kartu papan itu ke Tempat sampah di akhir (data dev; dihapus permanen
 // job harian setelah 30 hari).
+// Revisi 68: Hub hanya untuk Direksi, jadi papan uji Staf dan Manajer dibuat di papan divisinya. Hub menjawab 403
+// no_access berisi papan divisi pelaku.
+async function wbHomeOf(api) {
+  const r = await api.call("GET", "/whiteboard/boards/root");
+  if (r.status === 200) return "root";
+  if (!r.body?.error?.home) throw new Error(`papan divisi tidak terbaca: ${r.status}`);
+  return r.body.error.home;
+}
+const wbParents = new Map();
+
 async function wbSetup(role, title) {
   const api = await apiAs(role);
-  // Posisi acak jauh dari tengah supaya kartu uji tidak menumpuk dengan kartu lain di papan akar dev.
+  const parent = await wbHomeOf(api);
+  // Posisi acak jauh dari tengah supaya kartu uji tidak menumpuk dengan kartu lain di papan dev.
   const x = 4000 + Math.floor(Math.random() * 4000);
-  const r = await api.call("POST", "/whiteboard/boards/root/cards", { kind: "board", title, x, y: x, w: 200, h: 120 });
+  const r = await api.call("POST", `/whiteboard/boards/${parent}/cards`, { kind: "board", title, x, y: x, w: 200, h: 120 });
   if (r.status !== 201) throw new Error(`buat papan ${r.status} ${JSON.stringify(r.body)}`);
-  return { api, card: r.body.card.id, board: r.body.card.ref.id };
+  wbParents.set(r.body.card.id, parent);
+  return { api, card: r.body.card.id, board: r.body.card.ref.id, parent };
 }
 
 async function wbCleanup(api, card) {
-  await api.call("POST", "/whiteboard/boards/root/cards/delete", { ids: [card] });
+  await api.call("POST", `/whiteboard/boards/${wbParents.get(card) ?? "root"}/cards/delete`, { ids: [card] });
 }
 
 async function wbCard(api, board, kind, x, y, content, extra = {}) {
@@ -4086,8 +4098,9 @@ async function checkWbDasar(width) {
   let boardCard = null;
   try {
     // Urutan menu: Timeline, Task, Aktivitas, Whiteboard, Arsip. Di bawah 1280 px bar bawah lima item (revisi 65 M1):
-    // Whiteboard di bar, Arsip di menu Lainnya.
+    // Whiteboard di bar, Arsip di menu Lainnya. Staf dialihkan dari Hub ke papan divisinya (revisi 68).
     await page.goto(BASE + "/whiteboard");
+    await page.waitForURL(/\/whiteboard\/[0-9a-f-]{36}$/, { timeout: 10000 });
     await page.waitForLoadState("networkidle");
     if (width >= 1280) {
       const names = (await page.locator('header nav[aria-label="Navigasi utama"] a').allTextContents()).map((t) => t.trim());
@@ -4113,7 +4126,7 @@ async function checkWbDasar(width) {
     await titleInput.fill(kunci);
     await titleInput.press("Enter");
     await wbSaved(page);
-    const rootCards = (await api.call("GET", "/whiteboard/boards/root")).body.board.cards;
+    const rootCards = (await api.call("GET", `/whiteboard/boards/${await wbHomeOf(api)}`)).body.board.cards;
     boardCard = rootCards.find((c) => c.kind === "board" && c.ref?.title === kunci);
     expect(!!boardCard, "papan baru", "kartu papan baru tidak tersimpan dengan judulnya");
     if (!boardCard) return;
@@ -4467,7 +4480,7 @@ async function checkWbAdmin(width) {
     await audit(page, errors, where("tempat sampah"));
     const w = await admin.call("POST", `/whiteboard/boards/${board}/cards`, { kind: "note", x: 0, y: 0, w: 240, h: 120 });
     expect(w.status === 403, "api", `POST kartu oleh Admin ${w.status}`);
-    const d = await admin.call("POST", "/whiteboard/boards/root/cards/delete", { ids: [card] });
+    const d = await admin.call("POST", `/whiteboard/boards/${wbParents.get(card)}/cards/delete`, { ids: [card] });
     expect(d.status === 403, "api", `hapus kartu papan oleh Admin ${d.status}`);
     const t = await admin.call("PUT", "/whiteboard/boards/root", { title: "x", version: 1 });
     expect(t.status === 403, "api", `ganti judul papan akar oleh Admin ${t.status}`);
@@ -5726,7 +5739,8 @@ async function checkWbTemplate(width) {
     await wbCard(api, src.board, "heading", 0, 0, { text: "Isi template", level: 1 });
     await wbCard(api, src.board, "checklist", 0, 200, { title: "Langkah", items: [{ id: crypto.randomUUID(), text: "Brief", done: false }] });
     const root = await api.call("PUT", "/whiteboard/boards/root/template", { is_template: true });
-    expect(root.status === 400, "akar", `papan akar dijadikan template: ${root.status}`);
+    // Sejak revisi 68 Staf tidak membuka Hub sama sekali (403); bagi Direksi tetap 400.
+    expect(root.status === 400 || root.status === 403, "akar", `papan akar dijadikan template: ${root.status}`);
 
     const ps = await wbPage(cs, src.board, errors);
     await wbMenu(ps, width, "Jadikan template");

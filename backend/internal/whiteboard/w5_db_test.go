@@ -42,7 +42,7 @@ func TestWbBentuk(t *testing.T) {
 
 	// Teks bentuk dan bagian kelas ikut pencarian isi.
 	for _, q := range []string{"Stok tersedia", "bayar()"} {
-		hits, err := f.svc.SearchCards(ctx, q)
+		hits, err := f.svc.SearchCards(ctx, seeAll, q)
 		if err != nil || len(hits) != 1 || hits[0].Kind != KindShape {
 			t.Fatalf("cari %q: %+v %v", q, hits, err)
 		}
@@ -75,7 +75,7 @@ func TestWbBentuk(t *testing.T) {
 	if _, err := f.svc.SetTemplate(ctx, f.rina, b, true); err != nil {
 		t.Fatal(err)
 	}
-	copyCard, err := f.svc.FromTemplate(ctx, f.nala, RootID, TemplateInput{TemplateID: b, X: 600, W: 200, H: 120})
+	copyCard, err := f.svc.FromTemplate(ctx, f.nala, f.root, TemplateInput{TemplateID: b, X: 600, W: 200, H: 120})
 	if err != nil {
 		t.Fatal(err)
 	}

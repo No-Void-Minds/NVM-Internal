@@ -124,7 +124,7 @@ Pemulihan hanya lewat SQL oleh Rifky (mengosongkan `deleted_at`). Caranya kucata
 
 ## 7. Migrasi, grants, dan rilis
 
-**Penomoran.** O6 (000032 sampai 000036) sudah dirilis ke produksi 2026-12-09; versi produksi 36. Revisi 66 memakai 000037. Pembuang `org_migration_backup` yang sebelumnya dipesan sebagai 000037 bergeser ke `000038_org_backup_drop`. Rujukannya di `organisasi.md`, `notifikasi.md`, `runbook-deploy.md`, dan `sprint.md` sudah diganti.
+**Penomoran.** O6 (000032 sampai 000036) sudah dirilis ke produksi 2026-12-09; versi produksi 36. Revisi 66 memakai 000037. Pembuang `org_migration_backup` yang sebelumnya dipesan sebagai 000037 tidak lagi memesan nomor: 000038 dan 000039 dipakai revisi 68 (`docs/akses.md`), dan pembuang itu memakai nomor kosong berikutnya saat berkasnya dibuat, karena golang-migrate tidak menjalankan berkas bernomor di bawah versi DB.
 
 **Isi naik (000037), dalam satu transaksi:**
 1. Untuk `users`, `divisions`, dan `labels`: ganti nama `name` menjadi `raw_name`, tambah `deleted_at` dan `deleted_by` beserta CHECK-nya, lalu tambah `name` sebagai kolom turunan `STORED NOT NULL`. Tabelnya kecil (puluhan baris), jadi penulisan ulang tabel selesai dalam milidetik.
@@ -154,7 +154,7 @@ Keputusan di luar rancangan yang kuambil saat H1 sampai H3, dengan pilihan palin
 | Tahap | Isi | Uji |
 |---|---|---|
 | H0 | Rancangan ini | Disetujui 2026-12-10 dengan koreksi |
-| H1 | Migrasi 000037, penomoran ulang pembuang cadangan jadi 000038, `sqlc generate`, query tulis ke `raw_name`, filter daftar | `TestTurunNaik000037` di DB test, `go build`, `check.sh` |
+| H1 | Migrasi 000037, pembuang cadangan tidak memakai 000037, `sqlc generate`, query tulis ke `raw_name`, filter daftar | `TestTurunNaik000037` di DB test, `go build`, `check.sh` |
 | H2 | Service hapus akun, divisi, label (pagar, audit), rute `POST .../delete`, 404 untuk aksi pada data terhapus, papan divisi tersembunyi | `TestHapusAkun`, `TestHapusDivisi`, `TestHapusLabel`, `TestPapanDivisiTerhapusTersembunyi` di DB test |
 | H3 | UI: item "Hapus" dan `DeleteDialog` di Pengguna, Divisi, dan Label, tanda "(dihapus)" tidak bertumpuk dengan "(nonaktif)", teks audit | Unit test `wbPerson`, E2E `scripts/e2e/uji-r66.mjs` di 1280 dan 360 px (API dan browser), Delivery Gate |
 
@@ -162,7 +162,7 @@ Keputusan di luar rancangan yang kuambil saat H1 sampai H3, dengan pilihan palin
 
 - 2026-12-10, H0: rancangan ditulis.
 - 2026-12-10, H0 disetujui Rifky dengan koreksi:
-  - O6 sudah dirilis 2026-12-09, produksi di versi 36. Revisi 66 memakai 000037; pembuang `org_migration_backup` jadi 000038.
+  - O6 sudah dirilis 2026-12-09, produksi di versi 36. Revisi 66 memakai 000037; pembuang `org_migration_backup` memakai nomor kosong berikutnya saat dibuat (2026-12-11: 000038 dan 000039 dipakai revisi 68).
   - Tidak ada hapus permanen. Semua hapus memakai penanda `deleted_at`. Grants tidak berubah (lima belas tabel `DELETE`), tanpa savepoint dan tanpa test `pg_constraint`.
   - Username akun yang dihapus tidak bisa dipakai lagi; nama divisi dan label boleh.
   - Akun layanan tidak bisa menghapus.

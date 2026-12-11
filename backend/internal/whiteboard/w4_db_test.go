@@ -43,22 +43,22 @@ func TestWbTemplate(t *testing.T) {
 	f.card(t, sub.Ref.ID, KindChecklist, `{"title":"Daftar aset","items":[]}`)
 
 	at := TemplateInput{TemplateID: b, X: 300, W: 200, H: 120}
-	_, err = f.svc.FromTemplate(ctx, f.nala, RootID, at)
+	_, err = f.svc.FromTemplate(ctx, f.nala, f.root, at)
 	wantInvalid(t, err, "bukan template")
-	_, err = f.svc.SetTemplate(ctx, f.rina, RootID, true)
+	_, err = f.svc.SetTemplate(ctx, f.boss(), RootID, true)
 	wantInvalid(t, err, "Papan akar")
 	if flag, err := f.svc.SetTemplate(ctx, f.rina, b, true); err != nil || !flag.IsTemplate {
 		t.Fatalf("tandai template %+v %v", flag, err)
 	}
-	list, err := f.svc.Templates(ctx)
-	if err != nil || len(list) != 1 || list[0].Title != "Rencana kampanye" || list[0].Path != "Hub NVM" || list[0].Cards != 5 {
+	list, err := f.svc.Templates(ctx, seeAll)
+	if err != nil || len(list) != 1 || list[0].Title != "Rencana kampanye" || list[0].Path != "Hub NVM / Marketing" || list[0].Cards != 5 {
 		t.Fatalf("daftar template %+v %v", list, err)
 	}
 	if v, _ := f.svc.Board(ctx, f.rina, b); !v.IsTemplate {
 		t.Fatal("is_template tidak ikut di tampilan papan")
 	}
 
-	card, err := f.svc.FromTemplate(ctx, f.nala, RootID, at)
+	card, err := f.svc.FromTemplate(ctx, f.nala, f.root, at)
 	if err != nil || card.Kind != KindBoard || card.Ref == nil || card.Ref.Title != "Rencana kampanye" || card.Ref.ID == b || card.X != 300 {
 		t.Fatalf("salin template %+v %v", card, err)
 	}
@@ -109,7 +109,7 @@ func TestWbTemplate(t *testing.T) {
 	if _, _, err := f.svc.DeleteCards(ctx, f.rina, b, []string{h.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
-	card2, err := f.svc.FromTemplate(ctx, f.nala, RootID, at)
+	card2, err := f.svc.FromTemplate(ctx, f.nala, f.root, at)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestWbTemplate(t *testing.T) {
 	if _, err := f.svc.SetTemplate(ctx, f.rina, b, false); err != nil {
 		t.Fatal(err)
 	}
-	_, err = f.svc.FromTemplate(ctx, f.nala, RootID, at)
+	_, err = f.svc.FromTemplate(ctx, f.nala, f.root, at)
 	wantInvalid(t, err, "bukan template")
 }
 
@@ -157,7 +157,7 @@ func TestWbCariIsi(t *testing.T) {
 	f.card(t, f.root, KindTable, `{"title":"Anggaran","header":true,"rows":[["Pos","Biaya"],["Iklan ramadan","5 juta"]]}`)
 	f.card(t, f.root, KindNote, note("Tidak terkait"))
 	gone := f.card(t, f.root, KindHeading, `{"text":"Ramadan lama"}`)
-	if _, _, err := f.svc.DeleteCards(ctx, f.rina, RootID, []string{gone.ID}, nil); err != nil {
+	if _, _, err := f.svc.DeleteCards(ctx, f.rina, f.root, []string{gone.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
 	// Kartu tautan cocok lewat judul pratinjaunya.
@@ -169,11 +169,11 @@ func TestWbCariIsi(t *testing.T) {
 	// Isi papan di Tempat sampah tidak muncul.
 	trashed := f.board(t, f.root, "Lama")
 	f.card(t, trashed.Ref.ID, KindNote, note("Ramadan tahun lalu"))
-	if _, _, err := f.svc.DeleteCards(ctx, f.rina, RootID, []string{trashed.ID}, nil); err != nil {
+	if _, _, err := f.svc.DeleteCards(ctx, f.rina, f.root, []string{trashed.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
 
-	hits, err := f.svc.SearchCards(ctx, "ramadan")
+	hits, err := f.svc.SearchCards(ctx, seeAll, "ramadan")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,15 +181,15 @@ func TestWbCariIsi(t *testing.T) {
 	for _, h := range hits {
 		kinds[h.Kind] = h
 	}
-	if len(hits) != 4 || kinds[KindNote].Board != "Hub NVM / Januari" || kinds[KindNote].BoardID != jan.Ref.ID ||
+	if len(hits) != 4 || kinds[KindNote].Board != "Hub NVM / Marketing / Januari" || kinds[KindNote].BoardID != jan.Ref.ID ||
 		!strings.Contains(kinds[KindChecklist].Snippet, "Persiapan Ramadan") || !strings.Contains(kinds[KindTable].Snippet, "Iklan ramadan") ||
 		!strings.Contains(kinds[KindLink].Snippet, "Panduan Ramadan") {
 		t.Fatalf("hasil cari isi %+v", hits)
 	}
-	if h, _ := f.svc.SearchCards(ctx, "100%"); len(h) != 0 {
+	if h, _ := f.svc.SearchCards(ctx, seeAll, "100%"); len(h) != 0 {
 		t.Fatalf("persen dianggap wildcard: %+v", h)
 	}
-	_, err = f.svc.SearchCards(ctx, "r")
+	_, err = f.svc.SearchCards(ctx, seeAll, "r")
 	wantInvalid(t, err, "minimal 2 huruf")
 }
 
@@ -302,7 +302,7 @@ func TestWbExplain5000(t *testing.T) {
 		return nil
 	})
 
-	hits, err := q.SearchWbCards(ctx, "kampanye")
+	hits, err := q.SearchWbCards(ctx, sqlc.SearchWbCardsParams{Q: "kampanye", SeeAll: true, SeeDivisions: []int64{}})
 	if err != nil || len(hits) != 50 {
 		t.Fatalf("cari %d %v", len(hits), err)
 	}

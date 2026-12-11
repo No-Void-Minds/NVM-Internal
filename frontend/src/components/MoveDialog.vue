@@ -51,7 +51,7 @@ const liveChange = ref<string | null>(null)
 
 useTaskLive((e) => {
   const t = props.task
-  if (t && e.task_id === t.id && (e.aksi === 'hapus' || e.version > t.version))
+  if (t && e.task_id === t.id && (e.aksi === 'hapus' || e.aksi === 'hilang' || e.version > t.version))
     liveChange.value = changedText(e)
 })
 

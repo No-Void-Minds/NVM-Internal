@@ -111,6 +111,12 @@
   --color-danger: #8c2f22;
   --color-danger-bg: #f6e6e2;
 
+  /* Revisi 68 P4: kartu task divisi lain yang meminjam PIC dari tim ini. Belum ada warna untuk "milik tim lain", dan
+     warna status tidak dipakai ulang untuk makna lain. Selalu disertai label "Dari tim ...". */
+  --color-borrowed-bg: #fbe9f0;
+  --color-borrowed-line: #a3245a;
+  --color-borrowed-ink: #8a1c4a;
+
   --radius-card: 4px;
   --radius-chip: 2px;
 
@@ -186,6 +192,9 @@
   --color-high: #dcb978;
   --color-danger: #f0a497;
   --color-danger-bg: #2a1411;
+  --color-borrowed-bg: #2a1520;
+  --color-borrowed-line: #c75a86;
+  --color-borrowed-ink: #f2a7c3;
   --shadow-menu: 0 4px 12px rgb(0 0 0 / 0.5);
   --shadow-dialog: 0 12px 32px rgb(0 0 0 / 0.6);
   --shadow-drag: 0 8px 20px rgb(0 0 0 / 0.55);

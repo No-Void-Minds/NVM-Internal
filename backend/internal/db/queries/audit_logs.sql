@@ -18,5 +18,20 @@ WHERE (sqlc.narg(from_time)::timestamptz IS NULL OR a.occurred_at >= sqlc.narg(f
   -- Divisi pelaku saat ini (O5); "Tanpa divisi" juga mencakup baris tanpa pelaku (Sistem, login gagal).
   AND (sqlc.narg(division_id)::bigint IS NULL OR actor.division_id = sqlc.narg(division_id)::bigint)
   AND (NOT @no_division::boolean OR actor.division_id IS NULL)
+  -- Revisi 68 (jawaban e5): Manajer hanya melihat kejadian yang pelakunya anggota divisinya atau datanya milik
+  -- divisinya, termasuk permintaan akses ke atau dari divisinya.
+  AND (sqlc.narg(scope_division)::bigint IS NULL
+       OR actor.division_id = sqlc.narg(scope_division)::bigint
+       OR (a.entity = 'task' AND EXISTS (SELECT 1 FROM tasks t
+             WHERE t.id = a.entity_id AND t.division_id = sqlc.narg(scope_division)::bigint))
+       OR (a.entity = 'user' AND target_user.division_id = sqlc.narg(scope_division)::bigint)
+       OR (a.entity = 'division' AND a.entity_id = sqlc.narg(scope_division)::bigint::text)
+       OR (a.entity = 'label' AND target_label.division_id = sqlc.narg(scope_division)::bigint)
+       OR (a.entity = 'timeline_event' AND EXISTS (SELECT 1 FROM timeline_events e
+             WHERE e.id::text = a.entity_id AND e.division_id = sqlc.narg(scope_division)::bigint))
+       OR (a.entity = 'timeline_note' AND EXISTS (SELECT 1 FROM timeline_notes n
+             WHERE n.id::text = a.entity_id AND n.division_id = sqlc.narg(scope_division)::bigint))
+       OR (a.entity = 'access' AND EXISTS (SELECT 1 FROM access_requests r WHERE r.id::text = a.entity_id
+             AND sqlc.narg(scope_division)::bigint IN (r.division_id, r.requester_division_id))))
 ORDER BY a.occurred_at DESC, a.id DESC
 LIMIT @row_limit::int OFFSET @row_offset::int;

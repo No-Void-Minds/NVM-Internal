@@ -66,6 +66,13 @@ func lockForSubtask(ctx context.Context, q *sqlc.Queries, actor Actor, taskID st
 // aturannya kembali sama dengan PIC task (GetEligiblePICs): akun aktif berperan Staf atau Manajer.
 // Dipanggil hanya saat PIC berubah, jadi PIC lama yang akunnya sudah nonaktif tetap bertahan.
 func setSubtaskPIC(ctx context.Context, q *sqlc.Queries, actor Actor, taskID string, subtaskID int64, picID int64) error {
+	// Form mengirim lagi PIC pinjaman yang masih menunggu: tidak ada yang berubah.
+	if pending, err := q.PendingSubtaskBorrow(ctx, pgtype.Int8{Int64: subtaskID, Valid: true}); err == nil && pending == picID {
+		return nil
+	} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	var pic sqlc.GetEligiblePICsRow
 	if picID != 0 {
 		rows, err := q.GetEligiblePICs(ctx, []int64{picID})
 		if err != nil {
@@ -74,20 +81,25 @@ func setSubtaskPIC(ctx context.Context, q *sqlc.Queries, actor Actor, taskID str
 		if len(rows) == 0 {
 			return apperr.Invalid("Sub task hanya bisa ditugaskan ke akun Staf, SPV, atau Manajer yang aktif.")
 		}
-		// Revisi 63 O2: penerima baru satu divisi dengan task, kecuali akun layanan (jawaban 3).
-		division, err := q.GetTaskDivision(ctx, taskID)
-		if err != nil {
-			return err
-		}
-		if !sameDivision(rows[0], division) {
-			return errOtherDivision
-		}
+		pic = rows[0]
+	}
+	if err := q.WithdrawSubtaskBorrows(ctx, sqlc.WithdrawSubtaskBorrowsParams{SubtaskID: pgtype.Int8{Int64: subtaskID, Valid: true}, Keep: picID}); err != nil {
+		return err
 	}
 	if err := q.ClearSubtaskAssignees(ctx, subtaskID); err != nil {
 		return err
 	}
 	if picID == 0 {
 		return nil
+	}
+	division, err := q.GetTaskDivision(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	// Revisi 68 P4: penerima dari divisi lain menunggu persetujuan Manajer divisinya.
+	active, err := placePIC(ctx, q, actor, taskID, subtaskID, pic, division)
+	if err != nil || !active {
+		return err
 	}
 	if err := q.AddSubtaskAssignee(ctx, sqlc.AddSubtaskAssigneeParams{
 		SubtaskID: subtaskID, UserID: picID, AssignedBy: actor.ID,

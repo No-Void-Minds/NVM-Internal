@@ -30,16 +30,32 @@ SELECT sa.user_id FROM subtask_assignees sa JOIN task_subtasks s ON s.id = sa.su
 SELECT user_id FROM subtask_assignees WHERE subtask_id = ANY(@subtask_ids::bigint[]);
 
 -- name: ListNotifications :many
-SELECT n.id, n.kind, n.task_id, t.title AS task_title, t.is_deleted AS task_deleted, n.subtask_id,
-       st.title AS subtask_title, actor.name AS actor_name, n.created_at, n.read_at,
+-- Revisi 68: notifikasi akses tidak punya task; judul task yang tidak lagi terlihat (izin habis, PIC dilepas) tidak
+-- dikirim, ditandai task_visible.
+SELECT n.id, n.kind, n.task_id, coalesce(t.title, '')::text AS task_title, coalesce(t.is_deleted, false)::bool AS task_deleted,
+       n.subtask_id, st.title AS subtask_title, actor.name AS actor_name, n.created_at, n.read_at,
        t.division_id AS task_division_id, t.requested_by AS task_requested_by,
+       -- Revisi 68 P4: penyetuju PIC pinjaman membaca judul task yang ia putuskan walau belum bisa melihat task-nya.
+       (t.id IS NULL OR n.borrow_id IS NOT NULL OR @see_all::bool OR task_visible(t.id, t.division_id, t.requested_by, @user_id::bigint,
+         @see_divisions::bigint[], sqlc.narg(lead_division)::bigint))::bool AS task_visible,
        n.request_id, r.kind AS request_kind, r.status AS request_status, r.reason AS request_reason,
-       r.resolve_note AS request_resolve_note
+       r.resolve_note AS request_resolve_note,
+       n.access_request_id, ar.kind AS access_kind, ar.status AS access_status, ar.until AS access_until,
+       ar.reject_note AS access_reject_note, ar.division_id AS access_division_id, ad.name AS access_division_name,
+       ar.requester_id AS access_requester_id,
+       n.borrow_id, b.status AS borrow_status, b.reject_note AS borrow_reject_note, bu.name AS borrow_user_name,
+       b.division_id AS borrow_division_id, bd.name AS borrow_division_name, td.name AS task_division_name
 FROM notifications n
-JOIN tasks t ON t.id = n.task_id
+LEFT JOIN tasks t ON t.id = n.task_id
 LEFT JOIN task_requests r ON r.id = n.request_id
 LEFT JOIN task_subtasks st ON st.id = n.subtask_id
 LEFT JOIN users actor ON actor.id = n.actor_id
+LEFT JOIN access_requests ar ON ar.id = n.access_request_id
+LEFT JOIN divisions ad ON ad.id = ar.division_id
+LEFT JOIN pic_borrows b ON b.id = n.borrow_id
+LEFT JOIN users bu ON bu.id = b.user_id
+LEFT JOIN divisions bd ON bd.id = b.division_id
+LEFT JOIN divisions td ON td.id = t.division_id
 WHERE n.user_id = @user_id AND (sqlc.narg(before)::bigint IS NULL OR n.id < sqlc.narg(before)::bigint)
 ORDER BY n.id DESC
 LIMIT @lim;

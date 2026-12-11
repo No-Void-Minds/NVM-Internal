@@ -1,6 +1,6 @@
 -- name: GetEligiblePICs :many
--- PIC hanya akun aktif dengan peran Staf, SPV, atau Manajer (keputusan Sprint 3, revisi 63). is_service: akun
--- layanan boleh menjadi PIC di divisi mana pun (jawaban 3).
+-- PIC hanya akun aktif dengan peran Staf, SPV, atau Manajer (keputusan Sprint 3, revisi 63). Akun layanan ikut
+-- terbaca supaya penugasan lamanya tidak menggagalkan simpan; PIC baru yang akun layanan ditolak service (revisi 68).
 SELECT id, division_id, is_service FROM users
 WHERE id = ANY(@ids::bigint[]) AND is_active AND role IN ('staff', 'spv', 'manager');
 
@@ -30,7 +30,11 @@ WHERE t.id = @id AND NOT t.is_deleted;
 -- Daftar sederhana untuk Sprint 3; papan dengan filter lengkap dibuat di Sprint 4.
 SELECT t.id, t.title, t.status, t.urgency, t.division_id, d.name AS division_name,
        t.start_date, t.due_date, t.solved_date, t.version,
-       t.series_id, t.occurrence_date, s.freq AS series_freq, t.requested_by
+       t.series_id, t.occurrence_date, s.freq AS series_freq, t.requested_by,
+       -- Kartu pinjaman (revisi 68 P4): task divisi lain yang meminjam PIC dari divisi penonton.
+       COALESCE(t.division_id <> sqlc.narg(own_division)::bigint
+        AND t.id IN (SELECT b.task_id FROM pic_borrows b WHERE b.division_id = sqlc.narg(own_division)::bigint
+                     AND task_borrowed_into(b.task_id, b.division_id)), false)::bool AS borrowed
 FROM tasks t
 JOIN divisions d ON d.id = t.division_id
 LEFT JOIN task_series s ON s.id = t.series_id
@@ -44,6 +48,14 @@ WHERE NOT t.is_deleted
                   WHERE st.task_id = t.id AND sa.user_id = sqlc.narg(assignee_id)::bigint)
        -- Revisi 47: sama dengan papan sejak revisi 45, task yang diminta orang ini juga termasuk.
        OR t.requested_by = sqlc.narg(assignee_id)::bigint)
+  -- Revisi 68: aturan lihat (docs/akses.md bagian 3), isi task_visible ditulis sebagai IN tanpa korelasi supaya
+  -- tiap subquery dihitung sekali per query; versi per baris membuat papan dua kali lebih lambat di generic plan.
+  AND (@see_all::bool OR t.division_id = ANY(@see_divisions::bigint[]) OR t.requested_by = @viewer_id::bigint
+       OR t.id IN (SELECT a.task_id FROM task_assignees a WHERE a.user_id = @viewer_id::bigint)
+       OR t.id IN (SELECT s.task_id FROM task_subtasks s JOIN subtask_assignees sa ON sa.subtask_id = s.id
+                   WHERE sa.user_id = @viewer_id::bigint)
+       OR t.id IN (SELECT b.task_id FROM pic_borrows b WHERE b.division_id = sqlc.narg(lead_division)::bigint
+                   AND task_borrowed_into(b.task_id, b.division_id)))
 ORDER BY t.created_at DESC;
 
 -- name: ListTaskAssignees :many
@@ -76,7 +88,11 @@ ORDER BY a.occurred_at DESC, a.id DESC;
 -- dengan kode yang sama. Completed hanya yang selesai sejak @completed_since; sisanya hanya ada di Arsip.
 SELECT t.id, t.title, t.status, t.urgency, t.division_id, d.name AS division_name,
        t.start_date, t.due_date, t.solved_date, t.version,
-       t.series_id, t.occurrence_date, s.freq AS series_freq, t.requested_by
+       t.series_id, t.occurrence_date, s.freq AS series_freq, t.requested_by,
+       -- Kartu pinjaman (revisi 68 P4): task divisi lain yang meminjam PIC dari divisi penonton.
+       COALESCE(t.division_id <> sqlc.narg(own_division)::bigint
+        AND t.id IN (SELECT b.task_id FROM pic_borrows b WHERE b.division_id = sqlc.narg(own_division)::bigint
+                     AND task_borrowed_into(b.task_id, b.division_id)), false)::bool AS borrowed
 FROM tasks t
 JOIN divisions d ON d.id = t.division_id
 LEFT JOIN task_series s ON s.id = t.series_id
@@ -96,7 +112,18 @@ WHERE NOT t.is_deleted
                     AND (sa.user_id = ANY(@pic_ids::bigint[]) OR lower(u.username) = ANY(@pic_usernames::text[])))
        -- Revisi 45: "Task saya" juga memuat task yang diminta orang ini (requested_by). Tetap satu baris per task.
        OR t.requested_by = sqlc.narg(requester_id)::bigint)
-  AND (sqlc.narg(division_id)::bigint IS NULL OR t.division_id = sqlc.narg(division_id)::bigint)
+  -- Revisi 68: papan satu divisi juga memuat task divisi lain yang meminjam PIC dari divisi itu.
+  AND (sqlc.narg(division_id)::bigint IS NULL OR t.division_id = sqlc.narg(division_id)::bigint
+       OR t.id IN (SELECT b.task_id FROM pic_borrows b WHERE b.division_id = sqlc.narg(division_id)::bigint
+                   AND task_borrowed_into(b.task_id, b.division_id)))
+  -- Revisi 68: aturan lihat (docs/akses.md bagian 3), isi task_visible ditulis sebagai IN tanpa korelasi supaya
+  -- tiap subquery dihitung sekali per query; versi per baris membuat papan dua kali lebih lambat di generic plan.
+  AND (@see_all::bool OR t.division_id = ANY(@see_divisions::bigint[]) OR t.requested_by = @viewer_id::bigint
+       OR t.id IN (SELECT a.task_id FROM task_assignees a WHERE a.user_id = @viewer_id::bigint)
+       OR t.id IN (SELECT s.task_id FROM task_subtasks s JOIN subtask_assignees sa ON sa.subtask_id = s.id
+                   WHERE sa.user_id = @viewer_id::bigint)
+       OR t.id IN (SELECT b.task_id FROM pic_borrows b WHERE b.division_id = sqlc.narg(lead_division)::bigint
+                   AND task_borrowed_into(b.task_id, b.division_id)))
   AND (sqlc.narg(label_id)::bigint IS NULL
        OR EXISTS (SELECT 1 FROM task_labels tl WHERE tl.task_id = t.id AND tl.label_id = sqlc.narg(label_id)::bigint))
   AND (sqlc.narg(urgency)::task_urgency IS NULL OR t.urgency = sqlc.narg(urgency)::task_urgency)
@@ -126,8 +153,8 @@ ORDER BY CASE t.urgency WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' TH
          t.due_date NULLS LAST, t.created_at;
 
 -- name: ListPeople :many
--- Calon PIC untuk filter papan dan form task: aturannya sama dengan GetEligiblePICs. division_id dan is_service
--- dipakai form task untuk menyaring calon PIC menurut divisi task (revisi 63 O2).
+-- Calon PIC untuk filter papan dan form task. Akun layanan ikut supaya filter Orang tetap menemukan penugasan
+-- lamanya; form task membuangnya lewat is_service (revisi 68: akun layanan bukan PIC).
 SELECT u.id, u.name, u.username, u.role, u.division_id, u.is_service, COALESCE(d.name, '')::text AS division_name, u.avatar_id
 FROM users u
 LEFT JOIN divisions d ON d.id = u.division_id
@@ -161,7 +188,18 @@ WHERE NOT t.is_deleted AND t.status = 'completed'
                     AND (sa.user_id = ANY(@pic_ids::bigint[]) OR lower(u.username) = ANY(@pic_usernames::text[])))
        -- Revisi 47: Arsip "Task saya" mengikuti papan (revisi 45), termasuk task yang diminta orang ini.
        OR t.requested_by = sqlc.narg(requester_id)::bigint)
-  AND (sqlc.narg(division_id)::bigint IS NULL OR t.division_id = sqlc.narg(division_id)::bigint)
+  -- Revisi 68: papan satu divisi juga memuat task divisi lain yang meminjam PIC dari divisi itu.
+  AND (sqlc.narg(division_id)::bigint IS NULL OR t.division_id = sqlc.narg(division_id)::bigint
+       OR t.id IN (SELECT b.task_id FROM pic_borrows b WHERE b.division_id = sqlc.narg(division_id)::bigint
+                   AND task_borrowed_into(b.task_id, b.division_id)))
+  -- Revisi 68: aturan lihat (docs/akses.md bagian 3), isi task_visible ditulis sebagai IN tanpa korelasi supaya
+  -- tiap subquery dihitung sekali per query; versi per baris membuat papan dua kali lebih lambat di generic plan.
+  AND (@see_all::bool OR t.division_id = ANY(@see_divisions::bigint[]) OR t.requested_by = @viewer_id::bigint
+       OR t.id IN (SELECT a.task_id FROM task_assignees a WHERE a.user_id = @viewer_id::bigint)
+       OR t.id IN (SELECT s.task_id FROM task_subtasks s JOIN subtask_assignees sa ON sa.subtask_id = s.id
+                   WHERE sa.user_id = @viewer_id::bigint)
+       OR t.id IN (SELECT b.task_id FROM pic_borrows b WHERE b.division_id = sqlc.narg(lead_division)::bigint
+                   AND task_borrowed_into(b.task_id, b.division_id)))
   AND (sqlc.narg(label_id)::bigint IS NULL
        OR EXISTS (SELECT 1 FROM task_labels tl WHERE tl.task_id = t.id AND tl.label_id = sqlc.narg(label_id)::bigint))
   AND (sqlc.narg(urgency)::task_urgency IS NULL OR t.urgency = sqlc.narg(urgency)::task_urgency)
@@ -216,4 +254,29 @@ FROM tasks t
 LEFT JOIN LATERAL (SELECT a.user_id, u.name FROM audit_logs a JOIN users u ON u.id = a.user_id
                    WHERE a.entity = 'task' AND a.entity_id = t.id
                    ORDER BY a.occurred_at DESC, a.id DESC LIMIT 1) last ON true
+WHERE t.id = @id;
+
+-- name: GetTaskVisibility :one
+-- Revisi 68: detail, lampiran, dan semua aksi per task memeriksa ini dulu. Task tak terlihat dijawab 404.
+SELECT t.division_id, t.status::text AS status,
+       (t.division_id = ANY(@task_divisions::bigint[])
+        OR (t.status = 'completed' AND t.division_id = ANY(@arsip_divisions::bigint[]))
+        OR task_visible(t.id, t.division_id, t.requested_by, @viewer_id::bigint, '{}'::bigint[],
+                        sqlc.narg(lead_division)::bigint))::bool AS visible,
+       task_borrowed_into(t.id, sqlc.narg(own_division)::bigint)::bool AS borrowed
+FROM tasks t WHERE t.id = @id;
+
+-- name: TaskLiveAudience :one
+-- Revisi 68 (docs/akses.md bagian 7): siapa yang boleh menerima event papan untuk satu task. Orang terkait (pembuat,
+-- PIC task, PIC sub task) dan divisi PIC pinjaman yang disetujui dan masih memegangnya; divisi dan izin dicek di Go
+-- terhadap Subject tiap koneksi. Task terhapus tetap terbaca supaya event hapus sampai ke yang tadinya melihatnya.
+SELECT t.version, t.division_id,
+  ARRAY(SELECT t.requested_by
+        UNION SELECT a.user_id FROM task_assignees a WHERE a.task_id = t.id
+        UNION SELECT sa.user_id FROM task_subtasks s JOIN subtask_assignees sa ON sa.subtask_id = s.id
+              WHERE s.task_id = t.id)::bigint[] AS users,
+  ARRAY(SELECT DISTINCT b.division_id FROM pic_borrows b
+        WHERE b.task_id = t.id AND b.status = 'approved' AND task_borrowed_into(t.id, b.division_id))::bigint[]
+    AS borrow_divisions
+FROM tasks t
 WHERE t.id = @id;

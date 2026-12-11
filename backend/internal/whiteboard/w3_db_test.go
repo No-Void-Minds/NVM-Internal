@@ -43,14 +43,14 @@ func TestWbUnggahBerkas(t *testing.T) {
 	ctx := context.Background()
 	at := CardInput{X: 0, Y: 0, W: 240, H: 160}
 
-	img, err := f.svc.Upload(ctx, f.rina, RootID, at, "poster.png", bytes.NewReader(testPNG(t, 400, 100)))
+	img, err := f.svc.Upload(ctx, f.rina, f.root, at, "poster.png", bytes.NewReader(testPNG(t, 400, 100)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if img.Kind != KindImage || img.File == nil || !img.File.Thumb || img.File.Width != 400 || img.H != 60 {
 		t.Fatalf("kartu gambar %+v berkas %+v", img, img.File)
 	}
-	row, file, err := f.svc.OpenFile(ctx, img.File.ID, true)
+	row, file, err := f.svc.OpenFile(ctx, seeAll, img.File.ID, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,29 +61,29 @@ func TestWbUnggahBerkas(t *testing.T) {
 		t.Fatalf("thumbnail bukan JPEG: %x", head)
 	}
 
-	doc, err := f.svc.Upload(ctx, f.rina, RootID, at, "catatan.txt", strings.NewReader("isi"))
+	doc, err := f.svc.Upload(ctx, f.rina, f.root, at, "catatan.txt", strings.NewReader("isi"))
 	if err != nil || doc.Kind != KindFile || doc.File.Thumb {
 		t.Fatalf("kartu berkas %+v %v", doc, err)
 	}
-	if _, _, err := f.svc.OpenFile(ctx, doc.File.ID, true); !errors.Is(err, ErrNotFound) {
+	if _, _, err := f.svc.OpenFile(ctx, seeAll, doc.File.ID, true); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("thumbnail berkas teks: %v", err)
 	}
 
 	svg := `<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`
-	_, err = f.svc.Upload(ctx, f.rina, RootID, at, "logo.svg", strings.NewReader(svg))
+	_, err = f.svc.Upload(ctx, f.rina, f.root, at, "logo.svg", strings.NewReader(svg))
 	wantInvalid(t, err, "JPG, PNG")
-	_, err = f.svc.Upload(ctx, f.rina, RootID, at, "besar.txt", io.LimitReader(zeros{}, MaxFileSize+1))
+	_, err = f.svc.Upload(ctx, f.rina, f.root, at, "besar.txt", io.LimitReader(zeros{}, MaxFileSize+1))
 	if !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("berkas 50 MB lebih: %v", err)
 	}
 
 	// Salin tempel memakai berkas yang sama; jenis kartu harus cocok dengan jenis berkas.
-	if _, err := f.svc.CreateCard(ctx, f.rina, RootID, CardInput{Kind: KindImage, FileID: img.File.ID, W: 240, H: 60}); err != nil {
+	if _, err := f.svc.CreateCard(ctx, f.rina, f.root, CardInput{Kind: KindImage, FileID: img.File.ID, W: 240, H: 60}); err != nil {
 		t.Fatal(err)
 	}
-	_, err = f.svc.CreateCard(ctx, f.rina, RootID, CardInput{Kind: KindImage, FileID: doc.File.ID, W: 240, H: 60})
+	_, err = f.svc.CreateCard(ctx, f.rina, f.root, CardInput{Kind: KindImage, FileID: doc.File.ID, W: 240, H: 60})
 	wantInvalid(t, err, "tidak ditemukan")
-	_, err = f.svc.CreateCard(ctx, f.rina, RootID, CardInput{Kind: KindFile, W: 240, H: 60})
+	_, err = f.svc.CreateCard(ctx, f.rina, f.root, CardInput{Kind: KindFile, W: 240, H: 60})
 	wantInvalid(t, err, "unggahan")
 }
 
@@ -102,32 +102,32 @@ func TestWbKolomDanPenghubung(t *testing.T) {
 	b := f.card(t, f.root, KindHeading, `{"text":"Judul"}`)
 	str := func(s string) *string { return &s }
 
-	if _, err := f.svc.PatchCards(ctx, f.rina, RootID, []CardPatch{{ID: a.ID, ColumnID: str(col.ID)}}); err != nil {
+	if _, err := f.svc.PatchCards(ctx, f.rina, f.root, []CardPatch{{ID: a.ID, ColumnID: str(col.ID)}}); err != nil {
 		t.Fatal(err)
 	}
 	col2 := f.card(t, f.root, KindColumn, `{"title":"Lain"}`)
-	_, err := f.svc.PatchCards(ctx, f.rina, RootID, []CardPatch{{ID: col2.ID, ColumnID: str(col.ID)}})
+	_, err := f.svc.PatchCards(ctx, f.rina, f.root, []CardPatch{{ID: col2.ID, ColumnID: str(col.ID)}})
 	wantInvalid(t, err, "kolom lain")
-	_, err = f.svc.PatchCards(ctx, f.rina, RootID, []CardPatch{{ID: b.ID, ColumnID: str(a.ID)}})
+	_, err = f.svc.PatchCards(ctx, f.rina, f.root, []CardPatch{{ID: b.ID, ColumnID: str(a.ID)}})
 	wantInvalid(t, err, "Kolom tujuan")
 
-	_, err = f.svc.CreateConnector(ctx, f.rina, RootID, ConnectorInput{From: a.ID, To: a.ID})
+	_, err = f.svc.CreateConnector(ctx, f.rina, f.root, ConnectorInput{From: a.ID, To: a.ID})
 	wantInvalid(t, err, "berbeda")
-	_, err = f.svc.CreateConnector(ctx, f.rina, RootID, ConnectorInput{From: a.ID, To: b.ID, Style: ConnectorStyle{End: "bintang"}})
+	_, err = f.svc.CreateConnector(ctx, f.rina, f.root, ConnectorInput{From: a.ID, To: b.ID, Style: ConnectorStyle{End: "bintang"}})
 	wantInvalid(t, err, "Gaya garis")
-	conn, err := f.svc.CreateConnector(ctx, f.rina, RootID, ConnectorInput{From: b.ID, To: a.ID, Label: "  lalu  "})
+	conn, err := f.svc.CreateConnector(ctx, f.rina, f.root, ConnectorInput{From: b.ID, To: a.ID, Label: "  lalu  "})
 	if err != nil || conn.Label != "lalu" || conn.Style.End != "arrow" {
 		t.Fatalf("garis %+v %v", conn, err)
 	}
-	view, _ := f.svc.Board(ctx, f.rina, RootID)
+	view, _ := f.svc.Board(ctx, f.rina, f.root)
 	seq := view.Seq
 
 	// Hapus kolom: isinya ikut, garis yang menempel ikut ke batch yang sama, dan semuanya kembali saat dipulihkan.
-	batch, _, err := f.svc.DeleteCards(ctx, f.rina, RootID, []string{col.ID}, nil)
+	batch, _, err := f.svc.DeleteCards(ctx, f.rina, f.root, []string{col.ID}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	view, _ = f.svc.Board(ctx, f.rina, RootID)
+	view, _ = f.svc.Board(ctx, f.rina, f.root)
 	if len(view.Cards) != 2 || len(view.Connectors) != 0 {
 		t.Fatalf("setelah hapus kolom: %d kartu, %d garis", len(view.Cards), len(view.Connectors))
 	}
@@ -142,7 +142,7 @@ func TestWbKolomDanPenghubung(t *testing.T) {
 	if _, err := f.svc.Restore(ctx, f.rina, batch); err != nil {
 		t.Fatal(err)
 	}
-	view, _ = f.svc.Board(ctx, f.rina, RootID)
+	view, _ = f.svc.Board(ctx, f.rina, f.root)
 	if len(view.Cards) != 4 || len(view.Connectors) != 1 {
 		t.Fatalf("setelah pulihkan: %d kartu, %d garis", len(view.Cards), len(view.Connectors))
 	}
@@ -155,7 +155,7 @@ func TestWbKolomDanPenghubung(t *testing.T) {
 	if _, err := f.svc.DeleteConnector(ctx, f.rina, f.root, conn.ID); err != nil {
 		t.Fatal(err)
 	}
-	view, _ = f.svc.Board(ctx, f.rina, RootID)
+	view, _ = f.svc.Board(ctx, f.rina, f.root)
 	if len(view.Connectors) != 0 {
 		t.Fatal("garis masih tampil setelah dihapus")
 	}
@@ -171,13 +171,13 @@ func TestWbKomentar(t *testing.T) {
 	manager := f.nala
 	note := f.card(t, f.root, KindNote, "")
 
-	card, err := f.svc.AddComment(ctx, staf, RootID, note.ID, "  Cek ukuran gambar  ")
+	card, err := f.svc.AddComment(ctx, staf, f.root, note.ID, "  Cek ukuran gambar  ")
 	if err != nil || card.Comments != 1 {
 		t.Fatalf("komentar %+v %v", card, err)
 	}
-	_, err = f.svc.AddComment(ctx, staf, RootID, note.ID, "   ")
+	_, err = f.svc.AddComment(ctx, staf, f.root, note.ID, "   ")
 	wantInvalid(t, err, "kosong")
-	list, _ := f.svc.Comments(ctx, staf, RootID, note.ID)
+	list, _ := f.svc.Comments(ctx, staf, f.root, note.ID)
 	if len(list) != 1 || list[0].Body != "Cek ukuran gambar" {
 		t.Fatalf("daftar %+v", list)
 	}
@@ -208,12 +208,12 @@ func TestWbPindahPapan(t *testing.T) {
 	a := f.card(t, f.root, KindNote, "")
 	b := f.card(t, f.root, KindNote, "")
 	c := f.card(t, f.root, KindNote, "")
-	keep, _ := f.svc.CreateConnector(ctx, f.rina, RootID, ConnectorInput{From: a.ID, To: b.ID})
-	cut, _ := f.svc.CreateConnector(ctx, f.rina, RootID, ConnectorInput{From: b.ID, To: c.ID})
-	view, _ := f.svc.Board(ctx, f.rina, RootID)
+	keep, _ := f.svc.CreateConnector(ctx, f.rina, f.root, ConnectorInput{From: a.ID, To: b.ID})
+	cut, _ := f.svc.CreateConnector(ctx, f.rina, f.root, ConnectorInput{From: b.ID, To: c.ID})
+	view, _ := f.svc.Board(ctx, f.rina, f.root)
 	seq := view.Seq
 
-	res, err := f.svc.MoveCards(ctx, f.rina, RootID, []string{a.ID, b.ID}, child.Ref.ID)
+	res, err := f.svc.MoveCards(ctx, f.rina, f.root, []string{a.ID, b.ID}, child.Ref.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ func TestWbPindahPapan(t *testing.T) {
 	if len(dst.Cards) != 3 || len(dst.Connectors) != 1 || dst.Connectors[0].ID != keep.ID {
 		t.Fatalf("papan tujuan: %d kartu, garis %+v", len(dst.Cards), dst.Connectors)
 	}
-	src, _ := f.svc.Board(ctx, f.rina, RootID)
+	src, _ := f.svc.Board(ctx, f.rina, f.root)
 	for _, n := range src.Connectors {
 		if n.ID == cut.ID {
 			t.Fatal("garis yang terputus masih tampil di papan asal")
@@ -235,13 +235,13 @@ func TestWbPindahPapan(t *testing.T) {
 		t.Fatalf("sinkron papan asal %+v %v", sync, err)
 	}
 
-	_, err = f.svc.MoveCards(ctx, f.rina, RootID, []string{child.ID}, grand.Ref.ID)
+	_, err = f.svc.MoveCards(ctx, f.rina, f.root, []string{child.ID}, grand.Ref.ID)
 	wantInvalid(t, err, "dirinya sendiri")
-	_, err = f.svc.MoveCards(ctx, f.rina, RootID, []string{c.ID}, RootID)
+	_, err = f.svc.MoveCards(ctx, f.rina, f.root, []string{c.ID}, f.root)
 	wantInvalid(t, err, "sudah berada")
 
 	// Kartu papan membawa papan anaknya: Cucu pindah ke akar, judul breadcrumb-nya ikut berubah.
-	if _, err := f.svc.MoveCards(ctx, f.rina, child.Ref.ID, []string{grand.ID}, RootID); err != nil {
+	if _, err := f.svc.MoveCards(ctx, f.rina, child.Ref.ID, []string{grand.ID}, f.root); err != nil {
 		t.Fatal(err)
 	}
 	g, _ := f.svc.Board(ctx, f.rina, grand.Ref.ID)
@@ -254,13 +254,13 @@ func TestWbTabel(t *testing.T) {
 	f := setupWb(t)
 	ctx := context.Background()
 	tb := f.card(t, f.root, KindTable, "")
-	card, err := f.svc.Table(ctx, f.rina, RootID, tb.ID, TableOp{Op: "set", Row: 0, Col: 1, Text: " Harga "})
+	card, err := f.svc.Table(ctx, f.rina, f.root, tb.ID, TableOp{Op: "set", Row: 0, Col: 1, Text: " Harga "})
 	var got TableContent
 	if err != nil || json.Unmarshal(card.Content, &got) != nil || !got.Header || got.Rows[0][1] != "Harga" || len(got.Rows) != 2 {
 		t.Fatalf("tabel %s %v", card.Content, err)
 	}
 	note := f.card(t, f.root, KindNote, "")
-	_, err = f.svc.Table(ctx, f.rina, RootID, note.ID, TableOp{Op: "header"})
+	_, err = f.svc.Table(ctx, f.rina, f.root, note.ID, TableOp{Op: "header"})
 	wantInvalid(t, err, "bukan tabel")
 }
 

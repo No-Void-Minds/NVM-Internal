@@ -88,7 +88,7 @@ func TestCanEdit(t *testing.T) {
 		{"spv isian sendiri hari ini", spv, 6, &mkt, today, true},
 		{"spv isian sendiri 3 hari kerja lalu", spv, 6, &mkt, "2026-11-13", false},
 		{"direksi isian divisi mana pun", direksi, 5, &cre, "2026-10-01", true},
-		{"ai isian divisi mana pun", ai, 5, &cre, today, true},
+		{"ai isian divisi mana pun", ai, 5, &cre, today, false},
 		{"ai isian sendiri", ai, 9, nil, today, false},
 		{"admin isian orang lain", admin, 4, &mkt, today, false},
 		{"admin isian sendiri", admin, 1, nil, today, false},

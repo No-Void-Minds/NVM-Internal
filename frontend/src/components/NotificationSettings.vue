@@ -18,6 +18,14 @@ const groups: { label: string; kinds: NotificationKind[] }[] = [
     kinds: ['request_check', 'request_delete', 'request_rejected', 'request_done'],
   },
   { label: 'Pengingat task terbengkalai', kinds: ['reminder_stale'] },
+  {
+    label: 'Permintaan akses lihat divisi lain beserta jawabannya',
+    kinds: ['access_request', 'access_approved', 'access_rejected', 'access_revoked'],
+  },
+  {
+    label: 'PIC dari divisi lain: permintaan persetujuan dan jawabannya',
+    kinds: ['borrow_request', 'borrow_approved', 'borrow_rejected'],
+  },
 ]
 
 // pushOn[i]: kelompok i dikirim ke perangkat. Disimpan ke server sebagai daftar jenis yang dimatikan.

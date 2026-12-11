@@ -62,7 +62,7 @@ func (a Actor) subject() access.Subject {
 	return access.Subject{ID: a.ID, Role: a.Role, Division: a.Division, Service: a.Service}
 }
 
-// can (revisi 63 O3): pemimpin divisi itu (Manajer dan SPV divisinya, Direksi, AI) selalu punya kedua akses; SPV
+// can (revisi 63 O3): pemimpin divisi itu (Manajer dan SPV divisinya, Direksi; akun layanan tidak sejak revisi 68) selalu punya kedua akses; SPV
 // mendapatnya dari peran seperti Manajer, jadi tidak menyimpan penanda (CHECK users_access_staff_only). Staf hanya
 // di divisinya sendiri dan bila punya akses tambahan (revisi 38). Admin tetap hanya membaca.
 func (a Actor) can(flag bool, division int64) bool {
@@ -83,7 +83,7 @@ func (a Actor) deny(flag bool) error {
 // anywhere: boleh menulis di setidaknya satu divisi. Diperiksa sebelum validasi isian, supaya Admin dan Staf tanpa
 // akses mendapat 403, bukan pesan galat isian.
 func (a Actor) anywhere(flag bool) bool {
-	return a.Role == access.RoleDireksi || a.Service || (a.Division != nil && a.can(flag, *a.Division))
+	return a.Role == access.RoleDireksi || (a.Division != nil && a.can(flag, *a.Division))
 }
 
 // target: divisi tujuan isian baru, yaitu divisi pilihan atau divisi pelaku sendiri.

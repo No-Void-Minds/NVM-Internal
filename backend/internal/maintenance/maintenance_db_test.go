@@ -5,6 +5,7 @@ import (
 	"context"
 	"image"
 	"image/png"
+	"nvm-internal/internal/access"
 	"os"
 	"strings"
 	"testing"
@@ -39,7 +40,9 @@ func TestRunMenjagaBerkasWhiteboard(t *testing.T) {
 	ctx := context.Background()
 	pool := testdb.Pool(t)
 	div := testdb.Division(t, pool, "Marketing", true)
-	actor := whiteboard.Actor{ID: testdb.User(t, pool, "rina", "staff", div, true)}
+	// Uji ini soal berkas di Hub, yang sejak revisi 68 hanya ditulis Direksi.
+	actorID := testdb.User(t, pool, "rina", "staff", div, true)
+	actor := whiteboard.Actor{ID: actorID, Sub: access.Subject{ID: actorID, Role: access.RoleDireksi}}
 	store, err := storage.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

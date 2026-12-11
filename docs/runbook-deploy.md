@@ -684,7 +684,7 @@ ls ~/latihan-nvm 2>&1 | head -n 1                                               
 
 Sudah dirilis 2026-12-09; produksi di versi 36. Daftar ini disimpan sebagai catatan.
 
-Rilis ini menaikkan migrasi 000032 sampai 000036. Migrasi pembuang `org_migration_backup` (dulu dipesan 000037, sekarang 000038 karena revisi 66) sengaja tidak ikut: cadangan itu yang dipakai migrasi turun bila harus mundur di hari-hari pertama. Pembuangnya dibuat di rilis tersendiri setelah sekitar dua minggu stabil (`docs/organisasi.md` bagian 5 dan 8).
+Rilis ini menaikkan migrasi 000032 sampai 000036. Migrasi pembuang `org_migration_backup` (tanpa nomor yang dipesan; memakai nomor kosong berikutnya saat dibuat) sengaja tidak ikut: cadangan itu yang dipakai migrasi turun bila harus mundur di hari-hari pertama. Pembuangnya dibuat di rilis tersendiri setelah sekitar dua minggu stabil (`docs/organisasi.md` bagian 5 dan 8).
 
 Sebelum rilis:
 
@@ -716,7 +716,7 @@ Sesudah rilis:
 
 ### Daftar periksa rilis revisi 65 dan 66 (mobile dan PWA, hapus data nonaktif)
 
-Rilis ini menaikkan 000037 saja (produksi 36 ke 37). 000038 (pembuang `org_migration_backup`) belum ada di repo dan tetap rilis tersendiri. Grants tidak berubah: hapus memakai `UPDATE` dengan penanda `deleted_at`, jadi daftar DELETE tetap lima belas tabel. Migrasi menulis ulang tabel `users`, `divisions`, dan `labels` (puluhan baris, selesai dalam milidetik) dan mengunci ketiganya sebentar. Revisi 65 tidak punya migrasi: manifest PWA, ikon, halaman `offline.html` dan `offline.css`, service worker yang terdaftar di setiap muat, dan code splitting.
+Rilis ini menaikkan 000037 saja (produksi 36 ke 37). Pembuang `org_migration_backup` belum ada di repo dan tetap rilis tersendiri. Grants tidak berubah: hapus memakai `UPDATE` dengan penanda `deleted_at`, jadi daftar DELETE tetap lima belas tabel. Migrasi menulis ulang tabel `users`, `divisions`, dan `labels` (puluhan baris, selesai dalam milidetik) dan mengunci ketiganya sebentar. Revisi 65 tidak punya migrasi: manifest PWA, ikon, halaman `offline.html` dan `offline.css`, service worker yang terdaftar di setiap muat, dan code splitting.
 
 Sebelum rilis:
 
@@ -725,7 +725,7 @@ Sebelum rilis:
 
 Rilis:
 
-- [ ] `./deploy/rilis.sh --uji`, lalu `./deploy/rilis.sh`. Ringkasan menyebut migrasi 000037 saja, tanpa 000038. Versi produksi sesudahnya 37, tidak dirty; keluaran grants tetap lima belas tabel DELETE.
+- [ ] `./deploy/rilis.sh --uji`, lalu `./deploy/rilis.sh`. Ringkasan menyebut migrasi 000037 saja. Versi produksi sesudahnya 37, tidak dirty; keluaran grants tetap lima belas tabel DELETE.
 
 Sesudah rilis, di VM:
 
@@ -767,6 +767,32 @@ UPDATE labels SET deleted_at = NULL, deleted_by = NULL WHERE id = <id>;
 ```
 
 Divisi dan label yang namanya sudah dipakai lagi ditolak indeks unik (`*_name_lower_key`); ganti dulu nama salah satunya (`UPDATE ... SET raw_name = ...`). Pemulihan tidak tercatat di audit log, jadi catat alasannya di catatan rilis.
+
+### Daftar periksa rilis revisi 68 (akses per divisi, task lintas tim, Whiteboard tanpa Hub)
+
+Rilis ini menaikkan 000038 dan 000039 (produksi 37 ke 39 bila rilis revisi 65 dan 66 sudah naik; revisi 67 tanpa migrasi). Bila produksi masih 36, rilis ini ikut membawa 000037 dan daftar periksa revisi 65 dan 66 di atas berlaku juga. Migrasi hanya menambah tabel `access_requests` dan `pic_borrows`, fungsi `task_visible` dan `task_borrowed_into`, dan jenis notifikasi baru; tidak ada baris lama yang diubah atau dihapus. Grants wajib dijalankan sesudah migrasi (`rilis.sh` melakukannya) supaya app mendapat SELECT, INSERT, dan UPDATE di kedua tabel baru; daftar DELETE tetap lima belas tabel. Aturan dan alasannya di `docs/akses.md`.
+
+Sebelum rilis:
+
+- [ ] Gerbang P6 dari salinan bersih lolos (`docs/akses.md`, Riwayat), dan job CI `pra-deploy` commit target hijau (termasuk `TestTurunNaik000038dan000039` dan `TestLaporanAksesR68`).
+- [ ] Latihan migrasi di atas lolos dengan `<versi produksi>: SAMA`, `39: SESUAI`, `LATIHAN LOLOS`, dan salinan produksi sudah terhapus dari laptop.
+- [ ] Laporan hanya baca dijalankan di VM (cara di kepala `deploy/sql/laporan-akses-r68.sql`), hasilnya dibaca bersama Direksi:
+  - papan bersama dan kartu langsung di Hub: Direksi memindahkan yang masih dipakai tim ke papan divisinya lewat "Pindahkan ke papan", karena sesudah rilis hanya Direksi, Admin, dan akun layanan yang melihat Hub;
+  - task dan sub task aktif dengan PIC cocom, serta seri yang templatnya menyebut cocom: pembuat atau pemimpin divisi mengganti PIC-nya (usulan di `docs/akses.md` bagian 10);
+  - divisi aktif tanpa Manajer aktif: permintaan akses dan PIC pinjaman ke divisi itu diputus Direksi.
+- [ ] Tim diberi tahu: divisi lain di Task, Arsip, Aktivitas, Timeline, dan Whiteboard sekarang lewat Minta akses; PIC dari divisi lain menunggu persetujuan Manajer divisinya.
+
+Rilis:
+
+- [ ] `./deploy/rilis.sh --uji`, lalu `./deploy/rilis.sh`. Ringkasan menyebut migrasi 000038 dan 000039. Versi produksi sesudahnya 39, tidak dirty; keluaran grants tetap lima belas tabel DELETE.
+
+Sesudah rilis:
+
+- [ ] Akun Staf: papan Task hanya divisinya; memilih divisi lain di filter memunculkan popup "Minta akses ke Manajer ..."; `/whiteboard` langsung membuka papan divisinya, breadcrumb tanpa Hub NVM, tombol "Papan divisi lain" ada.
+- [ ] Akun Manajer: halaman Akses terbuka dari menu; permintaan uji dari Staf divisi lain muncul di lonceng dengan Setujui dan Tolak; sesudah disetujui, papan divisi itu terbuka di tab Staf tanpa muat ulang.
+- [ ] PIC dari divisi lain di form Buat task tercatat "menunggu persetujuan"; Manajer divisi PIC menyetujui dari halaman Akses; kartu tampil pink dengan "Dari tim ..." di papan divisi PIC.
+- [ ] Akun Direksi dan Admin: Hub NVM terbuka; Admin dan cocom hanya melihat.
+- [ ] Notifikasi push `borrow_request` dan `access_request` tiba di perangkat Manajer tanpa nama orang di isinya.
 
 ### Darurat (manual)
 

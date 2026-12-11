@@ -4,13 +4,15 @@
 // riwayat task, dan audit log; menu Status terbuka untuk akun layanan; akun layanan ditolak 403 dengan pesan jelas
 // terhadap akun Admin; "Cabut semua sesi" oleh Admin memutus REST dan WebSocket akun layanan seketika (halaman
 // Whiteboard-nya kembali ke halaman masuk). Di akhir akun uji dinonaktifkan lagi.
+// Revisi 68: akun layanan hanya bisa melihat dan bukan PIC, jadi membuat task, berkomentar, dan menjadi PIC diuji
+// sebagai penolakan; label AI diuji di kursor Whiteboard, audit log, dan daftar pengguna.
 //
 // Cara menjalankan (dari scripts/e2e; sesi dari .auth atau variabel DEV_* seperti uji13.mjs, ditambah
 // DEV_ADMIN_USERNAME dan DEV_ADMIN_PASSWORD bila sesi Admin tersimpan tidak sah):
 //   E2E_BASE=http://localhost:5174 node uji-r60.mjs
 import crypto from "node:crypto";
 import { chromium } from "playwright-core";
-import { api, contrastOf, realLogins, session } from "./sesi.mjs";
+import { api, contrastOf, realLogins, session, wbHome } from "./sesi.mjs";
 
 const BASE = process.env.E2E_BASE || "http://localhost:5173";
 const browser = await chromium.launch({ channel: "msedge", headless: true });
@@ -153,33 +155,27 @@ try {
     ["penanda layanan Staf", "POST", `/users/${(await call(sApi.ctx, "GET", "/auth/me")).body.user.id}/service`, { on: true }],
   ]) {
     const r = await call(cocom, method, url, data);
-    expect(r.status === 403 && /level|layanan/.test(r.body?.message ?? r.body?.error?.message ?? JSON.stringify(r.body)), `pagar ${name}`, `${r.status} ${JSON.stringify(r.body)}`);
+    expect(r.status === 403 && /level|layanan|hanya bisa melihat/.test(r.body?.message ?? r.body?.error?.message ?? JSON.stringify(r.body)), `pagar ${name}`, `${r.status} ${JSON.stringify(r.body)}`);
   }
   expect((await call(admin, "GET", "/auth/me")).status === 200, "sesi Admin utuh", "Admin kehilangan sesi");
 
   // 5. Jejak cocom: task (riwayat) dan komentar serta kursor Whiteboard, dilihat Staf dan Admin.
   const stafMe = (await call(sApi.ctx, "GET", "/auth/me")).body.user;
-  // Sejak O2 akun layanan (tanpa divisi) memilih divisi task; dipakai divisi Staf PIC-nya.
   const t = await call(cocom, "POST", "/tasks", { title: `E2E r60 ${Date.now()}`, urgency: "medium", division_id: stafMe.division_id, pic_ids: [stafMe.id], label_ids: [], subtasks: [] });
-  expect(t.status === 201, "akun layanan membuat task", `${t.status}`);
-  const holder = (await sApi.call("POST", "/whiteboard/boards/root/cards", { kind: "board", title: `E2E r60 ${Date.now()}`, x: 9900, y: 16000, w: 200, h: 120 })).body.card;
-  holders.push(holder);
+  expect(t.status === 403 && /hanya bisa melihat/.test(JSON.stringify(t.body)), "akun layanan tidak membuat task", `${t.status} ${JSON.stringify(t.body)}`);
+  const home = await wbHome(sApi.call);
+  const holder = (await sApi.call("POST", `/whiteboard/boards/${home}/cards`, { kind: "board", title: `E2E r60 ${Date.now()}`, x: 9900, y: 16000, w: 200, h: 120 })).body.card;
+  holders.push([home, holder.id]);
   const board = holder.ref.id;
   const note = (await sApi.call("POST", `/whiteboard/boards/${board}/cards`, { kind: "note", x: 0, y: 0, w: 220, h: 140, content: { doc: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Catatan uji" }] }] } } })).body.card;
   const cm = await call(cocom, "POST", `/whiteboard/boards/${board}/cards/${note.id}/comments`, { body: "Komentar dari agen AI" });
-  expect(cm.status === 201 || cm.status === 200, "akun layanan berkomentar", `${cm.status}`);
+  expect(cm.status === 403, "akun layanan tidak berkomentar", `${cm.status}`);
 
   const ps = await (await browser.newContext({ storageState: staf.state, viewport: { width: 1280, height: 800 } })).newPage();
   ps.on("pageerror", (e) => errors.push(String(e)));
-  await ps.goto(BASE + `/task/${t.body.id}`);
-  await ps.getByText("Riwayat", { exact: true }).first().waitFor({ timeout: 10000 });
-  await ps.waitForTimeout(800);
-  const hist = ps.locator("li", { hasText: "Cocom Uji" }).locator("[data-ai-badge]");
-  expect((await hist.count()) >= 1, "label AI di riwayat task", "label tidak tampil");
-
   await ps.goto(BASE + `/whiteboard/${board}`);
   await saved(ps);
-  // Kursor cocom: halaman Whiteboard cocom menggerakkan kursornya di papan yang sama.
+  // Kursor cocom: halaman Whiteboard cocom menggerakkan kursornya di papan yang sama (melihat tetap boleh).
   await pc.goto(BASE + `/whiteboard/${board}`);
   await saved(pc);
   for (let i = 0; i < 6; i++) {
@@ -189,11 +185,6 @@ try {
   const cursor = ps.locator('[data-testid="wb-cursor"]', { hasText: "Cocom Uji" });
   await cursor.first().waitFor({ timeout: 8000 }).catch(() => {});
   expect((await cursor.locator("[data-ai-badge]").count()) >= 1, "label AI di kursor", "kursor atau label tidak tampil");
-  await ps.locator(`[data-card="${note.id}"]`).click({ button: "right" });
-  await ps.getByRole("menuitem", { name: "Komentar" }).first().click();
-  const panel = ps.getByRole("dialog");
-  await panel.getByText("Komentar dari agen AI").waitFor({ timeout: 8000 });
-  expect((await panel.locator("li", { hasText: "Komentar dari agen AI" }).locator("[data-ai-badge]").count()) === 1, "label AI di komentar", "label tidak tampil");
 
   // Audit log (Admin): aksi cocom berlabel AI.
   await pa.goto(BASE + "/audit-log");
@@ -201,10 +192,10 @@ try {
   await pa.waitForTimeout(600);
   expect((await pa.locator("tr", { hasText: "Cocom Uji" }).locator("[data-ai-badge]").count()) >= 1, "label AI di audit log", "label tidak tampil");
 
-  // 5b. 360 px: label AI tanpa gulir mendatar dan tanpa memotong nama di daftar pengguna, pilihan PIC, kartu task
-  // (cocom sebagai PIC), riwayat task, dan komentar Whiteboard. Tangkapan layar ke R60_SHOT bila diisi.
+  // 5b. 360 px: label AI tanpa gulir mendatar dan tanpa memotong nama di daftar pengguna; akun AI ditolak sebagai PIC
+  // dan tidak ditawarkan di pilihan PIC. Tangkapan layar ke R60_SHOT bila diisi.
   const t2 = await sApi.call("POST", "/tasks", { title: `E2E r60 PIC ${Date.now()}`, urgency: "medium", pic_ids: [cocomID], label_ids: [], subtasks: [] });
-  expect(t2.status === 201, "cocom sebagai PIC", `${t2.status} ${JSON.stringify(t2.body)}`);
+  expect(t2.status === 400 && /tidak bisa menjadi PIC/.test(JSON.stringify(t2.body)), "cocom bukan PIC", `${t2.status} ${JSON.stringify(t2.body)}`);
   const adminState = await admin.storageState();
   const narrow = async (state, name, url, prepare) => {
     const ctx = await browser.newContext({ storageState: state, viewport: { width: 360, height: 740 } });
@@ -234,35 +225,17 @@ try {
     await card.waitFor({ timeout: 10000 });
     return card;
   });
-  await narrow(staf.state, "pilihan-pic", "/task/baru", async (p) => {
+  // Pilihan PIC tidak lagi menawarkan akun AI.
+  {
+    const ctx = await browser.newContext({ storageState: staf.state, viewport: { width: 360, height: 740 } });
+    const p = await ctx.newPage();
+    await p.goto(BASE + "/task/baru");
     await p.getByRole("button", { name: /Pilih PIC/ }).first().click();
     await p.getByPlaceholder("Cari nama atau divisi").first().fill("Cocom");
-    const opt = p.locator("label", { hasText: "Cocom Uji" }).first();
-    await opt.waitFor({ timeout: 8000 });
-    return opt;
-  });
-  await narrow(staf.state, "kartu-task", "/task", async (p) => {
-    await p.getByRole("button", { name: /^Requested/ }).first().click().catch(() => {});
-    const card = p.locator("[data-task-card], article", { hasText: t2.body.id }).filter({ visible: true }).first();
-    await card.waitFor({ timeout: 10000 });
-    await card.scrollIntoViewIfNeeded();
-    return card;
-  });
-  await narrow(staf.state, "riwayat-task", `/task/${t.body.id}`, async (p) => {
-    const li = p.locator("li", { hasText: "Cocom Uji" }).filter({ has: p.locator("[data-ai-badge]") }).first();
-    await li.waitFor({ timeout: 10000 });
-    await li.scrollIntoViewIfNeeded();
-    return li;
-  });
-  await narrow(staf.state, "komentar-whiteboard", `/whiteboard/${board}`, async (p) => {
-    await saved(p);
-    await p.getByRole("button", { name: "Pas ke layar" }).click();
-    await p.locator(`[data-card="${note.id}"]`).click({ button: "right" });
-    await p.getByRole("menuitem", { name: "Komentar" }).first().click();
-    const li = p.getByRole("dialog").locator("li", { hasText: "Komentar dari agen AI" });
-    await li.waitFor({ timeout: 8000 });
-    return li;
-  });
+    await p.waitForTimeout(500);
+    expect((await p.locator("label", { hasText: "Cocom Uji" }).count()) === 0, "360 akun AI tidak ditawarkan sebagai PIC", "masih tampil");
+    await ctx.close();
+  }
 
   // 6. Admin mencabut semua sesi cocom dari menu: Whiteboard cocom kembali ke halaman masuk, REST 401.
   await pa.goto(BASE + "/pengguna");
@@ -282,7 +255,7 @@ try {
     await call(admin, "POST", `/users/${cocomID}/service`, OFF);
     await call(admin, "POST", `/users/${cocomID}/deactivate`);
   }
-  if (holders.length) await sApi.call("POST", "/whiteboard/boards/root/cards/delete", { ids: holders.map((h) => h.id) });
+  for (const [b, id] of holders) await sApi.call("POST", `/whiteboard/boards/${b}/cards/delete`, { ids: [id] });
   await sApi.ctx.close();
   await browser.close();
 }

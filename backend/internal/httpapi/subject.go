@@ -20,9 +20,12 @@ func subjectOf(u sqlc.GetSessionUserRow) access.Subject {
 	return access.Subject{ID: u.ID, Role: u.Role, Division: division, Service: u.IsService}
 }
 
-// taskRole: peran dasar di modul task (revisi 63 O2). Direksi, Manajer, SPV, dan akun layanan memimpin (aturan
-// Manajer); haknya per task diturunkan task.Actor.On dari divisi task.
-func taskRole(r access.Role) task.Role {
+// taskRole: peran dasar di modul task (revisi 63 O2). Direksi, Manajer, dan SPV memimpin (aturan Manajer); haknya
+// per task diturunkan task.Actor.On dari divisi task. Akun layanan hanya membaca seperti Admin (revisi 68).
+func taskRole(r access.Role, service bool) task.Role {
+	if service {
+		return task.RoleAdmin
+	}
 	switch r {
 	case access.RoleDireksi, access.RoleManager, access.RoleSPV:
 		return task.RoleManager

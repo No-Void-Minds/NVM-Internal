@@ -6,13 +6,21 @@ import ThemeToggle from './ThemeToggle.vue'
 import BrandLogo from './BrandLogo.vue'
 import NotificationBell from './NotificationBell.vue'
 import PushPrompt from './PushPrompt.vue'
+import AccessRequestDialog from './AccessRequestDialog.vue'
 import TodoPanel from './TodoPanel.vue'
 import { useSessionStore } from '../stores/session'
 import { useLogout } from '../composables/useLogout'
 import { roleLabel, type Role } from '../utils/roles'
 import { refreshPush } from '../utils/pushDevice'
 
-type NavItem = { to: string; label: string; iconPath: string; roles?: Role[]; primary?: boolean }
+type NavItem = {
+  to: string
+  label: string
+  iconPath: string
+  roles?: Role[]
+  primary?: boolean
+  access?: boolean
+}
 
 // Hanya halaman yang sudah ada yang boleh masuk sini. primary: tampil di bar bawah, sisanya di menu Lainnya.
 // Revisi 65 M1: bar bawah lima item (Timeline, Task, Aktivitas, Whiteboard, Lainnya), batas yang masih terbaca dengan
@@ -41,6 +49,13 @@ const navItems: NavItem[] = [
     label: 'Whiteboard',
     primary: true,
     iconPath: 'M3 4h18v12H3zM8 20h8M12 16v4M7 8h5M7 11h3',
+  },
+  // Revisi 68: izin lihat divisi lain. Ikon mata karena izinnya hanya untuk melihat.
+  {
+    to: '/akses',
+    label: 'Akses',
+    access: true,
+    iconPath: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',
   },
   {
     to: '/arsip',
@@ -91,7 +106,16 @@ watch(
 const route = useRoute()
 const { logout, loggingOut, logoutError } = useLogout()
 
-const visibleNav = computed(() => navItems.filter((item) => !item.roles || session.hasRole(item.roles)))
+const visibleNav = computed(() =>
+  navItems.filter(
+    (item) =>
+      (!item.roles || session.hasRole(item.roles)) &&
+      (!item.access || !!session.user?.can_ask_access || !!session.user?.can_decide_access),
+  ),
+)
+// Menu atas 1280 px sudah penuh untuk Direksi dan Admin, jadi Akses di sana hanya untuk Manajer (penyetuju utama).
+// Peran lain membukanya dari lonceng, Profil, atau menu Lainnya (docs/akses.md bagian 11).
+const topNav = computed(() => visibleNav.value.filter((i) => !i.access || session.hasRole(['manager'])))
 
 // RouterLink hanya menandai rute yang persis sama, padahal /task/:id rute terpisah dan tetap bagian dari Task.
 function isCurrent(to: string): 'page' | undefined {
@@ -188,7 +212,7 @@ const contentWidth = computed(() =>
              navigasi memakai bar bawah dan menu Lainnya seperti di ponsel. -->
         <nav aria-label="Navigasi utama" class="hidden xl:flex xl:gap-1">
           <RouterLink
-            v-for="item in visibleNav"
+            v-for="item in topNav"
             :key="item.to"
             :to="item.to"
             :aria-current="isCurrent(item.to)"
@@ -257,6 +281,7 @@ const contentWidth = computed(() =>
     </header>
 
     <PushPrompt :inner="[gutter, contentWidth]" />
+    <AccessRequestDialog v-if="session.user?.can_ask_access" />
 
     <!-- Padding bawah di mobile memberi ruang untuk bottom nav dan area aman layar. -->
     <!-- Rute kanvas (Whiteboard) mengisi sisa layar tanpa padding; tingginya diatur .wb-main di style.css. -->

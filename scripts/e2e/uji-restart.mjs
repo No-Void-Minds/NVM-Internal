@@ -20,6 +20,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright-core";
+import { wbHome } from "./sesi.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 // Port bisa diganti lewat E2E_RESTART_API dan E2E_RESTART_PORT bila 8081 dan 5174 dipakai proyek lain.
@@ -102,7 +103,7 @@ try {
     const r = await ctxs.staf.request.fetch(BASE + "/api" + p, { method, headers: { Origin: BASE }, data });
     return r.json().catch(() => null);
   };
-  const holder = (await api("POST", "/whiteboard/boards/root/cards", { kind: "board", title: `E2E restart ${Date.now()}`, x: 9000, y: 9000, w: 200, h: 120 }))?.card;
+  const holder = (await api("POST", `/whiteboard/boards/${await wbHome(api)}/cards`, { kind: "board", title: `E2E restart ${Date.now()}`, x: 9000, y: 9000, w: 200, h: 120 }))?.card;
   // Backend kedua dibangun dari kode kerja; DB dev yang tertinggal migrasinya membuat papan gagal dibuat.
   if (!holder) throw new Error("papan uji gagal dibuat di Hub; cek DB dev sudah dimigrasi ke versi terbaru");
   const board = holder.ref.id;
@@ -202,7 +203,7 @@ try {
   expect(reconnectTimes.every((t) => t > 0), `ada klien yang tidak mencoba menyambung ulang: ${JSON.stringify(firstAfter)}`);
   expect(spread > 20, `sambung ulang serentak (selisih ${spread} ms)`);
   console.log(`percobaan sambung ulang per klien: ${Object.entries(firstAfter).map(([r, ts]) => `${r} ${ts.length}`).join(", ")}; selisih sambungan terakhir ${spread} ms`);
-  await api("POST", "/whiteboard/boards/root/cards/delete", { ids: [holder.id] });
+  await api("POST", `/whiteboard/boards/${await wbHome(api)}/cards/delete`, { ids: [holder.id] });
 } catch (e) {
   fails.push(String(e.message ?? e));
 } finally {

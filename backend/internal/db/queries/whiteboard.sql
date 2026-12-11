@@ -61,6 +61,8 @@ RETURNING id, title;
 SELECT b.id, b.title, b.parent_id
 FROM wb_boards b
 WHERE b.deleted_at IS NULL AND NOT b.is_root AND NOT division_deleted(b.division_id) AND b.title ILIKE '%' || @q::text || '%'
+  -- Revisi 68: hanya papan yang terlihat (divisi sendiri dan izin Whiteboard; Hub dan papan bersama untuk see_all).
+  AND (@see_all::bool OR b.division_id = ANY(@see_divisions::bigint[]))
 ORDER BY lower(b.title), b.id
 LIMIT 50;
 
@@ -163,7 +165,7 @@ SELECT b.id, b.title, b.parent_id, b.deleted_at, b.deleted_batch, u.name AS dele
 FROM wb_boards b
 JOIN users u ON u.id = b.deleted_by
 LEFT JOIN wb_boards p ON p.id = b.parent_id
-WHERE b.deleted_at IS NOT NULL AND NOT division_deleted(b.division_id)
+WHERE b.deleted_at IS NOT NULL AND NOT division_deleted(b.division_id) AND (@see_all::bool OR b.division_id = ANY(@see_divisions::bigint[]))
 ORDER BY b.deleted_at DESC, b.id;
 
 -- name: ListWbTrashCards :many
@@ -172,7 +174,7 @@ SELECT c.id, c.kind, c.plain, c.board_id, c.deleted_at, c.deleted_batch, u.name 
 FROM wb_cards c
 JOIN users u ON u.id = c.deleted_by
 JOIN wb_boards b ON b.id = c.board_id
-WHERE c.deleted_at IS NOT NULL AND NOT division_deleted(b.division_id)
+WHERE c.deleted_at IS NOT NULL AND NOT division_deleted(b.division_id) AND (@see_all::bool OR b.division_id = ANY(@see_divisions::bigint[]))
 ORDER BY c.deleted_at DESC, c.id;
 
 -- name: RestoreWbBoards :many
@@ -392,7 +394,7 @@ SELECT n.deleted_batch, n.deleted_at, n.board_id, u.name AS deleted_by_name, b.t
 FROM wb_connectors n
 JOIN users u ON u.id = n.deleted_by
 JOIN wb_boards b ON b.id = n.board_id
-WHERE n.deleted_at IS NOT NULL AND NOT division_deleted(b.division_id);
+WHERE n.deleted_at IS NOT NULL AND NOT division_deleted(b.division_id) AND (@see_all::bool OR b.division_id = ANY(@see_divisions::bigint[]));
 
 -- name: DeleteWbExpiredConnectors :execrows
 DELETE FROM wb_connectors WHERE deleted_at < @before;
@@ -437,8 +439,9 @@ UPDATE wb_comments SET deleted_at = now(), deleted_by = @actor_id::bigint WHERE 
 
 -- name: ListWbBoards :many
 -- Semua papan hidup untuk pilihan "Pindahkan ke papan"; jumlah papan tim kecil, jadi pohonnya disusun di klien.
-SELECT id, title, parent_id, is_root, division_id FROM wb_boards
-WHERE deleted_at IS NULL AND NOT division_deleted(division_id) ORDER BY lower(title), id;
+SELECT b.id, b.title, b.parent_id, b.is_root, b.division_id FROM wb_boards b
+WHERE b.deleted_at IS NULL AND NOT division_deleted(b.division_id) AND (@see_all::bool OR b.division_id = ANY(@see_divisions::bigint[]))
+ORDER BY lower(b.title), b.id;
 
 -- name: MoveWbCards :many
 -- Pindah kartu ke papan lain. Kartu yang tetap berada di kolomnya (kolomnya ikut pindah) mempertahankan column_id;
@@ -506,7 +509,7 @@ RETURNING id, is_template;
 SELECT b.id, b.title, b.parent_id,
        (SELECT count(*) FROM wb_cards k WHERE k.board_id = b.id AND k.deleted_at IS NULL)::bigint AS cards
 FROM wb_boards b
-WHERE b.is_template AND b.deleted_at IS NULL AND NOT division_deleted(b.division_id)
+WHERE b.is_template AND b.deleted_at IS NULL AND NOT division_deleted(b.division_id) AND (@see_all::bool OR b.division_id = ANY(@see_divisions::bigint[]))
 ORDER BY lower(b.title), b.id;
 
 -- name: ListWbSubtreeBoards :many
@@ -562,6 +565,7 @@ SELECT c.id, c.board_id, c.kind,
 FROM hits
 JOIN wb_cards c ON c.id = hits.id
 JOIN wb_boards b ON b.id = c.board_id AND b.deleted_at IS NULL AND NOT division_deleted(b.division_id)
+  AND (@see_all::bool OR b.division_id = ANY(@see_divisions::bigint[]))
 LEFT JOIN wb_link_previews lp ON c.kind = 'link' AND lp.id = nullif(c.content->>'preview_id', '')::uuid
 LEFT JOIN users pu ON c.kind = 'person' AND pu.id = (c.content->>'user_id')::bigint
 ORDER BY c.updated_at DESC, c.id
@@ -629,3 +633,28 @@ RETURNING b.id, b.parent_id;
 
 -- name: WbCardsBottom :one
 SELECT coalesce(max(y + h), 0)::double precision FROM wb_cards WHERE board_id = @board_id AND deleted_at IS NULL;
+
+-- name: GetWbBoardDivision :one
+-- Revisi 68: divisi papan untuk aturan lihat, termasuk papan di Tempat sampah. NULL berarti Hub atau papan bersama.
+SELECT b.division_id, b.is_root FROM wb_boards b WHERE b.id = @id;
+
+-- name: GetWbHome :one
+SELECT b.id FROM wb_boards b WHERE b.is_division_home AND b.division_id = @division_id AND b.deleted_at IS NULL;
+
+-- name: WbFileVisible :one
+-- Revisi 68 (menutup temuan L4): berkas hanya terbuka bila dipakai kartu (termasuk di Tempat sampah) di papan yang
+-- terlihat, atau menjadi gambar pratinjau kartu tautan di papan yang terlihat.
+SELECT (EXISTS (SELECT 1 FROM wb_cards c JOIN wb_boards b ON b.id = c.board_id
+                WHERE c.file_id = @id AND (@see_all::bool OR b.division_id = ANY(@see_divisions::bigint[])))
+     OR EXISTS (SELECT 1 FROM wb_link_previews p
+                JOIN wb_cards c ON c.kind = 'link' AND c.content->>'preview_id' = p.id::text
+                JOIN wb_boards b ON b.id = c.board_id
+                WHERE p.image_file_id = @id AND (@see_all::bool OR b.division_id = ANY(@see_divisions::bigint[]))))::bool AS visible;
+
+-- name: ListWbHomes :many
+-- Revisi 68: pemilih "Papan divisi lain" untuk yang tidak membuka Hub. Divisi nonaktif tidak ditawarkan.
+SELECT d.id AS division_id, d.name, b.id AS board_id
+FROM divisions d
+JOIN wb_boards b ON b.division_id = d.id AND b.is_division_home AND b.deleted_at IS NULL
+WHERE d.is_active
+ORDER BY lower(d.name), d.id;

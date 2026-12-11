@@ -19,8 +19,12 @@ func (s *Server) me(c *gin.Context) {
 		s.internalError(c, err)
 		return
 	}
-	sub := subjectOf(u)
+	sub := s.viewer(c)
 	all, divisions := access.ModifyScope(sub)
+	grants := make([]grantJSON, len(sub.Grants))
+	for i, g := range sub.Grants {
+		grants[i] = grantJSON{Kind: g.Kind, Division: g.Division, Until: g.Until}
+	}
 	roles := []string{}
 	for _, r := range access.AssignableRoles(sub) {
 		roles = append(roles, string(r))
@@ -35,14 +39,19 @@ func (s *Server) me(c *gin.Context) {
 		JobTitle:           textPtr(u.JobTitle),
 		AvatarID:           avatarID(u.AvatarID),
 		MustChangePassword: u.MustChangePassword,
-		CanCreateTask:      task.CanCreateTask(taskRole(u.Role)),
-		CanEditBrief:       task.CanEditBrief(taskRole(u.Role)),
-		TaskRole:           string(taskRole(u.Role)),
+		CanCreateTask:      task.CanCreateTask(taskRole(u.Role, u.IsService)),
+		CanEditBrief:       task.CanEditBrief(taskRole(u.Role, u.IsService)),
+		TaskRole:           string(taskRole(u.Role, u.IsService)),
 		IsService:          u.IsService,
 		ServiceIDs:         ids,
 		ModifyAll:          all,
 		ModifyDivisions:    divisions,
 		AssignableRoles:    roles,
+		SeesAll:            access.SeesAll(sub),
+		CanSeeHub:          access.CanSeeHub(sub),
+		CanAskAccess:       access.CanAskAccess(sub),
+		CanDecideAccess:    access.CanApproveAny(sub),
+		Grants:             grants,
 	}})
 }
 

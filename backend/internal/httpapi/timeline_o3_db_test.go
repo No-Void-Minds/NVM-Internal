@@ -104,13 +104,13 @@ func TestO3TimelinePerDivisi(t *testing.T) {
 		}
 	}
 
+	// Revisi 68: tanpa filter Manajer melihat divisinya saja; divisi lain butuh izin lihat (403 no_access).
 	all, canWrite := o.events(t, o.manager, "")
-	if !canWrite || !all[own].CanEdit || all[kr].CanEdit || all[own].DivisionID != o.division || all[kr].DivisionID != o.creative {
-		t.Errorf("Manajer semua divisi: can_write %v, sendiri %+v, Creative %+v", canWrite, all[own], all[kr])
+	if _, seen := all[kr]; !canWrite || !all[own].CanEdit || seen || all[own].DivisionID != o.division {
+		t.Errorf("Manajer tanpa filter: can_write %v, sendiri %+v, Creative terlihat %v", canWrite, all[own], seen)
 	}
-	only, canWrite := o.events(t, o.manager, fmt.Sprintf("&division=%d", o.creative))
-	if canWrite || len(only) != 1 || only[kr].ID != kr {
-		t.Errorf("Manajer melihat Creative: can_write %v (mau false), %d event (mau 1)", canWrite, len(only))
+	if code := o.sendJSON(t, o.manager, http.MethodGet, fmt.Sprintf("/api/timeline/events?month=2026-11&division=%d", o.creative), "", nil); code != http.StatusForbidden {
+		t.Errorf("Manajer melihat Creative tanpa izin: %d, mau 403", code)
 	}
 
 	// SPV menulis tanpa akses tersimpan (dari peran, seperti Manajer), hanya di divisinya.
@@ -238,11 +238,11 @@ func TestO3NotesPerDivisi(t *testing.T) {
 	if len(notes) != 2 || !canWrite || !canReorder || !notes[0].CanEdit {
 		t.Fatalf("Manajer divisinya: %+v can_write %v can_reorder %v", notes, canWrite, canReorder)
 	}
-	if notes, _, canReorder = list(o.manager, ""); len(notes) != 3 || canReorder {
-		t.Errorf("Manajer semua divisi: %d catatan (mau 3), can_reorder %v (mau false)", len(notes), canReorder)
+	if notes, _, _ = list(o.manager, ""); len(notes) != 2 {
+		t.Errorf("Manajer tanpa filter: %d catatan, mau 2 (divisinya saja, revisi 68)", len(notes))
 	}
-	if _, canWrite, _ = list(o.manager, fmt.Sprintf("?division=%d", o.creative)); canWrite {
-		t.Error("Manajer melihat Creative: can_write harus false")
+	if code := o.sendJSON(t, o.manager, http.MethodGet, fmt.Sprintf("/api/timeline/notes?division=%d", o.creative), "", nil); code != http.StatusForbidden {
+		t.Errorf("Manajer melihat catatan Creative tanpa izin: %d, mau 403", code)
 	}
 
 	// Urutan hanya di satu divisi; catatan divisi lain di daftar ditolak.

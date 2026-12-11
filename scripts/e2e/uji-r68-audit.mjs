@@ -1,0 +1,332 @@
+// Audit keamanan revisi 68 (gerbang P6): Staf, SPV, dan Manajer sebuah divisi uji mencoba membaca data divisi lain
+// (divisi Staf uji dev, "divisi B") lewat semua jalur yang ada: filter papan, Arsip, Aktivitas, dan Timeline
+// (termasuk parameter ganda dan nilai aneh), id langsung (detail dan lampiran task, berkas Aktivitas, papan, berkas,
+// komentar, dan aktivitas Whiteboard), ekspor Aktivitas, pencarian, Tempat sampah, template, daftar Pindahkan,
+// audit log, keputusan izin dan PIC milik divisi lain, dan WebSocket Whiteboard. Akun layanan (cocom) mencoba menulis
+// ke semua jalur tulis utama. Realtime /tasks/ws per izin diuji di TestAksesP3TaskLive.
+//
+// Prasyarat: DB dev versi 39, divisi B punya task, papan Whiteboard divisi, dan (sebaiknya) lampiran. Data uji
+// (divisi "UJI R68 AUDIT", akun "uji.r68audit.*", satu permintaan akses yang dibatalkan) dibuat sendiri lalu dihapus.
+//
+// Cara menjalankan (dari scripts/e2e):
+//   E2E_BASE=http://localhost:5175 node uji-r68-audit.mjs
+import crypto from "node:crypto";
+import { chromium } from "playwright-core";
+import { api, realLogins, session } from "./sesi.mjs";
+
+const BASE = process.env.E2E_BASE || "http://localhost:5173";
+const browser = await chromium.launch({ channel: "msedge", headless: true });
+let checks = 0;
+const fails = [];
+const expect = (ok, where, msg) => {
+  checks++;
+  if (!ok) fails.push(`${where}: ${msg}`);
+};
+const text = (r) => JSON.stringify(r.body)?.slice(0, 200);
+const stamp = Date.now() % 1000000;
+const divName = `UJI R68 AUDIT ${stamp}`;
+
+// Nilai di bawah key tertentu di seluruh JSON, untuk mencari id task, lampiran, dan berkas tanpa bergantung bentuknya.
+function collect(obj, key, out = new Set()) {
+  if (Array.isArray(obj)) for (const v of obj) collect(v, key, out);
+  else if (obj && typeof obj === "object")
+    for (const [k, v] of Object.entries(obj)) {
+      if (k === key && (typeof v === "string" || typeof v === "number")) out.add(v);
+      collect(v, key, out);
+    }
+  return out;
+}
+const taskIds = (body) => new Set([...JSON.stringify(body ?? {}).matchAll(/"T-\d{4,}"/g)].map((m) => m[0].slice(1, -1)));
+
+const S = {};
+for (const r of ["direksi", "admin", "staf", "manajer"]) S[r] = await session(browser, BASE, r);
+const A = {};
+for (const r of Object.keys(S)) A[r] = await api(browser, BASE, S[r].state);
+const users = [];
+let divId = 0;
+// Sampel di divisi B yang dibuat Staf uji dev, dihapus di akhir: [jenis, papan atau task, id].
+const made = [];
+// PNG 1x1, cukup untuk unggahan Whiteboard dan lampiran task.
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", "base64");
+const upload = (url, who = "staf") =>
+  A[who].ctx.request.post(BASE + "/api" + url, { headers: { Origin: BASE }, multipart: { file: { name: "uji.png", mimeType: "image/png", buffer: PNG } } });
+
+async function makeUser(role, label) {
+  const username = `uji.r68audit.${label}.${stamp}`;
+  const temp = crypto.randomBytes(12).toString("base64url");
+  const r = await A.direksi.call("POST", "/users", {
+    name: `Audit ${label} ${stamp}`,
+    username,
+    role,
+    division_id: divId,
+    password: temp,
+    can_manage_timeline: false,
+    can_manage_notes: false,
+  });
+  if (r.status !== 201) throw new Error(`buat ${label}: ${r.status} ${text(r)}`);
+  const ctx = await browser.newContext();
+  let login;
+  // 429: pembatas login per IP (10 per 30 detik) dari putaran uji sebelumnya; ditunggu satu jendela lalu diulang.
+  for (let i = 0; i < 3; i++) {
+    login = await ctx.request.post(BASE + "/api/auth/login", { headers: { Origin: BASE }, data: { username, password: temp } });
+    if (login.status() !== 429) break;
+    await new Promise((ok) => setTimeout(ok, 40000));
+  }
+  if (login.status() !== 200) throw new Error(`login ${label}: ${login.status()}`);
+  let ch;
+  for (let i = 0; i < 3; i++) {
+    ch = await ctx.request.post(BASE + "/api/auth/change-password", {
+      headers: { Origin: BASE },
+      data: { current_password: temp, new_password: crypto.randomBytes(15).toString("base64url") },
+    });
+    if (ch.status() !== 429) break;
+    await new Promise((ok) => setTimeout(ok, 40000));
+  }
+  if (ch.status() >= 300) throw new Error(`ganti sandi ${label}: ${ch.status()} ${(await ch.text()).slice(0, 160)}`);
+  const u = { id: r.body.id, username, ctx, label };
+  u.call = async (method, url, data) => {
+    const x = await ctx.request.fetch(BASE + "/api" + url, {
+      method,
+      headers: { Origin: BASE, "Content-Type": "application/json" },
+      data: data === undefined ? undefined : JSON.stringify(data),
+    });
+    let body = null;
+    try {
+      body = await x.json();
+    } catch {
+      // 204 atau berkas.
+    }
+    return { status: x.status(), body };
+  };
+  users.push(u);
+  return u;
+}
+
+try {
+  // Sampel data divisi B dibaca Direksi.
+  const me = (await A.staf.call("GET", "/auth/me")).body.user;
+  const B = me.division_id;
+  const today = new Date().toISOString().slice(0, 10);
+  const monthAgo = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+  const bBoard = (await A.direksi.call("GET", `/board?division=${B}`)).body;
+  const bArchive = (await A.direksi.call("GET", `/archive?division=${B}`)).body;
+  const bTasks = new Set([...taskIds(bBoard), ...taskIds(bArchive)]);
+  expect(bTasks.size > 0, "sampel task divisi B", "kosong");
+  const someTask = [...bTasks][0];
+  // Task B dari Staf uji dev dengan lampiran brief dari Manajernya (brief hanya Manajer), supaya lampiran lewat id langsung pasti teruji.
+  let r0 = await A.staf.call("POST", "/tasks", { title: `Uji audit R68 ${stamp}`, urgency: "low", pic_ids: [me.id], label_ids: [], subtasks: [] });
+  if (r0.status !== 201) throw new Error(`task sampel: ${r0.status} ${text(r0)}`);
+  const sampleTask = r0.body.id;
+  made.push(["task", sampleTask]);
+  bTasks.add(sampleTask);
+  const up = await upload(`/tasks/${sampleTask}/attachments?kind=brief`, "manajer");
+  expect(up.status() === 201, "lampiran sampel", `${up.status()} ${(await up.text()).slice(0, 160)}`);
+  const attId = up.status() === 201 ? (await up.json()).attachment?.id : null;
+  const attachment = attId ? { task: sampleTask, id: attId } : null;
+  const bActivities = (await A.direksi.call("GET", `/activities?division=${B}&from=${monthAgo}&to=${today}`)).body;
+  const activityFile = [...collect(bActivities, "file_id"), ...collect(bActivities?.files ?? {}, "id")][0] ?? null;
+  const homes = (await A.direksi.call("GET", "/whiteboard/homes")).body.homes;
+  const BHOME = homes.find((h) => h.division_id === B).board_id;
+  r0 = await A.staf.call("POST", `/whiteboard/boards/${BHOME}/cards`, { kind: "note", x: 9000, y: 9000, w: 200, h: 120 });
+  if (r0.status === 201) made.push(["wb", BHOME, r0.body.card.id]);
+  if (r0.status === 201) await A.staf.call("POST", `/whiteboard/boards/${BHOME}/cards/${r0.body.card.id}/comments`, { body: "Komentar uji audit" });
+  const wup = await upload(`/whiteboard/boards/${BHOME}/files?x=9000&y=9300&w=200&h=120`);
+  expect(wup.status() === 201, "berkas Whiteboard sampel", `${wup.status()}`);
+  const fileCard = wup.status() === 201 ? (await wup.json()).card : null;
+  if (fileCard) made.push(["wb", BHOME, fileCard.id]);
+  const bWb = (await A.direksi.call("GET", `/whiteboard/boards/${BHOME}`)).body.board;
+  const wbCard = made.find((m) => m[0] === "wb")?.[2] ?? null;
+  const wbFile = fileCard?.file?.id ?? null;
+  console.log(`sampel B: task ${bTasks.size}, lampiran ${attachment ? "ada" : "tidak ada"}, berkas aktivitas ${activityFile ? "ada" : "tidak ada"}, kartu wb ${bWb.cards.length}, berkas wb ${wbFile ? "ada" : "tidak ada"}`);
+
+  // Divisi dan akun uji.
+  let r = await A.direksi.call("POST", "/divisions", { name: divName });
+  if (r.status !== 201) throw new Error(`buat divisi: ${r.status} ${text(r)}`);
+  divId = r.body.id ?? r.body.division?.id;
+  const probes = [await makeUser("staff", "staf"), await makeUser("spv", "spv"), await makeUser("manager", "manajer")];
+  const cocom = await makeUser("staff", "cocom");
+  r = await A.admin.call("POST", `/users/${cocom.id}/service`, { on: true });
+  expect(r.status < 300, "nyalakan akun layanan", `${r.status} ${text(r)}`);
+
+  const denied = (res) => res.status === 403 || res.status === 404;
+  const leaks = (res) => [...taskIds(res.body)].filter((id) => bTasks.has(id));
+
+  for (const u of probes) {
+    const who = u.label;
+    // Kontrol positif: akun uji benar-benar bisa memakai aplikasi, jadi 403 di bawah berasal dari aturan akses.
+    r = await u.call("GET", `/board?division=${divId}`);
+    expect(r.status === 200, `${who} membaca papan divisinya sendiri`, `${r.status} ${text(r)}`);
+    r = await u.call("GET", `/whiteboard/boards/root`);
+    expect(r.status === 403 && r.body?.error?.code === "no_access" && !!r.body.error.home, `${who} Hub dialihkan ke papan divisinya`, `${r.status} ${text(r)}`);
+    r = await u.call("GET", `/whiteboard/boards/${r.body?.error?.home}`);
+    expect(r.status === 200, `${who} membuka papan divisinya`, `${r.status}`);
+    // Filter papan dan Arsip.
+    for (const q of [`division=${B}`, `division=${B}&scope=all`, `division=${B}&division=${divId}`, `scope=all&pic=${me.username}`]) {
+      const res = await u.call("GET", `/board?${q}`);
+      expect(denied(res) || (res.status === 200 && leaks(res).length === 0), `${who} /board?${q}`, `${res.status} bocor ${leaks(res).join(",")}`);
+    }
+    for (const q of [`division=${divId}&division=${B}`, "division=0", "division=-1", "division=abc", `division=${B}.0`, `division=%20${B}`, "scope=all"]) {
+      const res = await u.call("GET", `/board?${q}`);
+      expect(res.status >= 400 || leaks(res).length === 0, `${who} /board?${q}`, `${res.status} bocor ${leaks(res).join(",")}`);
+    }
+    for (const q of [`division=${B}`, "scope=all", `scope=all&q=${encodeURIComponent(someTask)}`]) {
+      const res = await u.call("GET", `/archive?${q}`);
+      expect(denied(res) || (res.status === 200 && leaks(res).length === 0), `${who} /archive?${q}`, `${res.status} bocor ${leaks(res).join(",")}`);
+    }
+    for (const q of ["scope=all", "scope=mine", ""]) {
+      const res = await u.call("GET", `/tasks?${q}`);
+      expect(res.status >= 400 || leaks(res).length === 0, `${who} /tasks?${q}`, `${res.status} bocor ${leaks(res).join(",")}`);
+    }
+    // Id langsung.
+    r = await u.call("GET", `/tasks/${someTask}`);
+    expect(r.status === 404, `${who} detail task B`, `${r.status}`);
+    if (attachment) {
+      r = await u.call("GET", `/tasks/${attachment.task}/attachments/${attachment.id}`);
+      expect(r.status === 404, `${who} lampiran task B`, `${r.status}`);
+    }
+    // Aktivitas dan ekspor.
+    r = await u.call("GET", `/activities?division=${B}&from=${monthAgo}&to=${today}`);
+    expect(r.status === 403, `${who} aktivitas B`, `${r.status}`);
+    r = await u.call("GET", `/activities/export?from=${monthAgo}&to=${today}&division=${B}`);
+    expect(denied(r), `${who} ekspor aktivitas B`, `${r.status}`);
+    r = await u.call("GET", `/activities/export?from=${monthAgo}&to=${today}`);
+    expect(r.status !== 200 || !JSON.stringify(r.body ?? "").includes(me.name), `${who} ekspor tanpa divisi`, `${r.status}`);
+    if (activityFile) {
+      r = await u.call("GET", `/activities/files/${activityFile}`);
+      expect(r.status === 404, `${who} berkas aktivitas B`, `${r.status}`);
+    }
+    // Timeline.
+    for (const p of [`/timeline/events?division=${B}&month=${today.slice(0, 7)}`, `/timeline/notes?division=${B}`]) {
+      r = await u.call("GET", p);
+      expect(r.status === 403, `${who} ${p}`, `${r.status}`);
+    }
+    // Whiteboard.
+    for (const p of [`/whiteboard/boards/${BHOME}`, `/whiteboard/boards/${BHOME}/activity`]) {
+      r = await u.call("GET", p);
+      expect(denied(r), `${who} ${p}`, `${r.status}`);
+    }
+    if (wbCard) {
+      r = await u.call("GET", `/whiteboard/boards/${BHOME}/cards/${wbCard}/comments`);
+      expect(denied(r), `${who} komentar kartu B`, `${r.status}`);
+    }
+    if (wbFile) {
+      for (const p of [`/whiteboard/files/${wbFile}`, `/whiteboard/files/${wbFile}?thumb=1`]) {
+        r = await u.call("GET", p);
+        expect(r.status === 404, `${who} ${p}`, `${r.status}`);
+      }
+    }
+    r = await u.call("GET", `/whiteboard/search?q=${encodeURIComponent(bWb.title)}`);
+    expect(!JSON.stringify(r.body).includes(BHOME), `${who} pencarian papan B`, text(r));
+    for (const p of ["/whiteboard/boards", "/whiteboard/trash", "/whiteboard/templates"]) {
+      r = await u.call("GET", p);
+      expect(r.status === 200 && !JSON.stringify(r.body).includes(BHOME), `${who} ${p} tanpa papan B`, `${r.status}`);
+    }
+    r = await u.call("POST", `/whiteboard/boards/${BHOME}/cards`, { kind: "note", x: 0, y: 0, w: 200, h: 120 });
+    expect(denied(r), `${who} tulis kartu B`, `${r.status}`);
+    // Notifikasi tidak membawa judul task B yang tidak terlihat.
+    r = await u.call("GET", "/notifications");
+    expect(leaks(r).length === 0, `${who} notifikasi`, `bocor ${leaks(r).join(",")}`);
+  }
+
+  // Audit log Manajer: hanya kejadian divisinya (e5).
+  const man = probes[2];
+  r = await man.call("GET", `/audit-logs?division=${B}`);
+  const rows = r.body?.logs ?? r.body?.items ?? [];
+  expect(r.status === 403 || rows.length === 0, "Manajer audit log divisi B", `${r.status} ${rows.length} baris`);
+
+  // Keputusan izin dan PIC milik divisi lain.
+  const staf = probes[0];
+  r = await staf.call("POST", "/akses/requests", { division_id: B, kinds: ["whiteboard"], until: new Date(Date.now() + 864e5).toISOString().slice(0, 10), note: "uji audit" });
+  expect(r.status === 201, "Staf uji minta akses B", `${r.status} ${text(r)}`);
+  const reqId = r.body?.ids?.[0];
+  if (reqId) {
+    for (const act of ["approve", "revoke"]) {
+      r = await man.call("POST", `/akses/requests/${reqId}/${act}`, {});
+      expect(denied(r), `Manajer divisi lain ${act} permintaan ke B`, `${r.status} ${text(r)}`);
+    }
+    r = await probes[1].call("POST", `/akses/requests/${reqId}/cancel`, {});
+    expect(denied(r), "SPV membatalkan permintaan Staf", `${r.status}`);
+    r = await staf.call("POST", `/akses/requests/${reqId}/cancel`, {});
+    expect(r.status < 300, "Staf membatalkan permintaannya", `${r.status} ${text(r)}`);
+  }
+  r = await man.call("GET", "/akses");
+  expect(!JSON.stringify(r.body).includes(`"id":${reqId},`) || (r.body?.requests ?? []).every((x) => x.id !== reqId || x.requester?.id === man.id), "daftar akses Manajer lain", "memuat permintaan orang lain");
+  for (const id of [1, 2, 3]) {
+    r = await man.call("POST", `/akses/borrows/${id}/approve`, {});
+    expect(r.status === 404, `Manajer lain setujui PIC pinjaman ${id}`, `${r.status}`);
+  }
+
+  // WebSocket Whiteboard.
+  const wctx = await browser.newContext({ storageState: await staf.ctx.storageState() });
+  const wp = await wctx.newPage();
+  await wp.goto(BASE + "/profil");
+  await wp.waitForLoadState("networkidle");
+  const ws = await wp.evaluate(async (board) => {
+    const sock = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/whiteboard/ws`);
+    const got = [];
+    sock.onmessage = (e) => got.push(JSON.parse(e.data));
+    const opened = await new Promise((ok) => {
+      sock.onopen = () => ok(true);
+      sock.onerror = () => ok(false);
+    });
+    // Koneksi yang ditolak sejak jabat tangan juga berarti tidak ada data papan yang sampai.
+    if (!opened) return ["koneksi ditolak", location.href];
+    sock.send(JSON.stringify({ t: "join", board, tab_id: "uji-audit" }));
+    await new Promise((ok) => setTimeout(ok, 1500));
+    sock.send(JSON.stringify({ t: "cursor", x: 1, y: 1 }));
+    sock.send(JSON.stringify({ t: "grab", ids: ["00000000-0000-4000-8000-000000000000"] }));
+    await new Promise((ok) => setTimeout(ok, 1000));
+    sock.close();
+    return got.map((m) => m.t);
+  }, BHOME);
+  console.log("WS papan B:", ws.join(","));
+  expect(ws.includes("no_access") && !ws.includes("joined") && !ws.includes("presence"), "WS papan B", ws.join(","));
+  await wctx.close();
+
+  // Akun layanan: melihat semua, menulis tidak.
+  r = await cocom.call("GET", `/whiteboard/boards/${BHOME}`);
+  expect(r.status === 200, "cocom melihat papan B", `${r.status}`);
+  r = await cocom.call("GET", `/tasks/${someTask}`);
+  expect(r.status === 200, "cocom melihat task B", `${r.status}`);
+  const d = (await A.direksi.call("GET", `/tasks/${someTask}`)).body.task;
+  for (const [name, method, url, body] of [
+    ["buat task", "POST", "/tasks", { title: "x", urgency: "low", division_id: B, pic_ids: [], label_ids: [], subtasks: [] }],
+    ["ubah task", "PUT", `/tasks/${someTask}`, { title: d.title, version: d.version }],
+    ["pindah task", "POST", `/tasks/${someTask}/move`, { to: "on_progress", version: d.version }],
+    ["kartu Whiteboard", "POST", `/whiteboard/boards/${BHOME}/cards`, { kind: "note", x: 0, y: 0, w: 200, h: 120 }],
+    ["catatan Timeline", "POST", "/timeline/notes", { title: "x", body: "", division_id: B }],
+    ["acara Timeline", "POST", "/timeline/events", { title: "x", division_id: B }],
+    ["minta akses", "POST", "/akses/requests", { division_id: B, kinds: ["task"], until: today, note: "" }],
+    ["label", "POST", "/labels", { name: `uji ${stamp}` }],
+  ]) {
+    r = await cocom.call(method, url, body);
+    expect(r.status === 403 || r.status === 404, `cocom ${name}`, `${r.status} ${text(r)}`);
+  }
+} finally {
+  for (const m of made.reverse()) {
+    if (m[0] === "wb") await A.staf.call("POST", `/whiteboard/boards/${m[1]}/cards/delete`, { ids: [m[2]] });
+    else {
+      const d = await A.staf.call("GET", `/tasks/${m[1]}`);
+      await A.staf.call("DELETE", `/tasks/${m[1]}?version=${d.body?.task?.version ?? 1}`);
+    }
+  }
+  for (const u of users) {
+    // Akun layanan tidak bisa dihapus, jadi penandanya dimatikan lebih dulu.
+    if (u.label === "cocom") await A.admin.call("POST", `/users/${u.id}/service`, { on: false, role: "staff", division_id: divId });
+    await A.direksi.call("POST", `/users/${u.id}/deactivate`);
+    const del = await A.direksi.call("POST", `/users/${u.id}/delete`, { confirm: u.username });
+    expect(del.status === 204, `hapus akun ${u.username}`, `${del.status} ${text(del)}`);
+    await u.ctx.close();
+  }
+  if (divId) {
+    await A.direksi.call("POST", `/divisions/${divId}/deactivate`);
+    const del = await A.direksi.call("POST", `/divisions/${divId}/delete`, { confirm: divName });
+    expect(del.status === 204, "hapus divisi uji", `${del.status} ${text(del)}`);
+  }
+  for (const a of Object.values(A)) await a.ctx.close();
+  await browser.close();
+}
+
+console.log(`pemeriksaan: ${checks}, gagal: ${fails.length}, login sungguhan: ${realLogins}`);
+for (const f of fails) console.log("GAGAL", f);
+process.exit(fails.length ? 1 : 0);

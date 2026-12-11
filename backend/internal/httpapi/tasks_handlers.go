@@ -116,6 +116,15 @@ type taskDetail struct {
 	// Revisi 64: permintaan ke pembuat task, terbaru dulu, dan jenis yang masih bisa dikirim pelaku.
 	Requests   []taskRequestItem `json:"requests"`
 	CanRequest []string          `json:"can_request"`
+	// Borrows: PIC dari divisi lain yang masih menunggu persetujuan (revisi 68 P4). subtask_id null untuk PIC task.
+	Borrows []borrowItem `json:"borrows"`
+}
+
+type borrowItem struct {
+	ID        int64      `json:"id"`
+	SubtaskID *int64     `json:"subtask_id"`
+	User      taskPerson `json:"user"`
+	Division  idName     `json:"division"`
 }
 
 type createTaskRequest struct {
@@ -207,6 +216,15 @@ func (s *Server) getTask(c *gin.Context) {
 		IsMigrated:     t.IsMigrated,
 		Series:         seriesOf(d, time.Now()),
 		History:        make([]historyItem, 0, len(d.History)),
+		Borrows:        make([]borrowItem, 0, len(d.Borrows)),
+	}
+	for _, b := range d.Borrows {
+		item := borrowItem{ID: b.ID, User: taskPerson{ID: b.UserID, Name: b.Name, AvatarID: avatarID(b.AvatarID)},
+			Division: idName{ID: b.DivisionID, Name: b.DivisionName}}
+		if b.SubtaskID.Valid {
+			item.SubtaskID = &b.SubtaskID.Int64
+		}
+		out.Borrows = append(out.Borrows, item)
 	}
 	// Hak dihitung dari peran pelaku terhadap divisi task ini (revisi 63 O2), sama dengan service.
 	isPIC, mineSubs := d.IsPIC(actor.ID), d.MySubtasks(actor.ID)
@@ -301,14 +319,14 @@ func (s *Server) getTask(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"task": out})
 }
 
-// listTasks menerima ?scope=mine untuk tampilan "Task saya"; tanpa itu semua task dikirim (Staf boleh membaca semua).
+// listTasks menerima ?scope=mine untuk tampilan "Task saya"; tanpa itu semua task yang terlihat pelaku (revisi 68).
 func (s *Server) listTasks(c *gin.Context) {
 	var assignee *int64
 	if c.Query("scope") == "mine" {
 		id := currentUser(c).ID
 		assignee = &id
 	}
-	rows, err := s.tasks.List(c.Request.Context(), assignee)
+	rows, err := s.tasks.List(c.Request.Context(), s.taskViewer(c), assignee)
 	if err != nil {
 		s.internalError(c, err)
 		return
@@ -322,7 +340,7 @@ func (s *Server) listTasks(c *gin.Context) {
 
 func taskActor(c *gin.Context) task.Actor {
 	u := currentUser(c)
-	return task.Actor{ID: u.ID, Role: taskRole(u.Role), DivisionID: u.DivisionID.Int64, IP: clientAddr(c)}
+	return task.Actor{ID: u.ID, Role: taskRole(u.Role, u.IsService), DivisionID: u.DivisionID.Int64, IP: clientAddr(c)}
 }
 
 // taskID membaca :id berbentuk T-nnnn. Bentuk lain diperlakukan sama dengan task yang tidak ada.

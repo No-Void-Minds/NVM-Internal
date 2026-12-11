@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { RouterLink } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
 import { ref } from 'vue'
 import { ApiError } from '../api/client'
@@ -54,6 +55,16 @@ async function submit() {
     <div class="mt-6">
       <ProfileForm />
     </div>
+
+    <!-- Revisi 68: menu atas desktop hanya memuat Akses untuk Manajer, jadi peran lain membukanya dari sini. -->
+    <p v-if="session.user.can_ask_access || session.user.can_decide_access" class="mt-6">
+      <RouterLink
+        to="/akses"
+        class="inline-flex min-h-11 items-center font-medium text-ink underline underline-offset-2"
+      >
+        Akses lihat divisi lain
+      </RouterLink>
+    </p>
 
     <!-- Revisi 65 M5: di ponsel bagian ini dilipat karena jarang dipakai dan tiga isiannya mendorong pengaturan
          notifikasi ke layar ketiga. Di layar lebar tetap terbuka seperti sebelumnya. -->

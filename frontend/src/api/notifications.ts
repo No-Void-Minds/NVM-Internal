@@ -1,4 +1,5 @@
 import { apiGet, apiPost, apiPut } from './client'
+import type { AccessKind } from '../stores/session'
 
 // Lonceng notifikasi (revisi 64). Semua endpoint memakai akun yang login.
 export type NotificationKind =
@@ -12,6 +13,14 @@ export type NotificationKind =
   | 'request_rejected'
   | 'request_done'
   | 'reminder_stale'
+  | 'access_request'
+  | 'access_approved'
+  | 'access_rejected'
+  | 'access_revoked'
+  | 'access_expiring'
+  | 'borrow_request'
+  | 'borrow_approved'
+  | 'borrow_rejected'
 
 export type NotificationItem = {
   id: number
@@ -31,6 +40,28 @@ export type NotificationItem = {
     reason: string
     resolve_note: string | null
     can_resolve: boolean
+  } | null
+  // Revisi 68: task yang tidak lagi terlihat (izin habis, pindah divisi) tampil tanpa judul.
+  task_hidden: boolean
+  // Revisi 68: keadaan permintaan izin lihat saat ini untuk notifikasi access_*. status mentah dari server.
+  access: {
+    id: number
+    kind: AccessKind
+    division: { id: number; name: string }
+    status: string
+    until: string
+    reject_note: string | null
+    can_decide: boolean
+  } | null
+  // Revisi 68 P4: PIC pinjaman untuk notifikasi borrow_*. user: nama PIC, task_division: divisi peminjam.
+  borrow: {
+    id: number
+    status: string
+    user: string
+    division: { id: number; name: string }
+    task_division: string
+    reject_note: string | null
+    can_decide: boolean
   } | null
 }
 

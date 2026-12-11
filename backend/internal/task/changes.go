@@ -120,7 +120,17 @@ func (s *Service) Update(ctx context.Context, actor Actor, id string, in UpdateI
 			if err != nil {
 				return err
 			}
-			if err := checkPICs(ctx, q, picIDs, without(picIDs, oldPICs), cur.DivisionID); err != nil {
+			pics, err := checkPICs(ctx, q, picIDs)
+			if err != nil {
+				return err
+			}
+			// PIC pinjaman yang masih menunggu ikut terkirim dari form; ia bukan PIC baru.
+			pending, err := q.PendingBorrowIDs(ctx, id)
+			if err != nil {
+				return err
+			}
+			withdrawn, err := q.WithdrawTaskBorrows(ctx, sqlc.WithdrawTaskBorrowsParams{TaskID: id, Keep: picIDs})
+			if err != nil {
 				return err
 			}
 			oldSubs, err := loadSubtasks(ctx, q, id)
@@ -129,7 +139,8 @@ func (s *Service) Update(ctx context.Context, actor Actor, id string, in UpdateI
 			}
 
 			// Divisi task tetap sejak dibuat (revisi 63 O2), tidak lagi ikut PIC pertama.
-			picChanged := len(without(picIDs, oldPICs)) > 0 || len(without(oldPICs, picIDs)) > 0
+			added := without(without(picIDs, oldPICs), pending)
+			picChanged := len(added) > 0 || len(without(oldPICs, picIDs)) > 0 || len(withdrawn) > 0
 			if picChanged {
 				if removed := without(oldPICs, picIDs); len(removed) > 0 {
 					if err := q.RemoveTaskAssignees(ctx, sqlc.RemoveTaskAssigneesParams{TaskID: id, UserIds: removed}); err != nil {
@@ -143,11 +154,11 @@ func (s *Service) Update(ctx context.Context, actor Actor, id string, in UpdateI
 						return err
 					}
 				}
-				added := without(picIDs, oldPICs)
-				if err := addTaskPICs(ctx, q, actor.ID, id, added); err != nil {
+				active, err := placeTaskPICs(ctx, q, actor, id, cur.DivisionID, added, pics)
+				if err != nil {
 					return err
 				}
-				if err := notify.Send(ctx, q, notify.Event{Kind: notify.PICTask, TaskID: id, ActorID: actor.ID, To: added}); err != nil {
+				if err := notify.Send(ctx, q, notify.Event{Kind: notify.PICTask, TaskID: id, ActorID: actor.ID, To: active}); err != nil {
 					return err
 				}
 			}
@@ -386,6 +397,9 @@ func (s *Service) deleteTask(ctx context.Context, actor Actor, id string, versio
 			seriesID = ref.SeriesID.Int64
 		}
 		if err := q.SoftDeleteTask(ctx, id); err != nil {
+			return err
+		}
+		if err := q.WithdrawBorrowsOfTask(ctx, id); err != nil {
 			return err
 		}
 		if err := audit.Change(ctx, q, actor.auditActor(), "task_deleted", "task", id, map[string]any{"title": cur.Title}, nil); err != nil {

@@ -59,9 +59,10 @@ type TemplateInfo struct {
 	Cards int64  `json:"cards"`
 }
 
-func (s *Service) Templates(ctx context.Context) ([]TemplateInfo, error) {
+func (s *Service) Templates(ctx context.Context, actor Actor) ([]TemplateInfo, error) {
 	q := sqlc.New(s.pool)
-	rows, err := q.ListWbTemplates(ctx)
+	all, divs := actor.see()
+	rows, err := q.ListWbTemplates(ctx, sqlc.ListWbTemplatesParams{SeeAll: all, SeeDivisions: divs})
 	if err != nil {
 		return nil, err
 	}
@@ -342,14 +343,15 @@ type CardHit struct {
 	Snippet string `json:"snippet"`
 }
 
-// SearchCards mencari isi kartu di semua papan hidup, paling baru diubah lebih dulu, paling banyak 50.
-func (s *Service) SearchCards(ctx context.Context, term string) ([]CardHit, error) {
+// SearchCards mencari isi kartu di papan hidup yang terlihat pelaku, paling baru diubah lebih dulu, paling banyak 50.
+func (s *Service) SearchCards(ctx context.Context, actor Actor, term string) ([]CardHit, error) {
 	esc, err := searchTerm(term)
 	if err != nil {
 		return nil, err
 	}
 	q := sqlc.New(s.pool)
-	rows, err := q.SearchWbCards(ctx, esc)
+	all, divs := actor.see()
+	rows, err := q.SearchWbCards(ctx, sqlc.SearchWbCardsParams{Q: esc, SeeAll: all, SeeDivisions: divs})
 	if err != nil {
 		return nil, err
 	}

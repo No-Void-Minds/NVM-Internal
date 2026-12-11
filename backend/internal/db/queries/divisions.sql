@@ -40,3 +40,6 @@ UPDATE divisions SET deleted_at = now(), deleted_by = @actor_id WHERE id = @id A
 UPDATE labels SET is_active = false, deleted_at = now(), deleted_by = @actor_id
 WHERE division_id = @id AND deleted_at IS NULL
 RETURNING id, raw_name, color;
+
+-- name: GetDivisionName :one
+SELECT name FROM divisions WHERE id = @id AND deleted_at IS NULL;

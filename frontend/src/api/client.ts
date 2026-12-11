@@ -1,4 +1,9 @@
-type ApiErrorBody = { error?: { code?: string; message?: string; field?: string; by?: string } }
+// Revisi 68: no_access membawa jenis dan divisi (popup minta akses) atau home (papan divisi, pengalihan Hub).
+export type NoAccessInfo = { kind?: string; division?: { id: number; name: string } | null; home?: string }
+
+type ApiErrorBody = {
+  error?: { code?: string; message?: string; field?: string; by?: string } & NoAccessInfo
+}
 
 // Revisi 47: id acak per tab, dikirim di setiap permintaan. Event papan realtime membawanya kembali, jadi tab yang
 // mengubah task tidak memberi tahu dirinya sendiri bahwa task itu baru diubah. Bukan penanda keamanan.
@@ -16,6 +21,7 @@ export class ApiError extends Error {
   readonly field: string | null
   // Nama orang yang lebih dulu mengubah task, pada 409 versi basi (revisi 47); "kamu" bila dari tab lain sendiri.
   readonly by: string | null
+  readonly noAccess: NoAccessInfo | null
 
   constructor(
     status: number,
@@ -24,8 +30,10 @@ export class ApiError extends Error {
     retryAfterSeconds: number | null = null,
     field: string | null = null,
     by: string | null = null,
+    noAccess: NoAccessInfo | null = null,
   ) {
     super(message)
+    this.noAccess = noAccess
     this.name = 'ApiError'
     this.status = status
     this.code = code
@@ -83,6 +91,9 @@ export async function request<T>(
       Number.isFinite(retry) && retry > 0 ? retry : null,
       detail.field ?? null,
       detail.by ?? null,
+      detail.code === 'no_access'
+        ? { kind: detail.kind, division: detail.division, home: detail.home }
+        : null,
     )
   }
   return data as T

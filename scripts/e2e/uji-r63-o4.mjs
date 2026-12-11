@@ -5,6 +5,9 @@
 //   pilihan pindah dan Tempat sampah membawa hak per papan; hub WebSocket menolak pesan tulis di papan divisi lain.
 // - Browser: Hub menampilkan papan divisi; papan divisi lain tanpa alat tulis dengan tanda hanya baca (kontras
 //   dihitung); papan divisi sendiri dengan alat tulis; tanpa gulir horizontal.
+// Revisi 68 (docs/akses.md): Hub hanya untuk Direksi (Admin dan akun layanan hanya lihat), papan divisi lain tidak
+// terlihat tanpa izin. Pemeriksaan yang dibalik aturan itu diganti: Staf dan Manajer di Hub dan papan divisi lain
+// mendapat 403 no_access, tanda hanya baca diuji lewat Admin, Staf yang membuka /whiteboard dialihkan ke papannya.
 //
 // Prasyarat di dev: DB sudah migrasi 000035, minimal dua divisi aktif. Kartu uji (judul "Uji O4") dibuat lalu
 // dipindah ke Tempat sampah.
@@ -23,7 +26,6 @@ const expect = (ok, where, msg) => {
   if (!ok) fails.push(`${where}: ${msg}`);
 };
 const text = (r) => JSON.stringify(r.body);
-const OTHER_MSG = "Kamu hanya bisa melihat papan divisi ini.";
 
 const S = {};
 for (const r of ["direksi", "admin", "manajer", "staf"]) S[r] = await session(browser, BASE, r);
@@ -58,13 +60,13 @@ try {
     return res;
   };
   r = await note("staf", "root", "Uji O4 Hub");
-  expect(r.status === 201, "Staf menulis di Hub", `${r.status} ${text(r)}`);
+  expect(r.status === 403 && r.body.error?.code === "no_access" && r.body.error?.home === OWN, "Staf di Hub 403 dengan papan divisinya", `${r.status} ${text(r)}`);
   r = await note("admin", "root", "Uji O4 Admin");
   expect(r.status === 403 && r.body.error?.message?.startsWith("Admin hanya bisa melihat"), "Admin di Hub 403", `${r.status} ${text(r)}`);
   r = await note("staf", OWN, "Uji O4 sendiri");
   expect(r.status === 201, "Staf di papan divisinya", `${r.status} ${text(r)}`);
   r = await note("staf", OTH, "Uji O4 lain");
-  expect(r.status === 403 && r.body.error?.message === OTHER_MSG, "Staf di papan divisi lain 403", `${r.status} ${text(r)}`);
+  expect(r.status === 403 && r.body.error?.code === "no_access", "Staf di papan divisi lain 403", `${r.status} ${text(r)}`);
   r = await note("manajer", OTH, "Uji O4 Manajer lain");
   expect(r.status === 403, "Manajer di papan divisi lain 403", `${r.status}`);
   r = await note("direksi", OTH, "Uji O4 Direksi");
@@ -72,14 +74,14 @@ try {
 
   // 2. can_write, can_rename, dan judul.
   const view = async (who, id) => (await A[who].call("GET", `/whiteboard/boards/${id}`)).body;
-  let v = await view("staf", OTH);
+  let v = await view("admin", OTH);
   expect(v.can_write === false && v.board.division_name === other.ref.title && v.board.is_division_home && !v.board.can_rename, "papan divisi lain hanya baca", JSON.stringify({ w: v.can_write, d: v.board.division_name }));
   v = await view("staf", OWN);
   expect(v.can_write === true && !v.board.can_rename, "papan divisi sendiri", JSON.stringify({ w: v.can_write, rn: v.board.can_rename }));
-  v = await view("manajer", "root");
-  expect(v.can_write && !v.board.can_rename, "Manajer tidak mengganti nama Hub", JSON.stringify({ rn: v.board.can_rename }));
+  r = await A.manajer.call("GET", "/whiteboard/boards/root");
+  expect(r.status === 403 && r.body.error?.code === "no_access", "Manajer tidak membuka Hub", `${r.status} ${text(r)}`);
   r = await A.manajer.call("PUT", "/whiteboard/boards/root", { title: "Hub lain", version: hub.version });
-  expect(r.status === 403 && r.body.error?.message === "Hanya Direksi yang bisa mengganti nama Hub NVM.", "ganti nama Hub oleh Manajer 403", `${r.status} ${text(r)}`);
+  expect(r.status === 403, "ganti nama Hub oleh Manajer 403", `${r.status} ${text(r)}`);
   expect((await view("direksi", "root")).board.can_rename, "Direksi boleh mengganti nama Hub", "can_rename false");
   r = await A.direksi.call("PUT", `/whiteboard/boards/${OTH}`, { title: "Ganti", version: 1 });
   expect(r.status === 400 && r.body.error?.message?.startsWith("Papan divisi tidak bisa"), "nama papan divisi tetap", `${r.status} ${text(r)}`);
@@ -96,13 +98,17 @@ try {
   v = await view("staf", child.ref.id);
   expect(v.board.division_id === DIV && v.can_write && v.board.can_rename, "papan anak mewarisi divisi", JSON.stringify({ d: v.board.division_id }));
   r = await A.staf.call("POST", `/whiteboard/boards/${OWN}/move`, { ids: [child.id], to: OTH });
-  expect(r.status === 403 && r.body.error?.message === OTHER_MSG, "pindah ke papan divisi lain 403", `${r.status} ${text(r)}`);
+  // Tujuan yang tidak terlihat dijawab seperti tidak ada, jadi keberadaannya tidak bocor.
+  expect(r.status === 400 && r.body.error?.message === "Papan tujuan tidak ditemukan.", "pindah ke papan divisi lain ditolak", `${r.status} ${text(r)}`);
   const opts = (await A.staf.call("GET", "/whiteboard/boards")).body.boards;
-  expect(opts.find((b) => b.id === OTH)?.can_write === false && opts.find((b) => b.id === OWN)?.can_write === true, "pilihan pindah per papan", "can_write salah");
+  expect(!opts.some((b) => b.id === OTH || b.is_root) && opts.find((b) => b.id === OWN)?.can_write === true, "pilihan pindah tanpa Hub dan papan divisi lain", "masih ada");
   r = await A.staf.call("POST", `/whiteboard/boards/${OWN}/move`, { ids: [child.id], to: "root" });
-  expect(r.status === 200, "pindah ke Hub", `${r.status} ${text(r)}`);
-  expect((await view("staf", child.ref.id)).board.division_id === null, "papan di Hub jadi bersama", "masih berdivisi");
-  r = await A.staf.call("POST", "/whiteboard/boards/root/move", { ids: [child.id], to: OWN });
+  expect(r.status === 400 && r.body.error?.message === "Papan tujuan tidak ditemukan.", "Staf memindah ke Hub ditolak", `${r.status} ${text(r)}`);
+  // Pindah antarsubtree tetap mengubah divisi; sejak revisi 68 hanya Direksi yang memegang Hub.
+  r = await A.direksi.call("POST", `/whiteboard/boards/${OWN}/move`, { ids: [child.id], to: "root" });
+  expect(r.status === 200, "Direksi memindah ke Hub", `${r.status} ${text(r)}`);
+  expect((await view("direksi", child.ref.id)).board.division_id === null, "papan di Hub jadi bersama", "masih berdivisi");
+  r = await A.direksi.call("POST", "/whiteboard/boards/root/move", { ids: [child.id], to: OWN });
   expect(r.status === 200 && (await view("staf", child.ref.id)).board.division_id === DIV, "kembali ke papan divisi", `${r.status}`);
 
   // 4. Tempat sampah: hak pulihkan per batch.
@@ -140,9 +146,7 @@ try {
           tick();
         });
       sock.send(JSON.stringify({ t: "join", board: oth, tab_id: "uji-o4" }));
-      await wait("joined");
-      sock.send(JSON.stringify({ t: "grab", ids: ["00000000-0000-4000-8000-000000000000"] }));
-      const denied = await wait("denied");
+      const denied = await wait("no_access");
       got.length = 0;
       sock.send(JSON.stringify({ t: "join", board: own, tab_id: "uji-o4" }));
       await wait("joined");
@@ -150,11 +154,11 @@ try {
       const granted = await wait("grab_result");
       const deniedOwn = got.some((x) => x.t === "denied");
       sock.close();
-      return { denied: denied?.message ?? null, granted: !!granted, deniedOwn };
+      return { denied: denied?.t ?? null, granted: !!granted, deniedOwn };
     },
     { oth: OTH, own: OWN },
   );
-  expect(ws.denied === OTHER_MSG, "hub menolak papan divisi lain", JSON.stringify(ws));
+  expect(ws.denied === "no_access", "hub menolak bergabung ke papan divisi lain", JSON.stringify(ws));
   expect(ws.granted && !ws.deniedOwn, "hub menerima papan sendiri", JSON.stringify(ws));
   await wc.close();
 
@@ -162,6 +166,9 @@ try {
   for (const W of [1280, 360]) {
     const ctx = await browser.newContext({ storageState: S.staf.state, viewport: { width: W, height: 800 } });
     const p = await ctx.newPage();
+    const actx = await browser.newContext({ storageState: S.admin.state, viewport: { width: W, height: 800 } });
+    const ap = await actx.newPage();
+    ap.on("pageerror", (e) => errors.push(`${W} admin ${e}`));
     p.on("pageerror", (e) => errors.push(`${W} ${e}`));
     const ready = async (path) => {
       await p.goto(BASE + path);
@@ -172,14 +179,20 @@ try {
     const tools = () => p.getByRole("button", { name: /^(Catatan|Judul|Checklist|Papan|Tambah)$/ }).count();
 
     await ready("/whiteboard");
-    expect((await p.locator("h1").first().textContent())?.trim() === "Hub NVM", `${W} judul Hub`, await p.locator("h1").first().textContent());
-    expect((await p.locator("[data-card]", { hasText: other.ref.title }).count()) >= 1, `${W} kartu papan divisi di Hub`, "tidak tampil");
-    expect((await p.getByTestId("wb-readonly").count()) === 0, `${W} Hub tanpa tanda hanya baca`, "tampil");
-    expect((await p.getByRole("button", { name: "Ubah judul papan" }).count()) === 0, `${W} Staf tanpa ubah nama Hub`, "tampil");
-    expect(await noScroll(), `${W} Hub tanpa gulir horizontal`, "bisa digulir");
+    await p.waitForURL((u) => u.pathname === `/whiteboard/${OWN}`, { timeout: 10000 }).catch(() => {});
+    expect(new URL(p.url()).pathname === `/whiteboard/${OWN}`, `${W} Staf dialihkan dari Hub ke papan divisinya`, p.url());
+    expect((await p.getByRole("button", { name: "Ubah judul papan" }).count()) === 0, `${W} Staf tanpa ubah nama papan divisi`, "tampil");
+    expect(await noScroll(), `${W} papan divisi tanpa gulir horizontal`, "bisa digulir");
 
-    await ready(`/whiteboard/${OTH}`);
-    const tag = p.getByTestId("wb-readonly");
+    await ap.goto(BASE + "/whiteboard");
+    await ap.waitForLoadState("networkidle");
+    await ap.locator("[data-card]").first().waitFor({ timeout: 10000 }).catch(() => {});
+    expect((await ap.locator("h1").first().textContent())?.trim() === "Hub NVM", `${W} Admin melihat Hub`, await ap.locator("h1").first().textContent());
+    expect((await ap.locator("[data-card]", { hasText: other.ref.title }).count()) >= 1, `${W} kartu papan divisi di Hub`, "tidak tampil");
+
+    await ap.goto(BASE + `/whiteboard/${OTH}`);
+    await ap.waitForLoadState("networkidle");
+    const tag = ap.getByTestId("wb-readonly");
     expect(
       (await tag.textContent())?.trim() === `Kamu melihat papan divisi ${other.ref.title}. Hanya anggota divisi ini yang bisa mengubahnya.`,
       `${W} tanda hanya baca`,
@@ -188,9 +201,11 @@ try {
     const ratio = await contrastOf(tag);
     expect(ratio >= 4.5, `${W} kontras tanda hanya baca`, `${ratio.toFixed(2)}:1`);
     if (W === 1280) console.log(`kontras tanda hanya baca ${ratio.toFixed(2)}:1`);
-    expect((await tools()) === 0, `${W} papan divisi lain tanpa alat tulis`, "tampil");
-    expect((await p.getByRole("button", { name: "Ubah judul papan" }).count()) === 0, `${W} papan divisi tanpa ubah judul`, "tampil");
-    expect(await noScroll(), `${W} papan divisi lain tanpa gulir horizontal`, "bisa digulir");
+    const adminTools = await ap.getByRole("button", { name: /^(Catatan|Judul|Checklist|Papan|Tambah)$/ }).count();
+    expect(adminTools === 0, `${W} papan divisi lain tanpa alat tulis`, "tampil");
+    expect((await ap.getByRole("button", { name: "Ubah judul papan" }).count()) === 0, `${W} papan divisi tanpa ubah judul`, "tampil");
+    expect(await ap.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${W} papan divisi lain tanpa gulir horizontal`, "bisa digulir");
+    await actx.close();
 
     await ready(`/whiteboard/${OWN}`);
     expect((await p.getByTestId("wb-readonly").count()) === 0, `${W} papan sendiri tanpa tanda`, "tampil");

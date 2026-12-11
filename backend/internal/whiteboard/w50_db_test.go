@@ -122,7 +122,7 @@ func TestWbGayaGrupKunci(t *testing.T) {
 	if _, err := f.svc.SetTemplate(ctx, f.rina, b, true); err != nil {
 		t.Fatal(err)
 	}
-	cp, err := f.svc.FromTemplate(ctx, f.nala, RootID, TemplateInput{TemplateID: b, X: 900, W: 200, H: 120})
+	cp, err := f.svc.FromTemplate(ctx, f.nala, f.root, TemplateInput{TemplateID: b, X: 900, W: 200, H: 120})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,12 +151,12 @@ func TestWbGayaGrupKunci(t *testing.T) {
 func TestHubGrabGrup(t *testing.T) {
 	f := setupWb(t)
 	h := NewHub(f.svc)
-	c1 := f.card(t, RootID, KindNote, `{"doc":{"type":"doc","content":[{"type":"paragraph"}]}}`)
-	c2 := f.card(t, RootID, KindNote, `{"doc":{"type":"doc","content":[{"type":"paragraph"}]}}`)
+	c1 := f.card(t, f.root, KindNote, `{"doc":{"type":"doc","content":[{"type":"paragraph"}]}}`)
+	c2 := f.card(t, f.root, KindNote, `{"doc":{"type":"doc","content":[{"type":"paragraph"}]}}`)
 	a := f.hubClient(t, h, f.rina, "Rina", true)
 	b := f.hubClient(t, h, f.nala, "Nala", true)
 	for _, c := range []hubClient{a, b} {
-		c.do(h, msg{"t": "join", "board": RootID, "tab_id": "t"})
+		c.do(h, msg{"t": "join", "board": f.root, "tab_id": "t"})
 	}
 	b.do(h, msg{"t": "grab", "ids": []string{c2.ID}})
 	a.drain()
@@ -186,21 +186,21 @@ func TestWbGantiGambar(t *testing.T) {
 	f := setupWb(t)
 	f.withStore(t)
 	ctx := context.Background()
-	img, err := f.svc.Upload(ctx, f.rina, RootID, CardInput{X: 40, Y: 60, W: 240, H: 160}, "lama.png", bytes.NewReader(testPNG(t, 300, 200)))
+	img, err := f.svc.Upload(ctx, f.rina, f.root, CardInput{X: 40, Y: 60, W: 240, H: 160}, "lama.png", bytes.NewReader(testPNG(t, 300, 200)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	note := f.card(t, RootID, KindNote, `{"doc":{"type":"doc","content":[{"type":"paragraph"}]}}`)
-	if _, err := f.svc.CreateConnector(ctx, f.rina, RootID, ConnectorInput{From: img.ID, To: note.ID}); err != nil {
+	note := f.card(t, f.root, KindNote, `{"doc":{"type":"doc","content":[{"type":"paragraph"}]}}`)
+	if _, err := f.svc.CreateConnector(ctx, f.rina, f.root, ConnectorInput{From: img.ID, To: note.ID}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.svc.PatchCards(ctx, f.rina, RootID, []CardPatch{{ID: img.ID, Content: json.RawMessage(`{"caption":"Poster","crop":{"x":0.1,"y":0,"w":0.5,"h":1}}`),
+	if _, err := f.svc.PatchCards(ctx, f.rina, f.root, []CardPatch{{ID: img.ID, Content: json.RawMessage(`{"caption":"Poster","crop":{"x":0.1,"y":0,"w":0.5,"h":1}}`),
 		BaseContentVersion: img.ContentVersion, Style: json.RawMessage(`{"shadow":"tegas"}`), GroupIDs: &[]string{grupA}, Locked: ptr(true)}}); err != nil {
 		t.Fatal(err)
 	}
 	oldFile := img.File.ID
 
-	got, old, err := f.svc.ReplaceFile(ctx, f.nala, RootID, img.ID, "baru.png", bytes.NewReader(testPNG(t, 100, 100)))
+	got, old, err := f.svc.ReplaceFile(ctx, f.nala, f.root, img.ID, "baru.png", bytes.NewReader(testPNG(t, 100, 100)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,17 +210,17 @@ func TestWbGantiGambar(t *testing.T) {
 		cap.Caption != "Poster" || cap.Crop != nil || !jsonEq(got.Style, `{"shadow":"tegas"}`) || !got.Locked || got.GroupIDs[0] != grupA {
 		t.Fatalf("ganti gambar %+v isi %s", got, got.Content)
 	}
-	if v, _ := f.svc.Board(ctx, f.rina, RootID); len(v.Connectors) != 1 {
+	if v, _ := f.svc.Board(ctx, f.rina, f.root); len(v.Connectors) != 1 {
 		t.Fatal("garis hilang setelah ganti gambar")
 	}
-	_, _, err = f.svc.ReplaceFile(ctx, f.nala, RootID, img.ID, "teks.txt", strings.NewReader("isi"))
+	_, _, err = f.svc.ReplaceFile(ctx, f.nala, f.root, img.ID, "teks.txt", strings.NewReader("isi"))
 	wantInvalid(t, err, "hanya bisa diganti dengan gambar")
-	_, _, err = f.svc.ReplaceFile(ctx, f.nala, RootID, note.ID, "x.png", bytes.NewReader(testPNG(t, 10, 10)))
+	_, _, err = f.svc.ReplaceFile(ctx, f.nala, f.root, note.ID, "x.png", bytes.NewReader(testPNG(t, 10, 10)))
 	wantInvalid(t, err, "Hanya kartu gambar dan berkas")
 
 	// Undo: patch file_id kembali ke berkas lama.
 	newFile := got.File.ID
-	out, err := f.svc.PatchCards(ctx, f.nala, RootID, []CardPatch{{ID: img.ID, FileID: &oldFile}})
+	out, err := f.svc.PatchCards(ctx, f.nala, f.root, []CardPatch{{ID: img.ID, FileID: &oldFile}})
 	if err != nil || out[0].File.ID != oldFile {
 		t.Fatalf("undo ganti gambar %+v %v", out, err)
 	}
@@ -235,7 +235,7 @@ func TestWbGantiGambar(t *testing.T) {
 		t.Fatalf("job harian: berkas lama %d, berkas baru %d", files(oldFile), files(newFile))
 	}
 	// Setelah berkas lama tidak dipakai kartu mana pun, ikut terhapus.
-	if _, _, err := f.svc.ReplaceFile(ctx, f.nala, RootID, img.ID, "ketiga.png", bytes.NewReader(testPNG(t, 50, 50))); err != nil {
+	if _, _, err := f.svc.ReplaceFile(ctx, f.nala, f.root, img.ID, "ketiga.png", bytes.NewReader(testPNG(t, 50, 50))); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Purge(ctx, f.pool, later, false); err != nil {

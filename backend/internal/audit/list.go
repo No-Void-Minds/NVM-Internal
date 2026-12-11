@@ -54,6 +54,11 @@ var Categories = map[string][]string{
 	},
 	// Whiteboard: hanya penghapusan, pemulihan, dan hapus permanen. Perubahan isi dicatat di riwayat per papan.
 	"whiteboard": {"wb_deleted", "wb_restored", "wb_purged"},
+	// Revisi 68: izin lihat divisi lain dan PIC pinjaman lintas divisi.
+	"akses": {
+		"access_requested", "access_approved", "access_rejected", "access_cancelled", "access_revoked",
+		"borrow_requested", "borrow_approved", "borrow_rejected", "borrow_withdrawn",
+	},
 }
 
 const PageSize = 50
@@ -68,7 +73,9 @@ type Filter struct {
 	// Divisi pelaku saat ini; NoDivision untuk Direksi, Admin, akun layanan, dan baris tanpa pelaku.
 	Division   *int64
 	NoDivision bool
-	Page       int // dimulai dari 1
+	// Scope: batas lihat Manajer (revisi 68, jawaban e5); nil untuk Direksi, Admin, dan akun layanan.
+	Scope *int64
+	Page  int // dimulai dari 1
 }
 
 // List mengambil satu halaman audit log, terbaru di atas. Satu baris lebih diminta dari ukuran
@@ -92,6 +99,9 @@ func List(ctx context.Context, q *sqlc.Queries, f Filter) ([]sqlc.ListAuditLogsR
 	}
 	if f.Division != nil {
 		p.DivisionID = pgtype.Int8{Int64: *f.Division, Valid: true}
+	}
+	if f.Scope != nil {
+		p.ScopeDivision = pgtype.Int8{Int64: *f.Scope, Valid: true}
 	}
 	if f.From != nil {
 		p.FromTime = pgtype.Timestamptz{Time: *f.From, Valid: true}

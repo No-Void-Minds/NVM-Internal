@@ -65,8 +65,9 @@ try {
   expect(lOwn.can_write && mine?.can_edit && mine?.division_id === DIV, "Manajer divisi sendiri", JSON.stringify({ can_write: lOwn.can_write, mine }));
   expect(!lOwn.events.some((e) => e.id === other), "filter divisi sendiri tanpa kartu divisi lain", "kartu divisi lain ikut");
   if (OTHER) {
-    const lOther = await list("manajer", `&division=${OTHER}`);
-    expect(!lOther.can_write && lOther.events.every((e) => !e.can_edit), "Manajer melihat divisi lain hanya baca", JSON.stringify({ can_write: lOther.can_write }));
+    // Revisi 68: Timeline divisi lain tertutup sampai ada izin.
+    const rOther = await A.manajer.call("GET", `/timeline/events?month=${month}&division=${OTHER}`);
+    expect(rOther.status === 403 && rOther.body?.error?.code === "no_access", "Manajer membuka Timeline divisi lain", `${rOther.status} ${text(rOther)}`);
     const lAll = await list("direksi");
     expect(!lAll.can_write && lAll.events.find((e) => e.id === other)?.can_edit === true, "Direksi semua divisi: can_write false, can_edit per kartu", JSON.stringify({ can_write: lAll.can_write }));
   }
@@ -104,8 +105,13 @@ try {
   expect(r.status === 204, "urutkan catatan divisi sendiri", `${r.status} ${text(r)}`);
   r = await A.manajer.call("PUT", "/timeline/notes/order", { ids: nOwn.notes.map((n) => n.id) });
   expect(r.status === 204, "kembalikan urutan", `${r.status}`);
+  // Revisi 68: tanpa filter Manajer mendapat catatan divisinya sendiri; divisi lain tertutup.
   const nAll = (await A.manajer.call("GET", "/timeline/notes")).body;
-  expect(!nAll.can_reorder && (!otherNote || nAll.notes.some((n) => n.id === otherNote && !n.can_edit)), "catatan semua divisi tanpa urutkan", JSON.stringify({ can_reorder: nAll.can_reorder }));
+  expect(nAll.notes.every((n) => n.division_id === DIV), "catatan tanpa filter = divisi sendiri", JSON.stringify(nAll.notes.map((n) => n.division_id)));
+  if (OTHER) {
+    r = await A.manajer.call("GET", `/timeline/notes?division=${OTHER}`);
+    expect(r.status === 403 && r.body?.error?.code === "no_access", "catatan divisi lain tertutup", `${r.status} ${text(r)}`);
+  }
 
   for (const W of [1280, 360]) {
     const ctxOf = async (who) => browser.newContext({ storageState: S[who].state, viewport: { width: W, height: 800 } });
@@ -145,27 +151,10 @@ try {
     await p.keyboard.press("Escape");
 
     if (OTHER) {
-      await pilihDivisi(p, W, String(OTHER));
-      await ready(p);
-      expect((await p.getByRole("button", { name: "Buat kartu" }).count()) === 0, `${W} divisi lain tanpa Buat kartu`, "tampil");
-      expect((await p.getByLabel("Judul catatan baru").count()) === 0, `${W} divisi lain tanpa form catatan`, "tampil");
-      expect((await p.getByRole("button", { name: /^(Ubah|Hapus) catatan/ }).count()) === 0, `${W} catatan divisi lain tanpa tombol`, "tampil");
-      await p.locator(`[data-date="${today}"]`).first().click();
-      const pop = p.locator('[popover] [role="dialog"]');
-      await pop.waitFor();
-      await pop.getByText("Uji O3 Direksi").first().waitFor({ timeout: 8000 }).catch(() => {});
-      expect((await pop.getByText("Uji O3 Direksi").count()) >= 1, `${W} kartu divisi lain terbaca`, "tidak tampil");
-      expect((await pop.getByRole("button", { name: /^(Ubah|Hapus) Uji O3/ }).count()) === 0, `${W} kartu divisi lain tanpa Ubah dan Hapus`, "tampil");
-      await p.keyboard.press("Escape");
-      l = await layout(p);
-      expect(!l.overflow && l.small.length === 0, `${W} tata letak divisi lain`, JSON.stringify(l));
-
-      // Semua divisi: nama divisi di catatan, tanpa tombol urutkan.
-      await pilihDivisi(p, W, "semua");
-      await ready(p);
-      expect((await p.getByRole("button", { name: /^(Naikkan|Turunkan) catatan/ }).count()) === 0, `${W} semua divisi tanpa urutkan`, "tampil");
-      const noteRow = p.locator("li", { hasText: "Uji O3 catatan lain" });
-      expect(await noteRow.getByText(outsider.division_name, { exact: true }).isVisible().catch(() => false), `${W} nama divisi di catatan`, "tidak tampil");
+      // Revisi 68: divisi lain bertanda perlu izin dan tidak ada pilihan Semua divisi; alur popupnya di uji-r68-p2.
+      const opt = await p.locator(`#timeline-divisi option[value="${OTHER}"]`).textContent();
+      expect(/\(perlu izin\)/.test(opt ?? ""), `${W} divisi lain perlu izin`, opt);
+      expect((await p.locator('#timeline-divisi option[value="semua"]').count()) === 0, `${W} tanpa Semua divisi`, "tampil");
     }
     await mc.close();
 

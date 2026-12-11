@@ -25,8 +25,15 @@ const percent = computed(() =>
   <!-- Judul adalah tombol yang membentang ke seluruh kartu (after:inset-0), sehingga di langkah 4 tombol
        Pindahkan bisa ditaruh di dalam kartu tanpa menjadi tombol di dalam tombol. -->
   <article
-    class="relative rounded-card border border-line bg-surface p-3 transition-colors md:p-4 duration-150 hover:border-ink has-[h3_button:focus-visible]:outline-2 has-[h3_button:focus-visible]:outline-offset-2 has-[h3_button:focus-visible]:outline-mark"
+    class="relative rounded-card border p-3 transition-colors md:p-4 duration-150 hover:border-ink has-[h3_button:focus-visible]:outline-2 has-[h3_button:focus-visible]:outline-offset-2 has-[h3_button:focus-visible]:outline-mark"
+    :class="task.borrowed ? 'border-borrowed-line bg-borrowed-bg' : 'border-line bg-surface'"
+    :data-borrowed="task.borrowed ? '' : undefined"
   >
+    <!-- Revisi 68 P4: task divisi lain yang meminjam PIC dari tim ini. Label teks selalu ada; warna bukan satu-satunya
+         pembeda. -->
+    <p v-if="task.borrowed" class="mb-2 text-sm font-medium text-borrowed-ink" data-testid="borrowed-label">
+      Dari tim {{ task.division.name }}
+    </p>
     <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
       <span class="flex flex-wrap items-center gap-2">
         <span class="specimen-tag">{{ task.id }}</span>
@@ -51,7 +58,7 @@ const percent = computed(() =>
         class="text-left after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
         @click="$emit('open', task.id)"
       >
-        {{ task.title }}
+        {{ task.title }}<span v-if="task.borrowed" class="sr-only">, dari tim {{ task.division.name }}</span>
       </button>
     </h3>
 

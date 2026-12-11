@@ -275,6 +275,24 @@ func (ns NullTimelineCategory) Value() (driver.Value, error) {
 	return string(ns.TimelineCategory), nil
 }
 
+type AccessRequest struct {
+	ID                  int64
+	RequesterID         int64
+	DivisionID          int64
+	Kind                string
+	RequesterDivisionID int64
+	Until               pgtype.Timestamptz
+	Note                pgtype.Text
+	Status              string
+	DecidedBy           pgtype.Int8
+	DecidedAt           pgtype.Timestamptz
+	RejectNote          pgtype.Text
+	EndedBy             pgtype.Int8
+	EndedAt             pgtype.Timestamptz
+	ExpiringSent        bool
+	CreatedAt           pgtype.Timestamptz
+}
+
 type ActivityAttachment struct {
 	ID           pgtype.UUID
 	UserID       int64
@@ -362,15 +380,17 @@ type Label struct {
 }
 
 type Notification struct {
-	ID        int64
-	UserID    int64
-	Kind      string
-	TaskID    string
-	SubtaskID pgtype.Int8
-	RequestID pgtype.Int8
-	ActorID   pgtype.Int8
-	CreatedAt pgtype.Timestamptz
-	ReadAt    pgtype.Timestamptz
+	ID              int64
+	UserID          int64
+	Kind            string
+	TaskID          pgtype.Text
+	SubtaskID       pgtype.Int8
+	RequestID       pgtype.Int8
+	ActorID         pgtype.Int8
+	CreatedAt       pgtype.Timestamptz
+	ReadAt          pgtype.Timestamptz
+	AccessRequestID pgtype.Int8
+	BorrowID        pgtype.Int8
 }
 
 type NotificationSetting struct {
@@ -397,6 +417,20 @@ type OrgMigrationBackup struct {
 	RowID string
 	Col   string
 	Old   pgtype.Text
+}
+
+type PicBorrow struct {
+	ID          int64
+	TaskID      string
+	SubtaskID   pgtype.Int8
+	UserID      int64
+	DivisionID  int64
+	RequestedBy int64
+	Status      string
+	DecidedBy   pgtype.Int8
+	DecidedAt   pgtype.Timestamptz
+	RejectNote  pgtype.Text
+	CreatedAt   pgtype.Timestamptz
 }
 
 type PushSubscription struct {

@@ -36,6 +36,7 @@ func (s liveServer) rawSend(t *testing.T, c *http.Client, method, path, body str
 // sama.
 func TestWhiteboardAdminHanyaMembaca(t *testing.T) {
 	tm := newTaskTeam(t)
+	home := tm.wbHome(t, tm.pic)
 	var boardCard struct {
 		Card struct {
 			Ref struct {
@@ -43,7 +44,7 @@ func TestWhiteboardAdminHanyaMembaca(t *testing.T) {
 			} `json:"ref"`
 		} `json:"card"`
 	}
-	if code := tm.sendJSON(t, tm.pic, http.MethodPost, "/api/whiteboard/boards/root/cards", `{"kind":"board","title":"Moodboard","x":0,"y":0,"w":200,"h":120}`, &boardCard); code != http.StatusCreated {
+	if code := tm.sendJSON(t, tm.pic, http.MethodPost, "/api/whiteboard/boards/"+home+"/cards", `{"kind":"board","title":"Moodboard","x":0,"y":0,"w":200,"h":120}`, &boardCard); code != http.StatusCreated {
 		t.Fatalf("Staf membuat papan: %d", code)
 	}
 	board := boardCard.Card.Ref.ID
@@ -63,7 +64,7 @@ func TestWhiteboardAdminHanyaMembaca(t *testing.T) {
 		var got struct {
 			CanWrite bool `json:"can_write"`
 		}
-		for _, path := range []string{"/api/whiteboard/boards/root", "/api/whiteboard/boards/" + board, "/api/whiteboard/trash"} {
+		for _, path := range []string{"/api/whiteboard/boards/" + home, "/api/whiteboard/boards/" + board, "/api/whiteboard/trash"} {
 			if code := tm.sendJSON(t, c.client, http.MethodGet, path, "", &got); code != http.StatusOK || got.CanWrite != c.write {
 				t.Fatalf("GET %s: %d can_write %v, mau %v", path, code, got.CanWrite, c.write)
 			}
@@ -72,8 +73,8 @@ func TestWhiteboardAdminHanyaMembaca(t *testing.T) {
 
 	writes := []struct{ method, path, body string }{
 		{http.MethodPut, "/api/whiteboard/boards/" + board, `{"title":"x","version":1}`},
-		{http.MethodPut, "/api/whiteboard/boards/root", `{"title":"x","version":1}`},
-		{http.MethodPost, "/api/whiteboard/boards/root/cards", `{"kind":"board","title":"x","x":0,"y":0,"w":200,"h":120}`},
+		{http.MethodPut, "/api/whiteboard/boards/" + home, `{"title":"x","version":1}`},
+		{http.MethodPost, "/api/whiteboard/boards/" + home + "/cards", `{"kind":"board","title":"x","x":0,"y":0,"w":200,"h":120}`},
 		{http.MethodPost, "/api/whiteboard/boards/" + board + "/cards", `{"kind":"note","x":0,"y":0,"w":240,"h":160}`},
 		{http.MethodPost, "/api/whiteboard/boards/" + board + "/cards/patch", `{"cards":[{"id":"` + card.Card.ID + `","x":5}]}`},
 		{http.MethodPost, "/api/whiteboard/boards/" + board + "/cards/delete", `{"ids":["` + card.Card.ID + `"]}`},
@@ -82,7 +83,7 @@ func TestWhiteboardAdminHanyaMembaca(t *testing.T) {
 		{http.MethodPost, "/api/whiteboard/boards/" + board + "/files?x=0&y=0&w=240&h=160", ""},
 		{http.MethodPost, "/api/whiteboard/preview", `{"url":"https://contoh.test/"}`},
 		{http.MethodPost, "/api/whiteboard/boards/" + board + "/cards/" + card.Card.ID + "/table", `{"op":"header","on":true}`},
-		{http.MethodPost, "/api/whiteboard/boards/" + board + "/move", `{"ids":["` + card.Card.ID + `"],"to":"root"}`},
+		{http.MethodPost, "/api/whiteboard/boards/" + board + "/move", `{"ids":["` + card.Card.ID + `"],"to":"` + home + `"}`},
 		{http.MethodPost, "/api/whiteboard/boards/" + board + "/connectors", `{"from":"` + card.Card.ID + `","to":"` + card.Card.ID + `"}`},
 		{http.MethodPut, "/api/whiteboard/boards/" + board + "/connectors/" + card.Card.ID, `{"label":"x"}`},
 		{http.MethodDelete, "/api/whiteboard/boards/" + board + "/connectors/" + card.Card.ID, ""},
@@ -90,7 +91,7 @@ func TestWhiteboardAdminHanyaMembaca(t *testing.T) {
 		{http.MethodPut, "/api/whiteboard/comments/" + card.Card.ID, `{"body":"x"}`},
 		{http.MethodDelete, "/api/whiteboard/comments/" + card.Card.ID, ""},
 		{http.MethodPut, "/api/whiteboard/boards/" + board + "/template", `{"is_template":true}`},
-		{http.MethodPost, "/api/whiteboard/boards/root/from-template", `{"template_id":"` + board + `","x":0,"y":0,"w":200,"h":120}`},
+		{http.MethodPost, "/api/whiteboard/boards/" + home + "/from-template", `{"template_id":"` + board + `","x":0,"y":0,"w":200,"h":120}`},
 	}
 	for _, w := range writes {
 		code, body := tm.rawSend(t, tm.admin, w.method, w.path, w.body)
@@ -116,7 +117,7 @@ func TestWhiteboardAdminHanyaMembaca(t *testing.T) {
 // Isi basi dijawab 409 beserta kartu terbaru; id acak dan bukan UUID dijawab 404, bukan 500.
 func TestWhiteboardKonflikDanTidakAda(t *testing.T) {
 	tm := newTaskTeam(t)
-	board := "root"
+	board := tm.wbHome(t, tm.pic)
 	var card struct {
 		Card struct {
 			ID string `json:"id"`

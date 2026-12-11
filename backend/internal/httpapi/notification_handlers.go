@@ -15,6 +15,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"nvm-internal/internal/access"
+	"nvm-internal/internal/akses"
 	"nvm-internal/internal/db/sqlc"
 	"nvm-internal/internal/notify"
 	"nvm-internal/internal/task"
@@ -40,6 +42,32 @@ type notificationItem struct {
 	Read         bool      `json:"read"`
 	// Request: permintaan yang dirujuk notifikasi jenis request_* (revisi 64 N2), keadaannya saat ini.
 	Request *notifRequest `json:"request"`
+	// TaskHidden: task tidak lagi terlihat (izin habis, PIC dilepas); judulnya tidak dikirim (revisi 68).
+	TaskHidden bool `json:"task_hidden"`
+	// Access: permintaan izin lihat yang dirujuk notifikasi access_* (revisi 68), keadaannya saat ini.
+	Access *notifAccess `json:"access"`
+	// Borrow: PIC pinjaman yang dirujuk notifikasi borrow_* (revisi 68 P4), keadaannya saat ini.
+	Borrow *notifBorrow `json:"borrow"`
+}
+
+type notifBorrow struct {
+	ID           int64   `json:"id"`
+	Status       string  `json:"status"`
+	User         string  `json:"user"`
+	Division     idName  `json:"division"`
+	TaskDivision string  `json:"task_division"`
+	RejectNote   *string `json:"reject_note"`
+	CanDecide    bool    `json:"can_decide"`
+}
+
+type notifAccess struct {
+	ID         int64     `json:"id"`
+	Kind       string    `json:"kind"`
+	Division   idName    `json:"division"`
+	Status     string    `json:"status"`
+	Until      time.Time `json:"until"`
+	RejectNote *string   `json:"reject_note"`
+	CanDecide  bool      `json:"can_decide"`
 }
 
 type notifRequest struct {
@@ -73,8 +101,10 @@ func (s *Server) listNotifications(c *gin.Context) {
 		before = pgtype.Int8{Int64: n, Valid: true}
 	}
 	q := sqlc.New(s.pool)
+	v := s.taskViewer(c)
 	// Satu baris lebih untuk tahu apakah masih ada halaman berikutnya.
-	rows, err := q.ListNotifications(ctx, sqlc.ListNotificationsParams{UserID: userID, Before: before, Lim: int32(limit + 1)})
+	rows, err := q.ListNotifications(ctx, sqlc.ListNotificationsParams{UserID: userID, Before: before, Lim: int32(limit + 1),
+		SeeAll: v.All, SeeDivisions: v.TaskDivisions, LeadDivision: int8Ptr64(v.LeadDivision)})
 	if err != nil {
 		s.internalError(c, err)
 		return
@@ -90,21 +120,43 @@ func (s *Server) listNotifications(c *gin.Context) {
 		next = &rows[limit-1].ID
 	}
 	actor := taskActor(c)
+	sub := s.viewer(c)
 	items := make([]notificationItem, len(rows))
 	for i, r := range rows {
 		items[i] = notificationItem{
-			ID: r.ID, Kind: r.Kind, TaskID: r.TaskID, TaskTitle: r.TaskTitle, TaskDeleted: r.TaskDeleted,
+			ID: r.ID, Kind: r.Kind, TaskID: r.TaskID.String, TaskTitle: r.TaskTitle, TaskDeleted: r.TaskDeleted,
 			SubtaskTitle: textPtr(r.SubtaskTitle), ActorName: textPtr(r.ActorName),
-			CreatedAt: r.CreatedAt.Time, Read: r.ReadAt.Valid,
+			CreatedAt: r.CreatedAt.Time, Read: r.ReadAt.Valid, TaskHidden: !r.TaskVisible,
 		}
-		if r.RequestID.Valid {
+		if !r.TaskVisible {
+			items[i].TaskTitle, items[i].SubtaskTitle = "", nil
+		}
+		if r.AccessRequestID.Valid {
+			items[i].Access = &notifAccess{
+				ID: r.AccessRequestID.Int64, Kind: r.AccessKind.String, Status: r.AccessStatus.String,
+				Division: idName{ID: r.AccessDivisionID.Int64, Name: r.AccessDivisionName.String},
+				Until:    r.AccessUntil.Time, RejectNote: textPtr(r.AccessRejectNote),
+				CanDecide: r.Kind == "access_request" && r.AccessStatus.String == "pending" &&
+					access.CanApproveAccess(sub, r.AccessDivisionID.Int64),
+			}
+		}
+		if r.BorrowID.Valid {
+			items[i].Borrow = &notifBorrow{
+				ID: r.BorrowID.Int64, Status: r.BorrowStatus.String, User: r.BorrowUserName.String,
+				Division:     idName{ID: r.BorrowDivisionID.Int64, Name: r.BorrowDivisionName.String},
+				TaskDivision: r.TaskDivisionName.String, RejectNote: textPtr(r.BorrowRejectNote),
+				// Penerima borrow_request adalah penyetuju saat diminta; server tetap memeriksa ulang saat memutus.
+				CanDecide: r.Kind == task.NotifBorrowRequest && r.BorrowStatus.String == "pending" && !r.TaskDeleted,
+			}
+		}
+		if r.RequestID.Valid && r.TaskVisible {
 			open := r.RequestStatus.String == "open" && !r.TaskDeleted
 			// Tombol Tolak hanya di notifikasi untuk penanggap, dihitung dengan aturan yang sama dengan service.
 			asked := r.Kind == notify.RequestCheck || r.Kind == notify.RequestDelete
 			items[i].Request = &notifRequest{
 				ID: r.RequestID.Int64, Kind: r.RequestKind.String, Status: r.RequestStatus.String,
 				Reason: r.RequestReason.String, ResolveNote: textPtr(r.RequestResolveNote),
-				CanResolve: open && asked && task.CanResolve(actor.On(r.TaskDivisionID, false), r.TaskRequestedBy),
+				CanResolve: open && asked && task.CanResolve(actor.On(r.TaskDivisionID.Int64, false), r.TaskRequestedBy.Int64),
 			}
 		}
 	}
@@ -209,6 +261,9 @@ type notificationSettings struct {
 var notificationKinds = []string{
 	notify.PICTask, notify.PICSubtask, notify.TaskReady, notify.TaskRevision, notify.TaskCompleted,
 	notify.RequestCheck, notify.RequestDelete, notify.RequestRejected, notify.RequestDone, notify.ReminderStale,
+	// Revisi 68. access_expiring tidak ada di sini karena memang tidak pernah dikirim sebagai push.
+	akses.NotifRequest, akses.NotifApproved, akses.NotifRejected, akses.NotifRevoked,
+	task.NotifBorrowRequest, task.NotifBorrowApproved, task.NotifBorrowRejected,
 }
 
 func (s *Server) getNotificationSettings(c *gin.Context) {

@@ -40,6 +40,9 @@ type Subject struct {
 	Role     Role
 	Division *int64
 	Service  bool
+	// Grants: izin lihat divisi lain yang disetujui (revisi 68). Diisi pemanggil yang butuh aturan lihat; nil berarti
+	// tanpa izin.
+	Grants []Grant
 }
 
 // Account adalah akun sasaran pengelolaan.
@@ -50,7 +53,8 @@ type Account struct {
 }
 
 // kelas akun untuk aturan level (keputusan Rifky 2026-12-08): Direksi > Admin > Manajer > SPV > Staf, dan akun
-// layanan (AI) sebagai kelas sendiri yang dikelola Direksi, Admin, dan Manajer.
+// layanan (AI) sebagai kelas sendiri yang dikelola Direksi, Admin, dan Manajer. Sejak revisi 68 akun layanan tidak
+// mengelola akun siapa pun.
 type class int
 
 const (
@@ -87,7 +91,6 @@ var manages = map[class][]class{
 	classDireksi: {classDireksi, classAdmin, classManager, classAI, classSPV, classStaff},
 	classAdmin:   {classManager, classAI, classSPV, classStaff},
 	classManager: {classAI, classSPV, classStaff},
-	classAI:      {classSPV, classStaff},
 }
 
 // assigns: peran yang boleh diberikan setiap kelas pelaku, saat membuat akun atau mengganti peran. Tidak ada yang
@@ -96,7 +99,6 @@ var assigns = map[class][]Role{
 	classDireksi: {RoleDireksi, RoleAdmin, RoleManager, RoleSPV, RoleStaff},
 	classAdmin:   {RoleManager, RoleSPV, RoleStaff},
 	classManager: {RoleSPV, RoleStaff},
-	classAI:      {RoleSPV, RoleStaff},
 }
 
 func has[T comparable](list []T, v T) bool {
@@ -160,17 +162,18 @@ func CanSeeStatus(s Subject) bool {
 	return s.Service || s.Role == RoleDireksi || s.Role == RoleAdmin
 }
 
-// CanManageDivisions: daftar divisi dikelola Direksi, Admin, dan Manajer (dan akun layanan, seperti rute pengelolaan
-// lain sejak revisi 60).
+// CanManageDivisions: daftar divisi dikelola Direksi, Admin, dan Manajer manusia.
 func CanManageDivisions(s Subject) bool {
-	return CanSeeAudit(s)
+	return !s.Service && CanSeeAudit(s)
 }
 
-// CanManageLabel (jawaban 8): Direksi, Admin, dan akun layanan semua label; Manajer hanya label divisinya, jadi
-// tidak membuat atau mengubah label untuk semua divisi (division nil). SPV dan Staf tidak.
+// CanManageLabel (jawaban 8): Direksi dan Admin semua label; Manajer hanya label divisinya, jadi tidak membuat atau
+// mengubah label untuk semua divisi (division nil). SPV, Staf, dan akun layanan (revisi 68) tidak.
 func CanManageLabel(s Subject, division *int64) bool {
 	switch {
-	case s.Service || s.Role == RoleDireksi || s.Role == RoleAdmin:
+	case s.Service:
+		return false
+	case s.Role == RoleDireksi || s.Role == RoleAdmin:
 		return true
 	case s.Role == RoleManager:
 		return division != nil && s.Division != nil && *s.Division == *division
@@ -178,28 +181,32 @@ func CanManageLabel(s Subject, division *int64) bool {
 	return false
 }
 
-// CanView: semua akun yang login melihat semua divisi. Satu tempat bila aturan ini berubah.
-func CanView(Subject) bool { return true }
-
-// CanModify: Direksi dan akun layanan mengubah data semua divisi; Manajer, SPV, dan Staf hanya divisinya; Admin
-// tidak mengubah data. division nil berarti data bersama (mis. Hub NVM), yang diubah semua kecuali Admin.
+// CanModify: Direksi mengubah data semua divisi; Manajer, SPV, dan Staf hanya divisinya; Admin dan akun layanan tidak
+// mengubah apa pun (revisi 68: akun layanan hanya melihat, untuk rekap). division nil berarti data bersama (Hub NVM
+// dan papan di dalamnya), yang sejak revisi 68 hanya terlihat dan diubah Direksi.
 func CanModify(s Subject, division *int64) bool {
 	switch {
-	case s.Role == RoleAdmin:
+	case ReadOnly(s):
 		return false
-	case s.Role == RoleDireksi || s.Service:
+	case s.Role == RoleDireksi:
 		return true
 	case division == nil:
-		return true
+		return false
 	default:
 		return s.Division != nil && *s.Division == *division
 	}
 }
 
-// CanLead: menyetujui task dan mengubah isian orang lain di satu divisi. Direksi dan akun layanan semua divisi;
-// Manajer dan SPV divisinya.
+// ReadOnly: Admin dan akun layanan hanya melihat di semua modul (revisi 68).
+func ReadOnly(s Subject) bool { return s.Service || s.Role == RoleAdmin }
+
+// CanLead: menyetujui task dan mengubah isian orang lain di satu divisi. Direksi semua divisi; Manajer dan SPV
+// divisinya. Akun layanan tidak lagi (revisi 68).
 func CanLead(s Subject, division int64) bool {
-	if s.Role == RoleDireksi || s.Service {
+	if s.Service {
+		return false
+	}
+	if s.Role == RoleDireksi {
 		return true
 	}
 	return (s.Role == RoleManager || s.Role == RoleSPV) && s.Division != nil && *s.Division == division
@@ -208,9 +215,9 @@ func CanLead(s Subject, division int64) bool {
 // ModifyScope untuk /api/auth/me: all berarti semua divisi; selain itu daftar divisi yang boleh diubah.
 func ModifyScope(s Subject) (all bool, divisions []int64) {
 	switch {
-	case s.Role == RoleAdmin:
+	case ReadOnly(s):
 		return false, []int64{}
-	case s.Role == RoleDireksi || s.Service:
+	case s.Role == RoleDireksi:
 		return true, []int64{}
 	case s.Division != nil:
 		return false, []int64{*s.Division}

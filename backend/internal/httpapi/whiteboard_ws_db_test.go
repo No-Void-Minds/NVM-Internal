@@ -60,6 +60,7 @@ func wsWait(t *testing.T, conn *websocket.Conn, typ string) map[string]any {
 // Handshake: Origin asing dan tanpa Origin ditolak 403, tanpa cookie 401; koneksi sah menerima kehadiran.
 func TestWhiteboardWSHandshake(t *testing.T) {
 	tm := newTaskTeam(t)
+	home := tm.wbHome(t, tm.pic)
 	if _, res, err := tm.dialWb(t, tm.pic, "https://situs-lain.test"); err == nil || res == nil || res.StatusCode != http.StatusForbidden {
 		t.Fatalf("Origin asing: %v %v", res, err)
 	}
@@ -73,7 +74,7 @@ func TestWhiteboardWSHandshake(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wsSend(t, conn, map[string]any{"t": "join", "board": "root", "tab_id": "a"})
+	wsSend(t, conn, map[string]any{"t": "join", "board": home, "tab_id": "a"})
 	if p := wsWait(t, conn, "presence"); len(p["people"].([]any)) != 1 {
 		t.Fatalf("kehadiran %v", p)
 	}
@@ -82,7 +83,7 @@ func TestWhiteboardWSHandshake(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wsSend(t, adm, map[string]any{"t": "join", "board": "root"})
+	wsSend(t, adm, map[string]any{"t": "join", "board": home})
 	wsSend(t, adm, map[string]any{"t": "select", "ids": []string{}})
 	if d := wsWait(t, adm, "denied"); d["for"] != "select" {
 		t.Fatalf("penolakan Admin %v", d)
@@ -92,18 +93,19 @@ func TestWhiteboardWSHandshake(t *testing.T) {
 // Perubahan lewat REST disiarkan ke koneksi lain setelah commit; perubahan yang ditolak tidak disiarkan.
 func TestWhiteboardWSSiaranSetelahCommit(t *testing.T) {
 	tm := newTaskTeam(t)
+	home := tm.wbHome(t, tm.pic)
 	watch, _, err := tm.dialWb(t, tm.other, tm.srv.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wsSend(t, watch, map[string]any{"t": "join", "board": "root"})
+	wsSend(t, watch, map[string]any{"t": "join", "board": home})
 	wsWait(t, watch, "joined")
 	var out struct {
 		Card struct {
 			ID string `json:"id"`
 		} `json:"card"`
 	}
-	if code := tm.sendJSON(t, tm.pic, http.MethodPost, "/api/whiteboard/boards/root/cards", `{"kind":"heading","x":0,"y":0,"w":320,"h":64,"content":{"text":"Siaran","level":1}}`, &out); code != http.StatusCreated {
+	if code := tm.sendJSON(t, tm.pic, http.MethodPost, "/api/whiteboard/boards/"+home+"/cards", `{"kind":"heading","x":0,"y":0,"w":320,"h":64,"content":{"text":"Siaran","level":1}}`, &out); code != http.StatusCreated {
 		t.Fatalf("buat kartu %d", code)
 	}
 	ch := wsWait(t, watch, "changed")
@@ -111,15 +113,15 @@ func TestWhiteboardWSSiaranSetelahCommit(t *testing.T) {
 		t.Fatalf("siaran %v", ch)
 	}
 	// Ditolak 409 (versi isi basi) dan 403 (Admin): tidak ada siaran. Lalu satu perubahan sah sebagai penanda.
-	tm.rawSend(t, tm.pic, http.MethodPost, "/api/whiteboard/boards/root/cards/patch", `{"cards":[{"id":"`+out.Card.ID+`","content":{"text":"x","level":1},"base_content_version":99}]}`)
-	tm.rawSend(t, tm.admin, http.MethodPost, "/api/whiteboard/boards/root/cards/patch", `{"cards":[{"id":"`+out.Card.ID+`","x":5}]}`)
-	tm.rawSend(t, tm.pic, http.MethodPost, "/api/whiteboard/boards/root/cards/patch", `{"cards":[{"id":"`+out.Card.ID+`","x":7}]}`)
+	tm.rawSend(t, tm.pic, http.MethodPost, "/api/whiteboard/boards/"+home+"/cards/patch", `{"cards":[{"id":"`+out.Card.ID+`","content":{"text":"x","level":1},"base_content_version":99}]}`)
+	tm.rawSend(t, tm.admin, http.MethodPost, "/api/whiteboard/boards/"+home+"/cards/patch", `{"cards":[{"id":"`+out.Card.ID+`","x":5}]}`)
+	tm.rawSend(t, tm.pic, http.MethodPost, "/api/whiteboard/boards/"+home+"/cards/patch", `{"cards":[{"id":"`+out.Card.ID+`","x":7}]}`)
 	next := wsWait(t, watch, "changed")
 	if !strings.Contains(mustJSON(next["cards"]), `"x":7`) {
 		t.Fatalf("siaran berikutnya bukan perubahan sah: %v", next)
 	}
 	// Hapus disiarkan dengan nama penghapus dan batch.
-	tm.rawSend(t, tm.pic, http.MethodPost, "/api/whiteboard/boards/root/cards/delete", `{"ids":["`+out.Card.ID+`"]}`)
+	tm.rawSend(t, tm.pic, http.MethodPost, "/api/whiteboard/boards/"+home+"/cards/delete", `{"ids":["`+out.Card.ID+`"]}`)
 	if d := wsWait(t, watch, "deleted"); d["by"] != "staf.a" || d["batch"] == "" {
 		t.Fatalf("siaran hapus %v", d)
 	}
@@ -131,11 +133,12 @@ func TestWhiteboardWSSesiDicabut(t *testing.T) {
 	wsRecheckEvery = 200 * time.Millisecond
 	defer func() { wsRecheckEvery = old }()
 	tm := newTaskTeam(t)
+	home := tm.wbHome(t, tm.pic)
 	conn, _, err := tm.dialWb(t, tm.pic, tm.srv.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wsSend(t, conn, map[string]any{"t": "join", "board": "root"})
+	wsSend(t, conn, map[string]any{"t": "join", "board": home})
 	wsWait(t, conn, "joined")
 	if code := tm.call(t, tm.pic, http.MethodPost, "/api/auth/logout", ""); code >= 300 {
 		t.Fatalf("logout %d", code)
@@ -164,11 +167,12 @@ func mustJSON(v any) string {
 // dengan nama pemegang kunci, baik lewat op tabel maupun patch isi, dan pindah papan juga ditolak.
 func TestWhiteboardWSTabelDanGambarBebas(t *testing.T) {
 	tm := newTaskTeam(t)
+	home := tm.wbHome(t, tm.pic)
 	watch, _, err := tm.dialWb(t, tm.other, tm.srv.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wsSend(t, watch, map[string]any{"t": "join", "board": "root"})
+	wsSend(t, watch, map[string]any{"t": "join", "board": home})
 	wsWait(t, watch, "joined")
 	var table, drawing struct {
 		Card struct {
@@ -176,12 +180,12 @@ func TestWhiteboardWSTabelDanGambarBebas(t *testing.T) {
 			ContentVersion int32  `json:"content_version"`
 		} `json:"card"`
 	}
-	if code := tm.sendJSON(t, tm.pic, http.MethodPost, "/api/whiteboard/boards/root/cards", `{"kind":"table","x":0,"y":0,"w":320,"h":160}`, &table); code != http.StatusCreated {
+	if code := tm.sendJSON(t, tm.pic, http.MethodPost, "/api/whiteboard/boards/"+home+"/cards", `{"kind":"table","x":0,"y":0,"w":320,"h":160}`, &table); code != http.StatusCreated {
 		t.Fatalf("buat tabel %d", code)
 	}
 	wsWait(t, watch, "changed")
 	// Gambar bebas (revisi A): objek dibuat dari goresan pertama berkoordinat dunia, kotak batasnya dihitung server.
-	if code, body := tm.rawSend(t, tm.pic, http.MethodPost, "/api/whiteboard/boards/root/drawings",
+	if code, body := tm.rawSend(t, tm.pic, http.MethodPost, "/api/whiteboard/boards/"+home+"/drawings",
 		`{"stroke":{"color":"tinta","width":4,"points":[100,300,200,400]}}`); code != http.StatusCreated {
 		t.Fatalf("buat gambar %d %s", code, body)
 	} else {
@@ -190,11 +194,11 @@ func TestWhiteboardWSTabelDanGambarBebas(t *testing.T) {
 	if ch := wsWait(t, watch, "changed"); !strings.Contains(mustJSON(ch["cards"]), `"x":96`) {
 		t.Fatalf("siaran gambar %v", ch)
 	}
-	drawOp := "/api/whiteboard/boards/root/cards/" + drawing.Card.ID + "/drawing"
+	drawOp := "/api/whiteboard/boards/" + home + "/cards/" + drawing.Card.ID + "/drawing"
 	if code, body := tm.rawSend(t, tm.pic, http.MethodPost, drawOp, `{"op":"add","stroke":{"color":"tinta","width":5,"points":[0,0,1,1]}}`); code != http.StatusBadRequest || !strings.Contains(body, "Ketebalan") {
 		t.Fatalf("goresan tidak sah %d %s", code, body)
 	}
-	if code, body := tm.rawSend(t, tm.pic, http.MethodPost, "/api/whiteboard/boards/root/cards/patch",
+	if code, body := tm.rawSend(t, tm.pic, http.MethodPost, "/api/whiteboard/boards/"+home+"/cards/patch",
 		`{"cards":[{"id":"`+drawing.Card.ID+`","content":{"strokes":[]},"base_content_version":1}]}`); code != http.StatusBadRequest {
 		t.Fatalf("patch isi gambar %d %s", code, body)
 	}
@@ -203,7 +207,7 @@ func TestWhiteboardWSTabelDanGambarBebas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wsSend(t, pen, map[string]any{"t": "join", "board": "root"})
+	wsSend(t, pen, map[string]any{"t": "join", "board": home})
 	wsWait(t, pen, "joined")
 	wsSend(t, pen, map[string]any{"t": "ink", "points": []int{10, 10, 20, 25}, "color": "biru", "width": 4})
 	if m := wsWait(t, watch, "ink"); mustJSON(m["points"]) != "[10,10,20,25]" {
@@ -214,11 +218,11 @@ func TestWhiteboardWSTabelDanGambarBebas(t *testing.T) {
 		wsSend(t, watch, map[string]any{"t": "lock", "card": id})
 		wsWait(t, watch, "lock_granted")
 	}
-	tableOp := "/api/whiteboard/boards/root/cards/" + table.Card.ID + "/table"
+	tableOp := "/api/whiteboard/boards/" + home + "/cards/" + table.Card.ID + "/table"
 	for _, req := range []struct{ path, body string }{
 		{tableOp, `{"op":"set","row":0,"col":0,"text":"Harga"}`},
 		{drawOp, `{"op":"color","color":"merah"}`},
-		{"/api/whiteboard/boards/root/move", `{"ids":["` + table.Card.ID + `"],"to":"root"}`},
+		{"/api/whiteboard/boards/" + home + "/move", `{"ids":["` + table.Card.ID + `"],"to":"` + home + `"}`},
 	} {
 		if code, body := tm.rawSend(t, tm.pic, http.MethodPost, req.path, req.body); code != http.StatusConflict || !strings.Contains(body, "staf.b sedang mengubah") {
 			t.Fatalf("%s saat dikunci orang lain: %d %s", req.path, code, body)
@@ -237,6 +241,7 @@ func TestWhiteboardWSTabelDanGambarBebas(t *testing.T) {
 // tujuan diminta memuat ulang.
 func TestWhiteboardWSGarisDanPindah(t *testing.T) {
 	tm := newTaskTeam(t)
+	home := tm.wbHome(t, tm.pic)
 	type created struct {
 		Card struct {
 			ID  string `json:"id"`
@@ -246,15 +251,15 @@ func TestWhiteboardWSGarisDanPindah(t *testing.T) {
 		} `json:"card"`
 	}
 	var child, a, b created
-	tm.sendJSON(t, tm.pic, http.MethodPost, "/api/whiteboard/boards/root/cards", `{"kind":"board","title":"Anak","x":0,"y":0,"w":200,"h":120}`, &child)
-	tm.sendJSON(t, tm.pic, http.MethodPost, "/api/whiteboard/boards/root/cards", `{"kind":"note","x":300,"y":0,"w":240,"h":160}`, &a)
-	tm.sendJSON(t, tm.pic, http.MethodPost, "/api/whiteboard/boards/root/cards", `{"kind":"note","x":600,"y":0,"w":240,"h":160}`, &b)
+	tm.sendJSON(t, tm.pic, http.MethodPost, "/api/whiteboard/boards/"+home+"/cards", `{"kind":"board","title":"Anak","x":0,"y":0,"w":200,"h":120}`, &child)
+	tm.sendJSON(t, tm.pic, http.MethodPost, "/api/whiteboard/boards/"+home+"/cards", `{"kind":"note","x":300,"y":0,"w":240,"h":160}`, &a)
+	tm.sendJSON(t, tm.pic, http.MethodPost, "/api/whiteboard/boards/"+home+"/cards", `{"kind":"note","x":600,"y":0,"w":240,"h":160}`, &b)
 
 	src, _, err := tm.dialWb(t, tm.other, tm.srv.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wsSend(t, src, map[string]any{"t": "join", "board": "root"})
+	wsSend(t, src, map[string]any{"t": "join", "board": home})
 	wsWait(t, src, "joined")
 	dst, _, err := tm.dialWb(t, tm.manager, tm.srv.URL)
 	if err != nil {
@@ -263,13 +268,13 @@ func TestWhiteboardWSGarisDanPindah(t *testing.T) {
 	wsSend(t, dst, map[string]any{"t": "join", "board": child.Card.Ref.ID})
 	wsWait(t, dst, "joined")
 
-	if code, body := tm.rawSend(t, tm.pic, http.MethodPost, "/api/whiteboard/boards/root/connectors", `{"from":"`+a.Card.ID+`","to":"`+b.Card.ID+`","label":"lalu"}`); code != http.StatusCreated {
+	if code, body := tm.rawSend(t, tm.pic, http.MethodPost, "/api/whiteboard/boards/"+home+"/connectors", `{"from":"`+a.Card.ID+`","to":"`+b.Card.ID+`","label":"lalu"}`); code != http.StatusCreated {
 		t.Fatalf("buat garis %d %s", code, body)
 	}
 	if m := wsWait(t, src, "connectors"); !strings.Contains(mustJSON(m["items"]), `"label":"lalu"`) {
 		t.Fatalf("siaran garis %v", m)
 	}
-	if code, body := tm.rawSend(t, tm.pic, http.MethodPost, "/api/whiteboard/boards/root/move", `{"ids":["`+a.Card.ID+`"],"to":"`+child.Card.Ref.ID+`"}`); code != http.StatusOK {
+	if code, body := tm.rawSend(t, tm.pic, http.MethodPost, "/api/whiteboard/boards/"+home+"/move", `{"ids":["`+a.Card.ID+`"],"to":"`+child.Card.Ref.ID+`"}`); code != http.StatusOK {
 		t.Fatalf("pindah %d %s", code, body)
 	}
 	m := wsWait(t, src, "moved")

@@ -41,6 +41,7 @@ type ArchiveFilter struct {
 	SolvedFrom string
 	SolvedTo   string
 	Sort       string
+	Viewer     Viewer
 	Page       int
 }
 
@@ -107,6 +108,10 @@ func (f ArchiveFilter) params() (sqlc.ListArchiveTasksParams, error) {
 		// Slice nil terkirim sebagai NULL, dan cardinality(NULL) bukan 0, sehingga semua task akan tersaring habis.
 		PicUsernames: []string{},
 		Sort:         SortNewest,
+		SeeAll:       f.Viewer.All,
+		ViewerID:     f.Viewer.ID,
+		SeeDivisions: nonNil(f.Viewer.ArsipDivisions),
+		LeadDivision: int8Of(f.Viewer.LeadDivision),
 	}
 	for _, u := range f.PICUsernames {
 		if u = strings.ToLower(strings.TrimSpace(u)); u != "" {

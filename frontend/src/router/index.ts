@@ -21,6 +21,7 @@ const TaskNewPage = () => import('../pages/TaskNewPage.vue')
 const ArchivePage = () => import('../pages/ArchivePage.vue')
 const ActivityPage = () => import('../pages/ActivityPage.vue')
 const WhiteboardPage = () => import('../pages/WhiteboardPage.vue')
+const AccessPage = () => import('../pages/AccessPage.vue')
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -99,6 +100,7 @@ export const router = createRouter({
     { path: '/arsip', name: 'archive', component: ArchivePage, meta: { title: 'Arsip' } },
     { path: '/aktivitas', name: 'activity', component: ActivityPage, meta: { title: 'Aktivitas Harian' } },
     { path: '/timeline', name: 'timeline', component: TimelinePage, meta: { title: 'Timeline' } },
+    { path: '/akses', name: 'akses', component: AccessPage, meta: { title: 'Akses lihat' } },
     // /whiteboard membuka papan akar bersama, /whiteboard/:id papan lain di halaman yang sama.
     {
       path: '/whiteboard',

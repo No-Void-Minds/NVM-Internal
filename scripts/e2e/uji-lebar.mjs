@@ -7,7 +7,7 @@
 // Cara menjalankan (dari scripts/e2e; sesi dari scripts/e2e/.auth atau variabel DEV_* seperti uji13.mjs):
 //   E2E_BASE=http://localhost:5174 node uji-lebar.mjs
 import { chromium } from "playwright-core";
-import { api, layout, realLogins, session } from "./sesi.mjs";
+import { api, layout, realLogins, session, wbHome } from "./sesi.mjs";
 
 const BASE = process.env.E2E_BASE || "http://localhost:5173";
 const WIDTHS = (process.env.E2E_WIDTHS || "768,1024").split(",").map(Number);
@@ -24,7 +24,7 @@ const mgr = await session(browser, BASE, "manajer");
 const sApi = await api(browser, BASE, staf.state);
 
 // Papan uji: bentuk, kelas UML, catatan, dan garis siku.
-const holder = (await sApi.call("POST", "/whiteboard/boards/root/cards", { kind: "board", title: `E2E lebar ${Date.now()}`, x: 9500, y: 9500, w: 200, h: 120 })).body.card;
+const holder = (await sApi.call("POST", `/whiteboard/boards/${await wbHome(sApi.call)}/cards`, { kind: "board", title: `E2E lebar ${Date.now()}`, x: 9500, y: 9500, w: 200, h: 120 })).body.card;
 const board = holder.ref.id;
 const shape = (extra) => ({ rotation: 0, fill: "putih", stroke: "tinta", stroke_width: 2, stroke_style: "solid", text: "Langkah", align: "center", font_size: 16, ...extra });
 const mk = async (kind, x, y, w, h, content) => (await sApi.call("POST", `/whiteboard/boards/${board}/cards`, { kind, x, y, w, h, content })).body.card;
@@ -121,7 +121,7 @@ try {
     }
   }
 } finally {
-  await sApi.call("POST", "/whiteboard/boards/root/cards/delete", { ids: [holder.id] });
+  await sApi.call("POST", `/whiteboard/boards/${await wbHome(sApi.call)}/cards/delete`, { ids: [holder.id] });
   await sApi.ctx.close();
   await browser.close();
 }

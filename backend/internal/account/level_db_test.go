@@ -47,7 +47,7 @@ func TestAturanLevelAkun(t *testing.T) {
 		{"Manajer ke dirinya", asManajer, manajer, ErrSelf},
 		{"Direksi ke dirinya", asDireksi, direksi, ErrSelf},
 		{"Manajer ke SPV", asManajer, spv, nil},
-		{"AI ke Staf", asAI, staf, nil},
+		{"AI ke Staf", asAI, staf, ErrNotManageable},
 		{"Admin ke AI", asAdmin, ai, nil},
 		{"Direksi ke Admin", asDireksi, admin2, nil},
 	} {

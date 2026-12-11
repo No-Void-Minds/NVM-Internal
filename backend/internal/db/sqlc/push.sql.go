@@ -99,27 +99,36 @@ func (q *Queries) ListPushSubscriptions(ctx context.Context, userID int64) ([]Li
 }
 
 const pushTargets = `-- name: PushTargets :many
-SELECT ps.id, ps.endpoint, ps.p256dh, ps.auth, n.kind, n.task_id, t.title AS task_title
+SELECT ps.id, ps.endpoint, ps.p256dh, ps.auth, n.kind, n.task_id, coalesce(t.title, '')::text AS task_title,
+       ar.kind AS access_kind, ad.name AS access_division, ar.until AS access_until, td.name AS task_division
 FROM notifications n
-JOIN tasks t ON t.id = n.task_id
+LEFT JOIN tasks t ON t.id = n.task_id
+LEFT JOIN divisions td ON td.id = t.division_id
+LEFT JOIN access_requests ar ON ar.id = n.access_request_id
+LEFT JOIN divisions ad ON ad.id = ar.division_id
 JOIN push_subscriptions ps ON ps.user_id = n.user_id
 LEFT JOIN notification_settings ns ON ns.user_id = n.user_id
-WHERE n.id = $1 AND n.read_at IS NULL
+WHERE n.id = $1 AND n.read_at IS NULL AND n.kind <> 'access_expiring'
   AND NOT (n.kind = ANY(coalesce(ns.push_muted_kinds, '{}'::text[])))
 `
 
 type PushTargetsRow struct {
-	ID        int64
-	Endpoint  string
-	P256dh    string
-	Auth      string
-	Kind      string
-	TaskID    string
-	TaskTitle string
+	ID             int64
+	Endpoint       string
+	P256dh         string
+	Auth           string
+	Kind           string
+	TaskID         pgtype.Text
+	TaskTitle      string
+	AccessKind     pgtype.Text
+	AccessDivision pgtype.Text
+	AccessUntil    pgtype.Timestamptz
+	TaskDivision   pgtype.Text
 }
 
 // Satu notifikasi ke semua perangkat penerimanya, kecuali jenis yang dimatikan untuk push. Task terhapus tetap
-// dikirim: request_done untuk "Minta dihapus" justru terjadi karena task-nya dihapus.
+// dikirim: request_done untuk "Minta dihapus" justru terjadi karena task-nya dihapus. Pengingat izin akan habis
+// hanya di lonceng (revisi 68, jawaban e9).
 func (q *Queries) PushTargets(ctx context.Context, id int64) ([]PushTargetsRow, error) {
 	rows, err := q.db.Query(ctx, pushTargets, id)
 	if err != nil {
@@ -137,6 +146,10 @@ func (q *Queries) PushTargets(ctx context.Context, id int64) ([]PushTargetsRow, 
 			&i.Kind,
 			&i.TaskID,
 			&i.TaskTitle,
+			&i.AccessKind,
+			&i.AccessDivision,
+			&i.AccessUntil,
+			&i.TaskDivision,
 		); err != nil {
 			return nil, err
 		}

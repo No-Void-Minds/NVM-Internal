@@ -16,10 +16,11 @@ import (
 // anggotanya, revisi 63 O4) dicek service. can_write di respons dihitung service yang sama, jadi frontend tidak
 // menghitungnya sendiri.
 
+// wbWriter: Admin dan akun layanan hanya melihat (revisi 68). Hak tulis per papan tetap dicek service.
 func wbWriter() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		sub := subjectOf(currentUser(c))
-		if access.CanModify(sub, nil) {
+		if !access.ReadOnly(sub) {
 			c.Next()
 			return
 		}
@@ -27,8 +28,9 @@ func wbWriter() gin.HandlerFunc {
 	}
 }
 
-func wbActor(c *gin.Context) whiteboard.Actor {
-	return whiteboard.Actor{ID: currentUser(c).ID, IP: clientAddr(c), Sub: subjectOf(currentUser(c))}
+// wbActor membawa izin lihat yang berlaku, karena setiap papan diperiksa aturan lihatnya (revisi 68).
+func (s *Server) wbActor(c *gin.Context) whiteboard.Actor {
+	return whiteboard.Actor{ID: currentUser(c).ID, IP: clientAddr(c), Sub: s.viewer(c)}
 }
 
 func bindJSON(c *gin.Context, v any) bool {
@@ -40,12 +42,12 @@ func bindJSON(c *gin.Context, v any) bool {
 }
 
 func (s *Server) wbSearch(c *gin.Context) {
-	out, err := s.whiteboard.Search(c.Request.Context(), c.Query("q"))
+	out, err := s.whiteboard.Search(c.Request.Context(), s.wbActor(c), c.Query("q"))
 	if err != nil {
 		s.writeWbError(c, err)
 		return
 	}
-	hits, err := s.whiteboard.SearchCards(c.Request.Context(), c.Query("q"))
+	hits, err := s.whiteboard.SearchCards(c.Request.Context(), s.wbActor(c), c.Query("q"))
 	if err != nil {
 		s.writeWbError(c, err)
 		return
@@ -60,7 +62,7 @@ func (s *Server) wbSetTemplate(c *gin.Context) {
 	if !bindJSON(c, &in) {
 		return
 	}
-	out, err := s.whiteboard.SetTemplate(c.Request.Context(), wbActor(c), c.Param("id"), in.IsTemplate)
+	out, err := s.whiteboard.SetTemplate(c.Request.Context(), s.wbActor(c), c.Param("id"), in.IsTemplate)
 	if err != nil {
 		s.writeWbError(c, err)
 		return
@@ -69,7 +71,7 @@ func (s *Server) wbSetTemplate(c *gin.Context) {
 }
 
 func (s *Server) wbTemplates(c *gin.Context) {
-	out, err := s.whiteboard.Templates(c.Request.Context())
+	out, err := s.whiteboard.Templates(c.Request.Context(), s.wbActor(c))
 	if err != nil {
 		s.writeWbError(c, err)
 		return
@@ -82,7 +84,7 @@ func (s *Server) wbFromTemplate(c *gin.Context) {
 	if !bindJSON(c, &in) {
 		return
 	}
-	card, err := s.whiteboard.FromTemplate(c.Request.Context(), wbActor(c), c.Param("id"), in)
+	card, err := s.whiteboard.FromTemplate(c.Request.Context(), s.wbActor(c), c.Param("id"), in)
 	if err != nil {
 		s.writeWbError(c, err)
 		return
@@ -99,7 +101,7 @@ func (s *Server) wbRenameBoard(c *gin.Context) {
 	if !bindJSON(c, &in) {
 		return
 	}
-	b, err := s.whiteboard.RenameBoard(c.Request.Context(), wbActor(c), c.Param("id"), in.Title, in.Version)
+	b, err := s.whiteboard.RenameBoard(c.Request.Context(), s.wbActor(c), c.Param("id"), in.Title, in.Version)
 	if err != nil {
 		s.writeWbError(c, err)
 		return
@@ -113,12 +115,12 @@ func (s *Server) wbRenameBoard(c *gin.Context) {
 }
 
 func (s *Server) wbBoard(c *gin.Context) {
-	b, err := s.whiteboard.Board(c.Request.Context(), wbActor(c), c.Param("id"))
+	b, err := s.whiteboard.Board(c.Request.Context(), s.wbActor(c), c.Param("id"))
 	if err != nil {
 		s.writeWbError(c, err)
 		return
 	}
-	can, err := s.whiteboard.CanWrite(c.Request.Context(), wbActor(c), b.ID)
+	can, err := s.whiteboard.CanWrite(c.Request.Context(), s.wbActor(c), b.ID)
 	if err != nil {
 		s.writeWbError(c, err)
 		return
@@ -127,7 +129,7 @@ func (s *Server) wbBoard(c *gin.Context) {
 }
 
 func (s *Server) wbActivity(c *gin.Context) {
-	out, err := s.whiteboard.Activity(c.Request.Context(), wbActor(c), c.Param("id"))
+	out, err := s.whiteboard.Activity(c.Request.Context(), s.wbActor(c), c.Param("id"))
 	if err != nil {
 		s.writeWbError(c, err)
 		return
@@ -140,7 +142,7 @@ func (s *Server) wbCreateCard(c *gin.Context) {
 	if !bindJSON(c, &in) {
 		return
 	}
-	card, err := s.whiteboard.CreateCard(c.Request.Context(), wbActor(c), c.Param("id"), in)
+	card, err := s.whiteboard.CreateCard(c.Request.Context(), s.wbActor(c), c.Param("id"), in)
 	if err != nil {
 		s.writeWbError(c, err)
 		return
@@ -167,7 +169,7 @@ func (s *Server) wbPatchCards(c *gin.Context) {
 			continue
 		}
 		if board == "" {
-			b, err := s.whiteboard.ResolveBoard(c.Request.Context(), wbActor(c), c.Param("id"))
+			b, err := s.whiteboard.ResolveBoard(c.Request.Context(), s.wbActor(c), c.Param("id"))
 			if err != nil {
 				s.writeWbError(c, err)
 				return
@@ -179,7 +181,7 @@ func (s *Server) wbPatchCards(c *gin.Context) {
 			return
 		}
 	}
-	cards, err := s.whiteboard.PatchCards(c.Request.Context(), wbActor(c), c.Param("id"), req.Cards)
+	cards, err := s.whiteboard.PatchCards(c.Request.Context(), s.wbActor(c), c.Param("id"), req.Cards)
 	if err != nil {
 		s.writeWbError(c, err)
 		return
@@ -195,7 +197,7 @@ func (s *Server) wbChecklist(c *gin.Context) {
 	if !bindJSON(c, &op) {
 		return
 	}
-	card, err := s.whiteboard.Checklist(c.Request.Context(), wbActor(c), c.Param("id"), c.Param("cardId"), op)
+	card, err := s.whiteboard.Checklist(c.Request.Context(), s.wbActor(c), c.Param("id"), c.Param("cardId"), op)
 	if err != nil {
 		s.writeWbError(c, err)
 		return
@@ -212,13 +214,13 @@ func (s *Server) wbDeleteCards(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	board, err := s.whiteboard.ResolveBoard(ctx, wbActor(c), c.Param("id"))
+	board, err := s.whiteboard.ResolveBoard(ctx, s.wbActor(c), c.Param("id"))
 	if err != nil {
 		s.writeWbError(c, err)
 		return
 	}
 	// Draf terakhir kartu yang sedang diedit orang lain ikut tersimpan sebelum kartunya masuk Tempat sampah.
-	batch, boards, err := s.whiteboard.DeleteCards(ctx, wbActor(c), board, req.IDs, s.hub.Drafts(req.IDs))
+	batch, boards, err := s.whiteboard.DeleteCards(ctx, s.wbActor(c), board, req.IDs, s.hub.Drafts(req.IDs))
 	if err != nil {
 		s.writeWbError(c, err)
 		return
@@ -228,17 +230,17 @@ func (s *Server) wbDeleteCards(c *gin.Context) {
 }
 
 func (s *Server) wbTrash(c *gin.Context) {
-	out, err := s.whiteboard.Trash(c.Request.Context(), wbActor(c))
+	out, err := s.whiteboard.Trash(c.Request.Context(), s.wbActor(c))
 	if err != nil {
 		s.writeWbError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"batches": out, "days": whiteboard.TrashDays,
-		"can_write": access.CanModify(subjectOf(currentUser(c)), nil)})
+		"can_write": !access.ReadOnly(subjectOf(currentUser(c)))})
 }
 
 func (s *Server) wbRestore(c *gin.Context) {
-	out, err := s.whiteboard.Restore(c.Request.Context(), wbActor(c), c.Param("batch"))
+	out, err := s.whiteboard.Restore(c.Request.Context(), s.wbActor(c), c.Param("batch"))
 	if err != nil {
 		s.writeWbError(c, err)
 		return
@@ -251,7 +253,10 @@ func (s *Server) writeWbError(c *gin.Context, err error) {
 	var ve *apperr.Validation
 	var conflict *whiteboard.ConflictError
 	var fe *whiteboard.ForbiddenError
+	var na *whiteboard.NoAccessError
 	switch {
+	case errors.As(err, &na):
+		s.writeWbNoAccess(c, na)
 	case errors.As(err, &ve):
 		writeError(c, http.StatusBadRequest, CodeBadRequest, ve.Message)
 	case errors.As(err, &conflict):
@@ -272,4 +277,15 @@ func (s *Server) writeWbError(c *gin.Context, err error) {
 	default:
 		s.internalError(c, err)
 	}
+}
+
+// writeWbNoAccess: papan divisi lain tanpa izin dijawab 403 no_access (popup minta akses); Hub untuk non-Direksi
+// membawa id papan divisi pelaku supaya frontend langsung mengalihkan ke sana (revisi 68).
+func (s *Server) writeWbNoAccess(c *gin.Context, na *whiteboard.NoAccessError) {
+	if na.Division != nil {
+		s.writeNoAccess(c, access.KindWhiteboard, *na.Division)
+		return
+	}
+	c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": gin.H{"code": CodeNoAccess,
+		"message": "Hub NVM hanya untuk Direksi. Kamu diarahkan ke papan divisimu.", "home": na.Home}})
 }

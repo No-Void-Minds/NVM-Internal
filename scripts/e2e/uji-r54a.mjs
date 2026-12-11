@@ -9,7 +9,7 @@
 // Cara menjalankan (dari scripts/e2e; sesi dari .auth atau variabel DEV_* seperti uji13.mjs):
 //   E2E_BASE=http://localhost:5174 node uji-r54a.mjs
 import { chromium } from "playwright-core";
-import { api, layout, realLogins, session } from "./sesi.mjs";
+import { api, layout, realLogins, session, wbHome } from "./sesi.mjs";
 
 const BASE = process.env.E2E_BASE || "http://localhost:5173";
 const browser = await chromium.launch({ channel: "msedge", headless: true });
@@ -49,7 +49,7 @@ try {
   // Palet di 1280 dan 360.
   for (const W of [1280, 360]) {
     const where = (s) => `${W} palet ${s}`;
-    const holder = (await sApi.call("POST", "/whiteboard/boards/root/cards", { kind: "board", title: `E2E r54a palet ${W} ${Date.now()}`, x: 9900, y: 9400 + holders.length * 200, w: 200, h: 120 })).body.card;
+    const holder = (await sApi.call("POST", `/whiteboard/boards/${await wbHome(sApi.call)}/cards`, { kind: "board", title: `E2E r54a palet ${W} ${Date.now()}`, x: 9900, y: 9400 + holders.length * 200, w: 200, h: 120 })).body.card;
     holders.push(holder);
     const board = holder.ref.id;
     const errors = [];
@@ -122,7 +122,7 @@ try {
   {
     const W = 1280;
     const where = (s) => `${W} proses ${s}`;
-    const holder = (await sApi.call("POST", "/whiteboard/boards/root/cards", { kind: "board", title: `E2E r54a proses ${Date.now()}`, x: 9900, y: 9400 + holders.length * 200, w: 200, h: 120 })).body.card;
+    const holder = (await sApi.call("POST", `/whiteboard/boards/${await wbHome(sApi.call)}/cards`, { kind: "board", title: `E2E r54a proses ${Date.now()}`, x: 9900, y: 9400 + holders.length * 200, w: 200, h: 120 })).body.card;
     holders.push(holder);
     const board = holder.ref.id;
     const add = async (x, y, w, h, content) => (await sApi.call("POST", `/whiteboard/boards/${board}/cards`, { kind: "shape", x, y, w, h, content })).body.card;
@@ -210,7 +210,7 @@ try {
     await ctx.close();
   }
 } finally {
-  if (holders.length) await sApi.call("POST", "/whiteboard/boards/root/cards/delete", { ids: holders.map((h) => h.id) });
+  if (holders.length) await sApi.call("POST", `/whiteboard/boards/${await wbHome(sApi.call)}/cards/delete`, { ids: holders.map((h) => h.id) });
   await sApi.ctx.close();
   await browser.close();
 }

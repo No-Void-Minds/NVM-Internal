@@ -500,9 +500,9 @@ func makeThumb(r io.ReadSeeker) (int, int, []byte, error) {
 	return w, h, buf.Bytes(), nil
 }
 
-// OpenFile membuka berkas asli atau thumbnail-nya. Izinnya sama dengan membaca Whiteboard (semua yang login),
-// karena berkas hanya bisa dijangkau lewat kartu di papan yang memang terbuka untuk semua.
-func (s *Service) OpenFile(ctx context.Context, idText string, thumb bool) (sqlc.GetWbFileRow, *os.File, error) {
+// OpenFile membuka berkas asli atau thumbnail-nya, hanya bila dipakai kartu di papan yang terlihat pelaku (revisi
+// 68, menutup temuan L4). Berkas yang tidak terlihat dijawab sama dengan berkas yang tidak ada.
+func (s *Service) OpenFile(ctx context.Context, actor Actor, idText string, thumb bool) (sqlc.GetWbFileRow, *os.File, error) {
 	if s.store == nil {
 		return sqlc.GetWbFileRow{}, nil, ErrNoStorage
 	}
@@ -510,9 +510,20 @@ func (s *Service) OpenFile(ctx context.Context, idText string, thumb bool) (sqlc
 	if err != nil {
 		return sqlc.GetWbFileRow{}, nil, err
 	}
-	row, err := sqlc.New(s.pool).GetWbFile(ctx, id)
+	q := sqlc.New(s.pool)
+	row, err := q.GetWbFile(ctx, id)
 	if err != nil {
 		return row, nil, notFound(err)
+	}
+	if !access.SeesAll(actor.Sub) {
+		all, divs := actor.see()
+		ok, err := q.WbFileVisible(ctx, sqlc.WbFileVisibleParams{ID: id, SeeAll: all, SeeDivisions: divs})
+		if err != nil {
+			return row, nil, err
+		}
+		if !ok {
+			return row, nil, ErrNotFound
+		}
 	}
 	if thumb && !row.HasThumb {
 		return row, nil, ErrNotFound
@@ -1247,7 +1258,8 @@ type BoardOption struct {
 }
 
 func (s *Service) Boards(ctx context.Context, actor Actor) ([]BoardOption, error) {
-	rows, err := sqlc.New(s.pool).ListWbBoards(ctx)
+	all, divs := actor.see()
+	rows, err := sqlc.New(s.pool).ListWbBoards(ctx, sqlc.ListWbBoardsParams{SeeAll: all, SeeDivisions: divs})
 	if err != nil {
 		return nil, err
 	}

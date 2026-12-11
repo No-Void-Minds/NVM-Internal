@@ -170,12 +170,20 @@ func (s *Service) rootID(ctx context.Context, actor Actor) (pgtype.UUID, error) 
 	return q.GetWbRoot(ctx)
 }
 
-// boardID menerima "root" atau UUID papan.
+// boardID menerima "root" atau UUID papan, lalu memeriksa aturan lihat (revisi 68). Semua baca dan tulis per papan
+// lewat sini, jadi papan yang tidak terlihat tidak pernah sampai ke query isinya.
 func (s *Service) boardID(ctx context.Context, actor Actor, text string) (pgtype.UUID, error) {
+	var id pgtype.UUID
+	var err error
 	if text == RootID {
-		return s.rootID(ctx, actor)
+		id, err = s.rootID(ctx, actor)
+	} else {
+		id, err = ParseID(text)
 	}
-	return ParseID(text)
+	if err != nil {
+		return id, err
+	}
+	return id, s.mayView(ctx, actor, id)
 }
 
 type Crumb struct {
@@ -348,6 +356,9 @@ func (s *Service) Board(ctx context.Context, actor Actor, idText string) (BoardV
 	if err != nil {
 		return BoardView{}, err
 	}
+	if crumbs, err = s.visibleCrumbs(ctx, actor, crumbs); err != nil {
+		return BoardView{}, err
+	}
 	rows, err := q.ListWbCards(ctx, id)
 	if err != nil {
 		return BoardView{}, err
@@ -440,14 +451,15 @@ type SearchResult struct {
 	Path string `json:"path"`
 }
 
-// Search mencari judul papan; isi kartu dicari SearchCards (W4).
-func (s *Service) Search(ctx context.Context, term string) ([]SearchResult, error) {
+// Search mencari judul papan yang terlihat pelaku; isi kartu dicari SearchCards (W4).
+func (s *Service) Search(ctx context.Context, actor Actor, term string) ([]SearchResult, error) {
 	esc, err := searchTerm(term)
 	if err != nil {
 		return nil, err
 	}
 	q := sqlc.New(s.pool)
-	rows, err := q.SearchWbBoards(ctx, esc)
+	all, divs := actor.see()
+	rows, err := q.SearchWbBoards(ctx, sqlc.SearchWbBoardsParams{Q: esc, SeeAll: all, SeeDivisions: divs})
 	if err != nil {
 		return nil, err
 	}
@@ -1157,16 +1169,18 @@ type trashData struct {
 	connectors []sqlc.ListWbTrashConnectorsRow
 }
 
-func loadTrash(ctx context.Context, q *sqlc.Queries) (trashData, error) {
-	b, err := q.ListWbTrashBoards(ctx)
+// loadTrash hanya memuat isi papan yang terlihat pelaku (revisi 68), jadi Tempat sampah dan pulihkan ikut aturannya.
+func loadTrash(ctx context.Context, q *sqlc.Queries, a Actor) (trashData, error) {
+	all, divs := a.see()
+	b, err := q.ListWbTrashBoards(ctx, sqlc.ListWbTrashBoardsParams{SeeAll: all, SeeDivisions: divs})
 	if err != nil {
 		return trashData{}, err
 	}
-	c, err := q.ListWbTrashCards(ctx)
+	c, err := q.ListWbTrashCards(ctx, sqlc.ListWbTrashCardsParams{SeeAll: all, SeeDivisions: divs})
 	if err != nil {
 		return trashData{}, err
 	}
-	n, err := q.ListWbTrashConnectors(ctx)
+	n, err := q.ListWbTrashConnectors(ctx, sqlc.ListWbTrashConnectorsParams{SeeAll: all, SeeDivisions: divs})
 	return trashData{boards: b, cards: c, connectors: n}, err
 }
 
@@ -1236,7 +1250,7 @@ func (d trashData) batches() []TrashBatch {
 
 func (s *Service) Trash(ctx context.Context, actor Actor) ([]TrashBatch, error) {
 	q := sqlc.New(s.pool)
-	d, err := loadTrash(ctx, q)
+	d, err := loadTrash(ctx, q, actor)
 	if err != nil {
 		return nil, err
 	}
@@ -1280,7 +1294,7 @@ func (s *Service) Restore(ctx context.Context, actor Actor, batchText string) (R
 	var out RestoreResult
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
-		d, err := loadTrash(ctx, q)
+		d, err := loadTrash(ctx, q, actor)
 		if err != nil {
 			return err
 		}

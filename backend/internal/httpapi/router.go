@@ -11,6 +11,7 @@ import (
 	"nvm-internal/internal/access"
 	"nvm-internal/internal/account"
 	"nvm-internal/internal/activity"
+	"nvm-internal/internal/akses"
 	"nvm-internal/internal/auth"
 	"nvm-internal/internal/config"
 	"nvm-internal/internal/label"
@@ -35,6 +36,7 @@ type Server struct {
 	labels       *label.Service
 	todos        *todo.Service
 	timeline     *timeline.Service
+	akses        *akses.Service
 	whiteboard   *whiteboard.Service
 	hub          *whiteboard.Hub
 	// live menyiarkan perubahan task ke papan yang terbuka (revisi 47).
@@ -93,6 +95,7 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 		labels:       label.NewService(pool),
 		todos:        todo.NewService(pool),
 		timeline:     timeline.NewService(pool),
+		akses:        akses.NewService(pool),
 		whiteboard:   whiteboard.NewService(pool),
 		wsRecheck:    wsRecheckEvery,
 		tasks:        task.NewService(pool),
@@ -113,6 +116,7 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 		log.Info("Web Push aktif")
 	}
 	s.whiteboard.UseStorage(files)
+	s.akses.UseClock(func() time.Time { return s.now() })
 	s.hub = whiteboard.NewHub(s.whiteboard)
 	// Hub hidup selama proses; Sweep melepas kunci kartu yang kehilangan detak.
 	go s.hub.Run(context.Background())
@@ -141,7 +145,7 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 	authed.GET("/auth/me", s.me)
 	authed.POST("/auth/logout", s.logout)
 	authed.POST("/auth/change-password", s.limitLogin(), s.changePassword)
-	app := authed.Group("", requirePasswordChanged())
+	app := authed.Group("", requirePasswordChanged(), serviceReadOnly())
 	// Rute /me selalu memakai akun yang login, tidak pernah id dari URL (S10-04).
 	app.PUT("/me/profile", s.updateMyProfile)
 	app.PUT("/me/avatar", s.uploadMyAvatar)
@@ -180,6 +184,16 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 	manage.POST("/labels/:id/delete", s.deleteLabel)
 	app.GET("/tasks", s.listTasks)
 	// Revisi 64: lonceng notifikasi. Jumlah belum dibaca dikirim lewat /tasks/ws hanya ke penerimanya.
+	// Izin lihat divisi lain (revisi 68).
+	app.GET("/akses", s.listAkses)
+	app.GET("/akses/divisions/:id", s.aksesTarget)
+	app.POST("/akses/requests", s.createAksesRequest)
+	app.POST("/akses/requests/:id/cancel", s.cancelAksesRequest)
+	app.POST("/akses/requests/:id/approve", s.decideAkses("approve"))
+	app.POST("/akses/requests/:id/reject", s.decideAkses("reject"))
+	app.POST("/akses/requests/:id/revoke", s.decideAkses("revoke"))
+	app.POST("/akses/borrows/:borrowId/approve", s.taskEvent(aksiUbah), s.decideBorrow(true))
+	app.POST("/akses/borrows/:borrowId/reject", s.taskEvent(aksiUbah), s.decideBorrow(false))
 	app.GET("/notifications", s.listNotifications)
 	app.POST("/notifications/read-all", s.readAllNotifications)
 	app.POST("/notifications/:id/read", s.readNotification)
@@ -196,31 +210,33 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 	app.GET("/archive", s.archive)
 	app.GET("/people", s.listPeople)
 	app.GET("/people/:id", s.getPerson)
-	app.GET("/tasks/:id", s.getTask)
+	// Revisi 68: semua rute satu task lewat pemeriksaan lihat dulu; task yang tidak terlihat dijawab 404.
+	tk := app.Group("/tasks/:id", s.requireTaskVisible())
+	tk.GET("", s.getTask)
 	// Tanpa middleware peran: Staf dan Manajer boleh membuat task (revisi 27), dan pembuat task boleh
 	// mengubah serta menghapus task buatannya selama belum Completed (revisi 58). Keduanya dicek di service, yang
 	// memegang status dan pembuat task.
 	ubah, pindah := s.taskEvent(aksiUbah), s.taskEvent(aksiPindah)
 	app.POST("/tasks", s.taskEvent(aksiBaru), s.createTask)
-	app.PUT("/tasks/:id", ubah, s.updateTask)
-	app.DELETE("/tasks/:id", s.taskEvent(aksiHapus), s.deleteTask)
+	tk.PUT("", ubah, s.updateTask)
+	tk.DELETE("", s.taskEvent(aksiHapus), s.deleteTask)
 	// Stop seri: Manajer divisi task dan pembuat (revisi 58, 63 O2); haknya dicek di service.
-	app.POST("/tasks/:id/stop-series", ubah, s.stopSeries)
-	app.PUT("/tasks/:id/labels", ubah, s.setTaskLabels)
-	app.PUT("/tasks/:id/deliverable", ubah, s.setTaskDeliverable)
-	app.POST("/tasks/:id/move", pindah, s.moveTask)
+	tk.POST("/stop-series", ubah, s.stopSeries)
+	tk.PUT("/labels", ubah, s.setTaskLabels)
+	tk.PUT("/deliverable", ubah, s.setTaskDeliverable)
+	tk.POST("/move", pindah, s.moveTask)
 	// Revisi 64: permintaan dari PIC ke pembuat task. Siaran ubah membuat detail yang terbuka memuat ulang.
-	app.POST("/tasks/:id/requests", ubah, s.createTaskRequest)
-	app.POST("/tasks/:id/requests/:requestId/reject", ubah, s.rejectTaskRequest)
-	app.POST("/tasks/:id/attachments", ubah, s.uploadAttachment)
-	app.GET("/tasks/:id/attachments/:attachmentId", s.downloadAttachment)
-	app.DELETE("/tasks/:id/attachments/:attachmentId", ubah, s.deleteAttachment)
-	app.PUT("/tasks/:id/subtasks/:subtaskId/done", s.taskEvent(aksiCentang), s.setSubtaskDone)
+	tk.POST("/requests", ubah, s.createTaskRequest)
+	tk.POST("/requests/:requestId/reject", ubah, s.rejectTaskRequest)
+	tk.POST("/attachments", ubah, s.uploadAttachment)
+	tk.GET("/attachments/:attachmentId", s.downloadAttachment)
+	tk.DELETE("/attachments/:attachmentId", ubah, s.deleteAttachment)
+	tk.PUT("/subtasks/:subtaskId/done", s.taskEvent(aksiCentang), s.setSubtaskDone)
 	// Tanpa middleware peran: PIC task menyusun sub task dan membaginya ke PIC lain (revisi 7). Haknya dicek di service.
-	app.POST("/tasks/:id/subtasks", ubah, s.addSubtask)
-	app.PUT("/tasks/:id/subtasks/:subtaskId", ubah, s.updateSubtask)
-	app.DELETE("/tasks/:id/subtasks/:subtaskId", ubah, s.deleteSubtask)
-	app.POST("/tasks/:id/subtasks/:subtaskId/attachments", ubah, s.uploadSubtaskAttachment)
+	tk.POST("/subtasks", ubah, s.addSubtask)
+	tk.PUT("/subtasks/:subtaskId", ubah, s.updateSubtask)
+	tk.DELETE("/subtasks/:subtaskId", ubah, s.deleteSubtask)
+	tk.POST("/subtasks/:subtaskId/attachments", ubah, s.uploadSubtaskAttachment)
 	// Aktivitas Harian (revisi 21). Tabel harian bisa dibaca semua peran; hak mengubah dicek di service.
 	app.GET("/activities", s.listActivities)
 	app.GET("/activities/me", s.myActivities)
@@ -268,6 +284,7 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 	wb.GET("/trash", s.wbTrash)
 	wbWrite.POST("/trash/:batch/restore", s.wbRestore)
 	wb.GET("/boards", s.wbBoards)
+	wb.GET("/homes", s.wbHomes)
 	wb.GET("/people", s.wbPeople)
 	wb.GET("/files/:fileId", s.wbFile)
 	wbWrite.POST("/boards/:id/files", s.wbUpload)

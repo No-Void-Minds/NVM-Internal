@@ -30,9 +30,9 @@ var idPattern = regexp.MustCompile(`^T-[0-9]{4,8}$`)
 // ValidID dipakai handler untuk menolak ID yang bentuknya salah sebelum menyentuh database.
 func ValidID(id string) bool { return idPattern.MatchString(id) }
 
-// Actor adalah akun yang sedang memakai aplikasi. Role adalah peran dasar di modul task: Direksi, Manajer, SPV, dan
-// akun layanan memakai RoleManager (memimpin), Staf RoleStaff, Admin RoleAdmin (hanya baca). DivisionID 0 berarti
-// tanpa divisi: Direksi dan akun layanan memimpin semua divisi (revisi 63, access.CanLead).
+// Actor adalah akun yang sedang memakai aplikasi. Role adalah peran dasar di modul task: Direksi, Manajer, dan SPV
+// memakai RoleManager (memimpin), Staf RoleStaff, Admin dan akun layanan RoleAdmin (hanya baca, revisi 68).
+// DivisionID 0 berarti tanpa divisi: Direksi memimpin semua divisi (revisi 63, access.CanLead).
 type Actor struct {
 	ID         int64
 	Role       Role
@@ -136,7 +136,8 @@ func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (stri
 		if err != nil {
 			return err
 		}
-		if err := checkPICs(ctx, q, picIDs, picIDs, division); err != nil {
+		pics, err := checkPICs(ctx, q, picIDs)
+		if err != nil {
 			return err
 		}
 		if err := requireActiveLabels(ctx, q, labels, division); err != nil {
@@ -156,11 +157,12 @@ func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (stri
 		if err != nil {
 			return err
 		}
-		if err := addTaskPICs(ctx, q, actor.ID, id, picIDs); err != nil {
+		active, err := placeTaskPICs(ctx, q, actor, id, division, picIDs, pics)
+		if err != nil {
 			return err
 		}
 		// Sebelum sub task, supaya PIC task yang juga PIC sub task hanya mendapat satu notifikasi.
-		if err := notify.Send(ctx, q, notify.Event{Kind: notify.PICTask, TaskID: id, ActorID: actor.ID, To: picIDs}); err != nil {
+		if err := notify.Send(ctx, q, notify.Event{Kind: notify.PICTask, TaskID: id, ActorID: actor.ID, To: active}); err != nil {
 			return err
 		}
 		snaps, err := createSubtasks(ctx, q, actor, id, f.dueDate, subs, in.Subtasks)
@@ -201,6 +203,8 @@ type Detail struct {
 	// LatestOccurrence: task ini kemunculan terbaru serinya, jadi perubahan sub task-nya langsung masuk templat
 	// selama seri aktif (revisi 29).
 	LatestOccurrence bool
+	// Borrows: PIC dari divisi lain yang masih menunggu persetujuan Manajer divisinya (revisi 68 P4).
+	Borrows []sqlc.PendingBorrowsOfTaskRow
 }
 
 // TemplateSubtask adalah satu sub task di templat seri, siap ditampilkan.
@@ -256,6 +260,9 @@ func (s *Service) Get(ctx context.Context, id string) (Detail, error) {
 		return Detail{}, err
 	}
 	if d.Subtasks, err = loadSubtaskViews(ctx, q, id); err != nil {
+		return Detail{}, err
+	}
+	if d.Borrows, err = q.PendingBorrowsOfTask(ctx, id); err != nil {
 		return Detail{}, err
 	}
 	if d.Labels, err = q.ListTaskLabels(ctx, ids); err != nil {
@@ -328,14 +335,12 @@ type Summary struct {
 	SubtaskPICs []sqlc.ListSubtaskPICsRow
 }
 
-// List mengambil task yang belum dihapus. assigneeID diisi untuk tampilan "Task saya".
-func (s *Service) List(ctx context.Context, assigneeID *int64) ([]Summary, error) {
+// List mengambil task yang belum dihapus dan terlihat pelaku. assigneeID diisi untuk tampilan "Task saya".
+func (s *Service) List(ctx context.Context, v Viewer, assigneeID *int64) ([]Summary, error) {
 	q := sqlc.New(s.pool)
-	var assignee pgtype.Int8
-	if assigneeID != nil {
-		assignee = pgtype.Int8{Int64: *assigneeID, Valid: true}
-	}
-	rows, err := q.ListTasks(ctx, assignee)
+	rows, err := q.ListTasks(ctx, sqlc.ListTasksParams{AssigneeID: int8Of(assigneeID), SeeAll: v.All, ViewerID: v.ID,
+		SeeDivisions: nonNil(v.TaskDivisions), LeadDivision: int8Of(v.LeadDivision),
+		OwnDivision: int8Of(v.OwnDivision)})
 	if err != nil {
 		return nil, err
 	}
@@ -401,10 +406,6 @@ func addTaskPICs(ctx context.Context, q *sqlc.Queries, actorID int64, taskID str
 	return nil
 }
 
-// errOtherDivision: PIC dan penerima sub task baru harus satu divisi dengan task, kecuali akun layanan (revisi 63
-// O2, jawaban 3).
-var errOtherDivision = apperr.Invalid("PIC dan penerima sub task harus dari divisi task ini, kecuali akun AI.")
-
 // createDivision menetapkan divisi task baru. Pelaku berdivisi selalu di divisinya; Direksi dan akun layanan
 // (DivisionID 0) wajib memilih divisi aktif.
 func createDivision(ctx context.Context, q *sqlc.Queries, actor Actor, chosen int64) (int64, error) {
@@ -425,13 +426,12 @@ func createDivision(ctx context.Context, q *sqlc.Queries, actor Actor, chosen in
 	return chosen, nil
 }
 
-// checkPICs memastikan semua PIC adalah Staf, SPV, atau Manajer aktif, dan PIC yang baru ditambahkan (fresh) dari
-// divisi task atau akun layanan. PIC lama yang beda divisi (data sebelum revisi 63) tidak membuat task gagal
-// disimpan; frontend menandainya "beda divisi".
-func checkPICs(ctx context.Context, q *sqlc.Queries, ids, fresh []int64, division int64) error {
+// checkPICs memastikan semua PIC adalah Staf, SPV, atau Manajer aktif. Divisi dan akun layanan diperiksa placePIC,
+// hanya untuk PIC baru, jadi PIC lama (akun layanan atau beda divisi sebelum revisi 68) tidak membuat simpan gagal.
+func checkPICs(ctx context.Context, q *sqlc.Queries, ids []int64) (map[int64]sqlc.GetEligiblePICsRow, error) {
 	rows, err := q.GetEligiblePICs(ctx, ids)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	byID := make(map[int64]sqlc.GetEligiblePICsRow, len(rows))
 	for _, r := range rows {
@@ -439,19 +439,34 @@ func checkPICs(ctx context.Context, q *sqlc.Queries, ids, fresh []int64, divisio
 	}
 	for _, id := range ids {
 		if _, ok := byID[id]; !ok {
-			return apperr.Invalid("PIC harus akun Staf, SPV, atau Manajer yang aktif.")
+			return nil, apperr.Invalid("PIC harus akun Staf, SPV, atau Manajer yang aktif.")
 		}
 	}
-	for _, id := range fresh {
-		if !sameDivision(byID[id], division) {
-			return errOtherDivision
-		}
-	}
-	return nil
+	return byID, nil
 }
 
+// placeTaskPICs memasang PIC task baru sesuai urutan pilihan dan mengembalikan yang langsung aktif; PIC divisi lain
+// yang belum disetujui menunggu di pic_borrows.
+func placeTaskPICs(ctx context.Context, q *sqlc.Queries, actor Actor, taskID string, division int64, fresh []int64,
+	pics map[int64]sqlc.GetEligiblePICsRow) ([]int64, error) {
+	active := []int64{}
+	for _, id := range fresh {
+		ok, err := placePIC(ctx, q, actor, taskID, 0, pics[id], division)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			active = append(active, id)
+		}
+	}
+	return active, addTaskPICs(ctx, q, actor.ID, taskID, active)
+}
+
+// errServicePIC: akun layanan hanya melihat untuk rekap dan tidak bisa menjadi PIC baru (revisi 68).
+var errServicePIC = apperr.Invalid("Akun AI tidak bisa menjadi PIC task atau sub task.")
+
 func sameDivision(p sqlc.GetEligiblePICsRow, division int64) bool {
-	return p.IsService || (p.DivisionID.Valid && p.DivisionID.Int64 == division)
+	return p.DivisionID.Valid && p.DivisionID.Int64 == division
 }
 
 // requireActiveLabels: label baru harus aktif dan berlaku di divisi task (label divisi itu atau semua divisi).

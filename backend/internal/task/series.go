@@ -460,13 +460,14 @@ func createOccurrence(ctx context.Context, q *sqlc.Queries, series sqlc.TaskSeri
 	if err != nil {
 		return "", err
 	}
-	active := map[int64]bool{}
+	active := map[int64]sqlc.GetEligiblePICsRow{}
 	for _, e := range eligible {
-		active[e.ID] = true
+		active[e.ID] = e
 	}
 	var pics []int64
 	for _, id := range t.PICIDs {
-		if active[id] {
+		// Akun layanan di templat lama dilewati: sejak revisi 68 bukan PIC.
+		if p, ok := active[id]; ok && !p.IsService {
 			pics = append(pics, id)
 		}
 	}
@@ -493,6 +494,11 @@ func createOccurrence(ctx context.Context, q *sqlc.Queries, series sqlc.TaskSeri
 	}
 	if err := addTaskPICs(ctx, q, series.CreatedBy, id, pics); err != nil {
 		return "", err
+	}
+	for _, p := range pics {
+		if err := seriesBorrow(ctx, q, series, id, 0, active[p]); err != nil {
+			return "", err
+		}
 	}
 	labels, err := q.GetLabelsByIDs(ctx, t.LabelIDs)
 	if err != nil {
@@ -525,10 +531,13 @@ func createOccurrence(ctx context.Context, q *sqlc.Queries, series sqlc.TaskSeri
 		if err != nil {
 			return "", err
 		}
-		if len(ok) == 1 {
+		if len(ok) == 1 && !ok[0].IsService {
 			if err := q.AddSubtaskAssignee(ctx, sqlc.AddSubtaskAssigneeParams{
 				SubtaskID: sid, UserID: st.PICID, AssignedBy: series.CreatedBy,
 			}); err != nil {
+				return "", err
+			}
+			if err := seriesBorrow(ctx, q, series, id, sid, ok[0]); err != nil {
 				return "", err
 			}
 		}

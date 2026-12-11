@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, ref, useId, watch } from 'vue'
 import { ApiError } from '../api/client'
+import { accessVersion } from '../utils/akses'
 import BaseDialog from './BaseDialog.vue'
 import { usePhone } from '../composables/usePhone'
 import {
@@ -55,7 +56,7 @@ async function load() {
     state.value = 'error'
   }
 }
-watch(() => props.division, load, { immediate: true })
+watch([() => props.division, accessVersion], load, { immediate: true })
 
 function fail(e: unknown, fallback: string) {
   error.value = e instanceof ApiError ? e.message : fallback

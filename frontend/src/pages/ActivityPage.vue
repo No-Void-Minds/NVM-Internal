@@ -20,7 +20,10 @@ import {
   type ActivityPerson,
 } from '../api/activities'
 import { listDivisions, type DivisionItem } from '../api/divisions'
-import { ownsActivityRows, useSessionStore } from '../stores/session'
+import { canSeeDivision, ownsActivityRows, useSessionStore } from '../stores/session'
+import { accessVersion, guardDivision, lockedDivision } from '../utils/akses'
+import AccessLocked from '../components/AccessLocked.vue'
+import AccessBanner from '../components/AccessBanner.vue'
 import {
   dayLabel,
   isDay,
@@ -65,7 +68,10 @@ const divisionFilter = computed<number | undefined>(() => {
   return Number.isInteger(n) && n > 0 ? n : (ownDivision.value ?? undefined)
 })
 const allDivisions = computed(() => (ownDivision.value ? 'semua' : ''))
-function pickDivision(v: string) {
+function pickDivision(e: Event) {
+  if (!guardDivision(e, 'aktivitas', divisions.value, String(divisionFilter.value ?? allDivisions.value)))
+    return
+  const v = (e.target as HTMLSelectElement).value
   setQuery({ divisi: v === String(ownDivision.value) ? undefined : v })
 }
 const personFilter = computed(() =>
@@ -83,6 +89,9 @@ const today = ref(officeToday())
 const divisions = ref<DivisionItem[]>([])
 const loadState = ref<'loading' | 'ready' | 'error'>('loading')
 const loadError = ref('')
+// Revisi 68: divisi lain tanpa izin Aktivitas menampilkan keadaan terkunci, bukan galat.
+const locked = ref<{ id: number; name: string } | null>(null)
+const shownDivision = computed(() => divisions.value.find((d) => d.id === divisionFilter.value) ?? null)
 
 const label = computed(() =>
   mode.value === 'hari' ? dayLabel(anchor.value) : rangeLabel(weekStart(anchor.value), weekEnd.value),
@@ -120,14 +129,16 @@ async function load() {
     canExport.value = res.can_export
     today.value = res.today
     loadState.value = 'ready'
+    locked.value = null
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') return
+    locked.value = lockedDivision(err)
     loadError.value = err instanceof ApiError ? err.message : 'Tidak bisa memuat aktivitas.'
     loadState.value = 'error'
   }
 }
 
-watch([mode, anchor, divisionFilter], () => void load(), { immediate: true })
+watch([mode, anchor, divisionFilter, accessVersion], () => void load(), { immediate: true })
 
 // Daftar divisi hanya pelengkap filter; kalau gagal, tabelnya tetap tampil.
 void listDivisions()
@@ -408,6 +419,7 @@ const timeCell = 'sticky left-0 z-20 w-28 px-3 py-2 text-left font-medium whites
         </button>
       </template>
     </PageHeader>
+    <AccessBanner kind="aktivitas" :division="shownDivision" />
 
     <div class="mt-4 flex flex-wrap items-start gap-2">
       <div class="inline-flex rounded-card border border-line bg-surface" role="group" aria-label="Tampilan">
@@ -474,10 +486,13 @@ const timeCell = 'sticky left-0 z-20 w-28 px-3 py-2 text-left font-medium whites
             id="aktivitas-divisi"
             class="block min-h-11 w-full min-w-0 rounded-card border border-line bg-surface px-3 md:w-auto"
             :value="divisionFilter ?? allDivisions"
-            @change="pickDivision(($event.target as HTMLSelectElement).value)"
+            @change="pickDivision($event)"
           >
-            <option :value="allDivisions">Semua divisi</option>
-            <option v-for="d in divisions" :key="d.id" :value="d.id">{{ d.name }}</option>
+            <!-- Revisi 68: tanpa melihat semua divisi, server menjawab divisi sendiri, jadi pilihan ini disembunyikan. -->
+            <option v-if="session.user?.sees_all" :value="allDivisions">Semua divisi</option>
+            <option v-for="d in divisions" :key="d.id" :value="d.id">
+              {{ d.name }}{{ canSeeDivision(session.user, 'aktivitas', d.id) ? '' : ' (perlu izin)' }}
+            </option>
           </select>
         </div>
 
@@ -636,6 +651,13 @@ const timeCell = 'sticky left-0 z-20 w-28 px-3 py-2 text-left font-medium whites
     </p>
 
     <LoadingSkeleton v-if="loadState === 'loading'" class="mt-4" label="Memuat aktivitas..." />
+
+    <AccessLocked
+      v-else-if="loadState === 'error' && locked"
+      kind="aktivitas"
+      :division="locked"
+      @back="setQuery({ divisi: undefined })"
+    />
 
     <div
       v-else-if="loadState === 'error'"

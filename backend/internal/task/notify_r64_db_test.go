@@ -13,6 +13,8 @@ import (
 // semua PIC.
 func TestNotifikasiOtomatis(t *testing.T) {
 	f := setupO2(t)
+	// Penerima sub task di luar PIC task; dulu akun AI, sejak revisi 68 akun AI tidak bisa jadi PIC.
+	sub := Actor{ID: testdb.User(t, f.pool, "staf.sub", "staff", f.marketing, true), Role: RoleStaff, DivisionID: f.marketing}
 	ctx := context.Background()
 	p := f.pool
 	spvOff := testdb.User(t, p, "spv.off", "spv", f.marketing, false)
@@ -37,13 +39,13 @@ func TestNotifikasiOtomatis(t *testing.T) {
 
 	id, err := f.svc.Create(ctx, f.manager, CreateInput{
 		Title: "Video launching", Urgency: "high", PICIDs: []int64{f.stafA.ID, f.stafC.ID, f.manager.ID},
-		Subtasks: []SubtaskFields{{Title: "Naskah", PICID: f.stafA.ID}, {Title: "Sulih suara", PICID: f.ai.ID}},
+		Subtasks: []SubtaskFields{{Title: "Naskah", PICID: f.stafA.ID}, {Title: "Sulih suara", PICID: sub.ID}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	want("buat task", "pic_task", id, map[int64]int{f.stafA.ID: 1, f.stafC.ID: 1, f.manager.ID: 0})
-	want("buat task", "pic_subtask", id, map[int64]int{f.stafA.ID: 0, f.ai.ID: 1})
+	want("buat task", "pic_subtask", id, map[int64]int{f.stafA.ID: 0, sub.ID: 1})
 
 	if _, err := f.svc.AddSubtask(ctx, f.manager, id, SubtaskFields{Title: "Thumbnail", PICID: f.stafA.ID}); err != nil {
 		t.Fatal(err)
@@ -80,10 +82,10 @@ func TestNotifikasiOtomatis(t *testing.T) {
 		}
 		for _, s := range d.Subtasks {
 			if !s.DoneAt.Valid {
-				// Sub task milik Manajer lain (AI) hanya dicentang pemiliknya.
+				// Sub task milik orang lain dicentang pemiliknya.
 				by := f.manager
 				if s.Title == "Sulih suara" {
-					by = f.ai
+					by = sub
 				}
 				if err := f.svc.SetSubtaskDone(ctx, by, id, s.ID, true); err != nil {
 					t.Fatal(err)
@@ -95,13 +97,13 @@ func TestNotifikasiOtomatis(t *testing.T) {
 	checkAll()
 	move(f.stafA, Ready, "", nil)
 	want("Ready", "task_ready", id, map[int64]int{
-		f.manager.ID: 1, f.spv.ID: 1, spvOff: 0, f.direksi.ID: 0, f.mgrKr.ID: 0, f.stafA.ID: 0, f.stafC.ID: 0, f.ai.ID: 0,
+		f.manager.ID: 1, f.spv.ID: 1, spvOff: 0, f.direksi.ID: 0, f.mgrKr.ID: 0, f.stafA.ID: 0, f.stafC.ID: 0, sub.ID: 0,
 	})
 	if n := count(f.stafA.ID, "task_revision", id) + count(f.stafA.ID, "task_completed", id); n != 0 {
 		t.Errorf("Requested ke On Progress dan Ready tidak boleh mengirim revisi atau Completed: %d", n)
 	}
 
-	// Sub task AI dibuka lagi: AI bukan PIC task, tetapi menerima karena sub task-nya direvisi.
+	// Sub task staf.sub dibuka lagi: dia bukan PIC task, tetapi menerima karena sub task-nya direvisi.
 	var aiSub int64
 	d, _ = f.svc.Get(ctx, id)
 	for _, s := range d.Subtasks {
@@ -111,7 +113,7 @@ func TestNotifikasiOtomatis(t *testing.T) {
 	}
 	move(f.manager, OnProgress, "Suara kurang jelas", []int64{aiSub})
 	want("revisi", "task_revision", id, map[int64]int{
-		f.stafA.ID: 1, f.stafC.ID: 1, stafD.ID: 1, f.ai.ID: 1, f.manager.ID: 0, f.spv.ID: 0,
+		f.stafA.ID: 1, f.stafC.ID: 1, stafD.ID: 1, sub.ID: 1, f.manager.ID: 0, f.spv.ID: 0,
 	})
 
 	checkAll()
@@ -121,7 +123,7 @@ func TestNotifikasiOtomatis(t *testing.T) {
 	}
 	move(f.manager, Completed, "", nil)
 	want("Completed", "task_completed", id, map[int64]int{
-		f.stafA.ID: 1, f.stafC.ID: 1, f.ai.ID: 1, stafD.ID: 0, f.manager.ID: 0, f.spv.ID: 0,
+		f.stafA.ID: 1, f.stafC.ID: 1, sub.ID: 1, stafD.ID: 0, f.manager.ID: 0, f.spv.ID: 0,
 	})
 
 }

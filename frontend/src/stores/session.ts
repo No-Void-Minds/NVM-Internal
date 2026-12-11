@@ -32,6 +32,29 @@ export type SessionUser = {
   // Revisi 63 O2: peran dasar task dan Aktivitas. manager untuk Direksi, Manajer, SPV, dan akun layanan, tetapi hak
   // per task tetap dari can.* dan move_to (dihitung server terhadap divisi task).
   task_role: 'admin' | 'manager' | 'staff'
+  // Revisi 68, dari server: sees_all untuk Direksi, Admin, dan akun layanan; grants: izin lihat divisi lain yang
+  // berlaku. can_ask_access dan can_decide_access mengatur isi halaman Akses.
+  sees_all: boolean
+  can_see_hub: boolean
+  can_ask_access: boolean
+  can_decide_access: boolean
+  grants: AccessGrant[]
+}
+
+export type AccessKind = 'task' | 'arsip' | 'aktivitas' | 'timeline' | 'whiteboard'
+export type AccessGrant = { kind: AccessKind; division_id: number; until: string }
+
+// Divisi terlihat menurut izin dari server, untuk tanda "Perlu izin" di filter. Server tetap memeriksa ulang.
+export function canSeeDivision(u: SessionUser | null, kind: AccessKind, division: number): boolean {
+  if (!u) return false
+  if (u.sees_all || u.division_id === division) return true
+  return u.grants.some(
+    (g) => g.kind === kind && g.division_id === division && Date.parse(g.until) > Date.now(),
+  )
+}
+
+export function grantFor(u: SessionUser | null, kind: AccessKind, division: number): AccessGrant | undefined {
+  return u?.grants.find((g) => g.kind === kind && g.division_id === division)
 }
 
 // Daftar akun (/api/users) hanya terbuka untuk pengelola akun (Direksi, Admin, Manajer, AI). SPV memimpin task

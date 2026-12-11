@@ -71,8 +71,8 @@ type GetEligiblePICsRow struct {
 	IsService  bool
 }
 
-// PIC hanya akun aktif dengan peran Staf, SPV, atau Manajer (keputusan Sprint 3, revisi 63). is_service: akun
-// layanan boleh menjadi PIC di divisi mana pun (jawaban 3).
+// PIC hanya akun aktif dengan peran Staf, SPV, atau Manajer (keputusan Sprint 3, revisi 63). Akun layanan ikut
+// terbaca supaya penugasan lamanya tidak menggagalkan simpan; PIC baru yang akun layanan ditolak service (revisi 68).
 func (q *Queries) GetEligiblePICs(ctx context.Context, ids []int64) ([]GetEligiblePICsRow, error) {
 	rows, err := q.db.Query(ctx, getEligiblePICs, ids)
 	if err != nil {
@@ -180,6 +180,52 @@ func (q *Queries) GetTaskDetail(ctx context.Context, id string) (GetTaskDetailRo
 	return i, err
 }
 
+const getTaskVisibility = `-- name: GetTaskVisibility :one
+SELECT t.division_id, t.status::text AS status,
+       (t.division_id = ANY($1::bigint[])
+        OR (t.status = 'completed' AND t.division_id = ANY($2::bigint[]))
+        OR task_visible(t.id, t.division_id, t.requested_by, $3::bigint, '{}'::bigint[],
+                        $4::bigint))::bool AS visible,
+       task_borrowed_into(t.id, $5::bigint)::bool AS borrowed
+FROM tasks t WHERE t.id = $6
+`
+
+type GetTaskVisibilityParams struct {
+	TaskDivisions  []int64
+	ArsipDivisions []int64
+	ViewerID       int64
+	LeadDivision   pgtype.Int8
+	OwnDivision    pgtype.Int8
+	ID             string
+}
+
+type GetTaskVisibilityRow struct {
+	DivisionID int64
+	Status     string
+	Visible    bool
+	Borrowed   bool
+}
+
+// Revisi 68: detail, lampiran, dan semua aksi per task memeriksa ini dulu. Task tak terlihat dijawab 404.
+func (q *Queries) GetTaskVisibility(ctx context.Context, arg GetTaskVisibilityParams) (GetTaskVisibilityRow, error) {
+	row := q.db.QueryRow(ctx, getTaskVisibility,
+		arg.TaskDivisions,
+		arg.ArsipDivisions,
+		arg.ViewerID,
+		arg.LeadDivision,
+		arg.OwnDivision,
+		arg.ID,
+	)
+	var i GetTaskVisibilityRow
+	err := row.Scan(
+		&i.DivisionID,
+		&i.Status,
+		&i.Visible,
+		&i.Borrowed,
+	)
+	return i, err
+}
+
 const listArchiveTasks = `-- name: ListArchiveTasks :many
 SELECT t.id, t.title, t.status, t.urgency, t.division_id, d.name AS division_name,
        t.start_date, t.due_date, t.solved_date, t.version,
@@ -205,34 +251,45 @@ WHERE NOT t.is_deleted AND t.status = 'completed'
                     AND (sa.user_id = ANY($2::bigint[]) OR lower(u.username) = ANY($3::text[])))
        -- Revisi 47: Arsip "Task saya" mengikuti papan (revisi 45), termasuk task yang diminta orang ini.
        OR t.requested_by = $4::bigint)
-  AND ($5::bigint IS NULL OR t.division_id = $5::bigint)
-  AND ($6::bigint IS NULL
-       OR EXISTS (SELECT 1 FROM task_labels tl WHERE tl.task_id = t.id AND tl.label_id = $6::bigint))
-  AND ($7::task_urgency IS NULL OR t.urgency = $7::task_urgency)
-  AND ($8::timestamptz IS NULL OR t.solved_date >= $8::timestamptz)
-  AND ($9::timestamptz IS NULL OR t.solved_date < $9::timestamptz)
-  AND ($10::text IS NULL OR (
-        t.id ILIKE $10::text
-        OR t.title ILIKE $10::text
-        OR t.description ILIKE $10::text
-        OR t.deliverable_url ILIKE $10::text
-        OR EXISTS (SELECT 1 FROM users r WHERE r.id = t.requested_by AND r.name ILIKE $10::text)
+  -- Revisi 68: papan satu divisi juga memuat task divisi lain yang meminjam PIC dari divisi itu.
+  AND ($5::bigint IS NULL OR t.division_id = $5::bigint
+       OR t.id IN (SELECT b.task_id FROM pic_borrows b WHERE b.division_id = $5::bigint
+                   AND task_borrowed_into(b.task_id, b.division_id)))
+  -- Revisi 68: aturan lihat (docs/akses.md bagian 3), isi task_visible ditulis sebagai IN tanpa korelasi supaya
+  -- tiap subquery dihitung sekali per query; versi per baris membuat papan dua kali lebih lambat di generic plan.
+  AND ($6::bool OR t.division_id = ANY($7::bigint[]) OR t.requested_by = $8::bigint
+       OR t.id IN (SELECT a.task_id FROM task_assignees a WHERE a.user_id = $8::bigint)
+       OR t.id IN (SELECT s.task_id FROM task_subtasks s JOIN subtask_assignees sa ON sa.subtask_id = s.id
+                   WHERE sa.user_id = $8::bigint)
+       OR t.id IN (SELECT b.task_id FROM pic_borrows b WHERE b.division_id = $9::bigint
+                   AND task_borrowed_into(b.task_id, b.division_id)))
+  AND ($10::bigint IS NULL
+       OR EXISTS (SELECT 1 FROM task_labels tl WHERE tl.task_id = t.id AND tl.label_id = $10::bigint))
+  AND ($11::task_urgency IS NULL OR t.urgency = $11::task_urgency)
+  AND ($12::timestamptz IS NULL OR t.solved_date >= $12::timestamptz)
+  AND ($13::timestamptz IS NULL OR t.solved_date < $13::timestamptz)
+  AND ($14::text IS NULL OR (
+        t.id ILIKE $14::text
+        OR t.title ILIKE $14::text
+        OR t.description ILIKE $14::text
+        OR t.deliverable_url ILIKE $14::text
+        OR EXISTS (SELECT 1 FROM users r WHERE r.id = t.requested_by AND r.name ILIKE $14::text)
         OR EXISTS (SELECT 1 FROM task_subtasks st
-                   WHERE st.task_id = t.id AND st.title ILIKE $10::text)
+                   WHERE st.task_id = t.id AND st.title ILIKE $14::text)
         OR EXISTS (SELECT 1 FROM task_assignees tas
                    JOIN users u ON u.id = tas.user_id
-                   WHERE tas.task_id = t.id AND u.name ILIKE $10::text)
+                   WHERE tas.task_id = t.id AND u.name ILIKE $14::text)
         OR EXISTS (SELECT 1 FROM task_labels tl JOIN labels l ON l.id = tl.label_id
-                   WHERE tl.task_id = t.id AND l.name ILIKE $10::text)
+                   WHERE tl.task_id = t.id AND l.name ILIKE $14::text)
         OR EXISTS (SELECT 1 FROM task_attachments ta
-                   WHERE ta.task_id = t.id AND NOT ta.is_deleted AND ta.original_name ILIKE $10::text)))
+                   WHERE ta.task_id = t.id AND NOT ta.is_deleted AND ta.original_name ILIKE $14::text)))
 ORDER BY
-  CASE WHEN $11::text = 'urgency'
+  CASE WHEN $15::text = 'urgency'
        THEN CASE t.urgency WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END END,
-  CASE WHEN $11::text = 'oldest' THEN t.solved_date END ASC,
-  CASE WHEN $11::text <> 'oldest' THEN t.solved_date END DESC,
+  CASE WHEN $15::text = 'oldest' THEN t.solved_date END ASC,
+  CASE WHEN $15::text <> 'oldest' THEN t.solved_date END DESC,
   t.id DESC
-LIMIT $13::int OFFSET $12::int
+LIMIT $17::int OFFSET $16::int
 `
 
 type ListArchiveTasksParams struct {
@@ -241,6 +298,10 @@ type ListArchiveTasksParams struct {
 	PicUsernames []string
 	RequesterID  pgtype.Int8
 	DivisionID   pgtype.Int8
+	SeeAll       bool
+	SeeDivisions []int64
+	ViewerID     int64
+	LeadDivision pgtype.Int8
 	LabelID      pgtype.Int8
 	Urgency      NullTaskUrgency
 	SolvedFrom   pgtype.Timestamptz
@@ -279,6 +340,10 @@ func (q *Queries) ListArchiveTasks(ctx context.Context, arg ListArchiveTasksPara
 		arg.PicUsernames,
 		arg.RequesterID,
 		arg.DivisionID,
+		arg.SeeAll,
+		arg.SeeDivisions,
+		arg.ViewerID,
+		arg.LeadDivision,
 		arg.LabelID,
 		arg.Urgency,
 		arg.SolvedFrom,
@@ -325,61 +390,81 @@ func (q *Queries) ListArchiveTasks(ctx context.Context, arg ListArchiveTasksPara
 const listBoardTasks = `-- name: ListBoardTasks :many
 SELECT t.id, t.title, t.status, t.urgency, t.division_id, d.name AS division_name,
        t.start_date, t.due_date, t.solved_date, t.version,
-       t.series_id, t.occurrence_date, s.freq AS series_freq, t.requested_by
+       t.series_id, t.occurrence_date, s.freq AS series_freq, t.requested_by,
+       -- Kartu pinjaman (revisi 68 P4): task divisi lain yang meminjam PIC dari divisi penonton.
+       COALESCE(t.division_id <> $1::bigint
+        AND t.id IN (SELECT b.task_id FROM pic_borrows b WHERE b.division_id = $1::bigint
+                     AND task_borrowed_into(b.task_id, b.division_id)), false)::bool AS borrowed
 FROM tasks t
 JOIN divisions d ON d.id = t.division_id
 LEFT JOIN task_series s ON s.id = t.series_id
 WHERE NOT t.is_deleted
-  AND (t.status <> 'completed' OR t.solved_date >= $1::timestamptz)
+  AND (t.status <> 'completed' OR t.solved_date >= $2::timestamptz)
   -- Revisi 15: filter PIC juga cocok lewat PIC sub task. Dua EXISTS, jadi task yang cocok lewat dua jalur
   -- tetap satu baris. Blok ini sama di ListBoardTasks dan ListArchiveTasks.
-  AND ((cardinality($2::bigint[]) = 0 AND cardinality($3::text[]) = 0)
+  AND ((cardinality($3::bigint[]) = 0 AND cardinality($4::text[]) = 0)
        OR EXISTS (SELECT 1 FROM task_assignees tas
                   JOIN users u ON u.id = tas.user_id
                   WHERE tas.task_id = t.id
-                    AND (tas.user_id = ANY($2::bigint[]) OR lower(u.username) = ANY($3::text[])))
+                    AND (tas.user_id = ANY($3::bigint[]) OR lower(u.username) = ANY($4::text[])))
        OR EXISTS (SELECT 1 FROM task_subtasks st
                   JOIN subtask_assignees sa ON sa.subtask_id = st.id
                   JOIN users u ON u.id = sa.user_id
                   WHERE st.task_id = t.id
-                    AND (sa.user_id = ANY($2::bigint[]) OR lower(u.username) = ANY($3::text[])))
+                    AND (sa.user_id = ANY($3::bigint[]) OR lower(u.username) = ANY($4::text[])))
        -- Revisi 45: "Task saya" juga memuat task yang diminta orang ini (requested_by). Tetap satu baris per task.
-       OR t.requested_by = $4::bigint)
-  AND ($5::bigint IS NULL OR t.division_id = $5::bigint)
-  AND ($6::bigint IS NULL
-       OR EXISTS (SELECT 1 FROM task_labels tl WHERE tl.task_id = t.id AND tl.label_id = $6::bigint))
-  AND ($7::task_urgency IS NULL OR t.urgency = $7::task_urgency)
-  AND ($8::text IS NULL
-       OR ($8::text = 'overdue' AND t.due_date < $9::date AND t.status <> 'completed')
-       OR ($8::text = 'today' AND t.due_date = $9::date)
-       OR ($8::text = 'week' AND t.due_date BETWEEN $9::date AND ($9::date) + 6)
-       OR ($8::text = 'none' AND t.due_date IS NULL))
+       OR t.requested_by = $5::bigint)
+  -- Revisi 68: papan satu divisi juga memuat task divisi lain yang meminjam PIC dari divisi itu.
+  AND ($6::bigint IS NULL OR t.division_id = $6::bigint
+       OR t.id IN (SELECT b.task_id FROM pic_borrows b WHERE b.division_id = $6::bigint
+                   AND task_borrowed_into(b.task_id, b.division_id)))
+  -- Revisi 68: aturan lihat (docs/akses.md bagian 3), isi task_visible ditulis sebagai IN tanpa korelasi supaya
+  -- tiap subquery dihitung sekali per query; versi per baris membuat papan dua kali lebih lambat di generic plan.
+  AND ($7::bool OR t.division_id = ANY($8::bigint[]) OR t.requested_by = $9::bigint
+       OR t.id IN (SELECT a.task_id FROM task_assignees a WHERE a.user_id = $9::bigint)
+       OR t.id IN (SELECT s.task_id FROM task_subtasks s JOIN subtask_assignees sa ON sa.subtask_id = s.id
+                   WHERE sa.user_id = $9::bigint)
+       OR t.id IN (SELECT b.task_id FROM pic_borrows b WHERE b.division_id = $10::bigint
+                   AND task_borrowed_into(b.task_id, b.division_id)))
+  AND ($11::bigint IS NULL
+       OR EXISTS (SELECT 1 FROM task_labels tl WHERE tl.task_id = t.id AND tl.label_id = $11::bigint))
+  AND ($12::task_urgency IS NULL OR t.urgency = $12::task_urgency)
+  AND ($13::text IS NULL
+       OR ($13::text = 'overdue' AND t.due_date < $14::date AND t.status <> 'completed')
+       OR ($13::text = 'today' AND t.due_date = $14::date)
+       OR ($13::text = 'week' AND t.due_date BETWEEN $14::date AND ($14::date) + 6)
+       OR ($13::text = 'none' AND t.due_date IS NULL))
          -- Blok kata kunci ini harus sama dengan ListArchiveTasks. Diubah di satu tempat, ubah di tempat lain.
-  AND ($10::text IS NULL OR (
-        t.id ILIKE $10::text
-        OR t.title ILIKE $10::text
-        OR t.description ILIKE $10::text
-        OR t.deliverable_url ILIKE $10::text
-        OR EXISTS (SELECT 1 FROM users r WHERE r.id = t.requested_by AND r.name ILIKE $10::text)
+  AND ($15::text IS NULL OR (
+        t.id ILIKE $15::text
+        OR t.title ILIKE $15::text
+        OR t.description ILIKE $15::text
+        OR t.deliverable_url ILIKE $15::text
+        OR EXISTS (SELECT 1 FROM users r WHERE r.id = t.requested_by AND r.name ILIKE $15::text)
         OR EXISTS (SELECT 1 FROM task_subtasks st
-                   WHERE st.task_id = t.id AND st.title ILIKE $10::text)
+                   WHERE st.task_id = t.id AND st.title ILIKE $15::text)
         OR EXISTS (SELECT 1 FROM task_assignees tas
                    JOIN users u ON u.id = tas.user_id
-                   WHERE tas.task_id = t.id AND u.name ILIKE $10::text)
+                   WHERE tas.task_id = t.id AND u.name ILIKE $15::text)
         OR EXISTS (SELECT 1 FROM task_labels tl JOIN labels l ON l.id = tl.label_id
-                   WHERE tl.task_id = t.id AND l.name ILIKE $10::text)
+                   WHERE tl.task_id = t.id AND l.name ILIKE $15::text)
         OR EXISTS (SELECT 1 FROM task_attachments ta
-                   WHERE ta.task_id = t.id AND NOT ta.is_deleted AND ta.original_name ILIKE $10::text)))
+                   WHERE ta.task_id = t.id AND NOT ta.is_deleted AND ta.original_name ILIKE $15::text)))
 ORDER BY CASE t.urgency WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,
          t.due_date NULLS LAST, t.created_at
 `
 
 type ListBoardTasksParams struct {
+	OwnDivision    pgtype.Int8
 	CompletedSince pgtype.Timestamptz
 	PicIds         []int64
 	PicUsernames   []string
 	RequesterID    pgtype.Int8
 	DivisionID     pgtype.Int8
+	SeeAll         bool
+	SeeDivisions   []int64
+	ViewerID       int64
+	LeadDivision   pgtype.Int8
 	LabelID        pgtype.Int8
 	Urgency        NullTaskUrgency
 	Due            pgtype.Text
@@ -402,6 +487,7 @@ type ListBoardTasksRow struct {
 	OccurrenceDate pgtype.Date
 	SeriesFreq     NullRecurrenceFreq
 	RequestedBy    int64
+	Borrowed       bool
 }
 
 // Kolomnya sama persis dengan ListTasks supaya hasilnya bisa dikonversi dan dilengkapi PIC serta label
@@ -409,11 +495,16 @@ type ListBoardTasksRow struct {
 // Bobot urgency, bukan urutan abjad (FR-TASK-14). Kolom Completed diurutkan ulang di Go berdasarkan solved_date.
 func (q *Queries) ListBoardTasks(ctx context.Context, arg ListBoardTasksParams) ([]ListBoardTasksRow, error) {
 	rows, err := q.db.Query(ctx, listBoardTasks,
+		arg.OwnDivision,
 		arg.CompletedSince,
 		arg.PicIds,
 		arg.PicUsernames,
 		arg.RequesterID,
 		arg.DivisionID,
+		arg.SeeAll,
+		arg.SeeDivisions,
+		arg.ViewerID,
+		arg.LeadDivision,
 		arg.LabelID,
 		arg.Urgency,
 		arg.Due,
@@ -442,6 +533,7 @@ func (q *Queries) ListBoardTasks(ctx context.Context, arg ListBoardTasksParams) 
 			&i.OccurrenceDate,
 			&i.SeriesFreq,
 			&i.RequestedBy,
+			&i.Borrowed,
 		); err != nil {
 			return nil, err
 		}
@@ -472,8 +564,8 @@ type ListPeopleRow struct {
 	AvatarID     pgtype.UUID
 }
 
-// Calon PIC untuk filter papan dan form task: aturannya sama dengan GetEligiblePICs. division_id dan is_service
-// dipakai form task untuk menyaring calon PIC menurut divisi task (revisi 63 O2).
+// Calon PIC untuk filter papan dan form task. Akun layanan ikut supaya filter Orang tetap menemukan penugasan
+// lamanya; form task membuangnya lewat is_service (revisi 68: akun layanan bukan PIC).
 func (q *Queries) ListPeople(ctx context.Context) ([]ListPeopleRow, error) {
 	rows, err := q.db.Query(ctx, listPeople)
 	if err != nil {
@@ -692,22 +784,43 @@ func (q *Queries) ListTaskLabels(ctx context.Context, taskIds []string) ([]ListT
 const listTasks = `-- name: ListTasks :many
 SELECT t.id, t.title, t.status, t.urgency, t.division_id, d.name AS division_name,
        t.start_date, t.due_date, t.solved_date, t.version,
-       t.series_id, t.occurrence_date, s.freq AS series_freq, t.requested_by
+       t.series_id, t.occurrence_date, s.freq AS series_freq, t.requested_by,
+       -- Kartu pinjaman (revisi 68 P4): task divisi lain yang meminjam PIC dari divisi penonton.
+       COALESCE(t.division_id <> $1::bigint
+        AND t.id IN (SELECT b.task_id FROM pic_borrows b WHERE b.division_id = $1::bigint
+                     AND task_borrowed_into(b.task_id, b.division_id)), false)::bool AS borrowed
 FROM tasks t
 JOIN divisions d ON d.id = t.division_id
 LEFT JOIN task_series s ON s.id = t.series_id
 WHERE NOT t.is_deleted
-  AND ($1::bigint IS NULL
+  AND ($2::bigint IS NULL
        OR EXISTS (SELECT 1 FROM task_assignees tas
-                  WHERE tas.task_id = t.id AND tas.user_id = $1::bigint)
+                  WHERE tas.task_id = t.id AND tas.user_id = $2::bigint)
        -- Revisi 15: "Task saya" juga memuat task yang sub task-nya dipegang orang ini.
        OR EXISTS (SELECT 1 FROM task_subtasks st
                   JOIN subtask_assignees sa ON sa.subtask_id = st.id
-                  WHERE st.task_id = t.id AND sa.user_id = $1::bigint)
+                  WHERE st.task_id = t.id AND sa.user_id = $2::bigint)
        -- Revisi 47: sama dengan papan sejak revisi 45, task yang diminta orang ini juga termasuk.
-       OR t.requested_by = $1::bigint)
+       OR t.requested_by = $2::bigint)
+  -- Revisi 68: aturan lihat (docs/akses.md bagian 3), isi task_visible ditulis sebagai IN tanpa korelasi supaya
+  -- tiap subquery dihitung sekali per query; versi per baris membuat papan dua kali lebih lambat di generic plan.
+  AND ($3::bool OR t.division_id = ANY($4::bigint[]) OR t.requested_by = $5::bigint
+       OR t.id IN (SELECT a.task_id FROM task_assignees a WHERE a.user_id = $5::bigint)
+       OR t.id IN (SELECT s.task_id FROM task_subtasks s JOIN subtask_assignees sa ON sa.subtask_id = s.id
+                   WHERE sa.user_id = $5::bigint)
+       OR t.id IN (SELECT b.task_id FROM pic_borrows b WHERE b.division_id = $6::bigint
+                   AND task_borrowed_into(b.task_id, b.division_id)))
 ORDER BY t.created_at DESC
 `
+
+type ListTasksParams struct {
+	OwnDivision  pgtype.Int8
+	AssigneeID   pgtype.Int8
+	SeeAll       bool
+	SeeDivisions []int64
+	ViewerID     int64
+	LeadDivision pgtype.Int8
+}
 
 type ListTasksRow struct {
 	ID             string
@@ -724,11 +837,19 @@ type ListTasksRow struct {
 	OccurrenceDate pgtype.Date
 	SeriesFreq     NullRecurrenceFreq
 	RequestedBy    int64
+	Borrowed       bool
 }
 
 // Daftar sederhana untuk Sprint 3; papan dengan filter lengkap dibuat di Sprint 4.
-func (q *Queries) ListTasks(ctx context.Context, assigneeID pgtype.Int8) ([]ListTasksRow, error) {
-	rows, err := q.db.Query(ctx, listTasks, assigneeID)
+func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]ListTasksRow, error) {
+	rows, err := q.db.Query(ctx, listTasks,
+		arg.OwnDivision,
+		arg.AssigneeID,
+		arg.SeeAll,
+		arg.SeeDivisions,
+		arg.ViewerID,
+		arg.LeadDivision,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -751,6 +872,7 @@ func (q *Queries) ListTasks(ctx context.Context, assigneeID pgtype.Int8) ([]List
 			&i.OccurrenceDate,
 			&i.SeriesFreq,
 			&i.RequestedBy,
+			&i.Borrowed,
 		); err != nil {
 			return nil, err
 		}
@@ -791,6 +913,41 @@ func (q *Queries) ListUserNames(ctx context.Context, ids []int64) ([]ListUserNam
 		return nil, err
 	}
 	return items, nil
+}
+
+const taskLiveAudience = `-- name: TaskLiveAudience :one
+SELECT t.version, t.division_id,
+  ARRAY(SELECT t.requested_by
+        UNION SELECT a.user_id FROM task_assignees a WHERE a.task_id = t.id
+        UNION SELECT sa.user_id FROM task_subtasks s JOIN subtask_assignees sa ON sa.subtask_id = s.id
+              WHERE s.task_id = t.id)::bigint[] AS users,
+  ARRAY(SELECT DISTINCT b.division_id FROM pic_borrows b
+        WHERE b.task_id = t.id AND b.status = 'approved' AND task_borrowed_into(t.id, b.division_id))::bigint[]
+    AS borrow_divisions
+FROM tasks t
+WHERE t.id = $1
+`
+
+type TaskLiveAudienceRow struct {
+	Version         int32
+	DivisionID      int64
+	Users           []int64
+	BorrowDivisions []int64
+}
+
+// Revisi 68 (docs/akses.md bagian 7): siapa yang boleh menerima event papan untuk satu task. Orang terkait (pembuat,
+// PIC task, PIC sub task) dan divisi PIC pinjaman yang disetujui dan masih memegangnya; divisi dan izin dicek di Go
+// terhadap Subject tiap koneksi. Task terhapus tetap terbaca supaya event hapus sampai ke yang tadinya melihatnya.
+func (q *Queries) TaskLiveAudience(ctx context.Context, id string) (TaskLiveAudienceRow, error) {
+	row := q.db.QueryRow(ctx, taskLiveAudience, id)
+	var i TaskLiveAudienceRow
+	err := row.Scan(
+		&i.Version,
+		&i.DivisionID,
+		&i.Users,
+		&i.BorrowDivisions,
+	)
+	return i, err
 }
 
 const taskLiveState = `-- name: TaskLiveState :one

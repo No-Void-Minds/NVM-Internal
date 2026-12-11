@@ -72,8 +72,11 @@ SELECT count(*) FROM activity_attachments
 WHERE user_id = @user_id AND activity_date = @activity_date AND slot = @slot;
 
 -- name: GetActivityAttachment :one
-SELECT a.id::text AS id, a.user_id, a.activity_date, a.slot, a.original_name, a.mime_type, a.size_bytes, a.created_at
+-- owner_division: divisi pemilik sel saat ini, sama dengan filter divisi halaman Aktivitas (revisi 68).
+SELECT a.id::text AS id, a.user_id, a.activity_date, a.slot, a.original_name, a.mime_type, a.size_bytes, a.created_at,
+       u.division_id AS owner_division
 FROM activity_attachments a
+JOIN users u ON u.id = a.user_id
 WHERE a.id = @id::uuid;
 
 -- name: DeleteActivityAttachment :exec

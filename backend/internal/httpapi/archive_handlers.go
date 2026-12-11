@@ -7,6 +7,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"nvm-internal/internal/access"
+
 	"nvm-internal/internal/db/sqlc"
 	"nvm-internal/internal/task"
 )
@@ -26,9 +28,10 @@ func (s *Server) archive(c *gin.Context) {
 		f.PICUsernames = strings.Split(p, ",")
 	}
 	var ok bool
-	if f.DivisionID, ok = queryID(c, "division"); !ok {
+	if f.DivisionID, ok = s.filterDivision(c, access.KindArsip); !ok {
 		return
 	}
+	f.Viewer = s.taskViewer(c)
 	if f.LabelID, ok = queryID(c, "label"); !ok {
 		return
 	}

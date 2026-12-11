@@ -9,6 +9,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"nvm-internal/internal/access"
+
 	"nvm-internal/internal/db/sqlc"
 	"nvm-internal/internal/task"
 )
@@ -27,6 +29,8 @@ type boardTask struct {
 	// RequesterOnly: pelaku peminta task ini tetapi bukan PIC task atau PIC sub task (penanda "Kamu peminta",
 	// revisi 45). Tidak mengubah hak apa pun.
 	RequesterOnly bool `json:"requester_only"`
+	// Borrowed: task divisi lain yang meminjam PIC dari divisi penonton (revisi 68 P4), kartu pink "Dari tim ...".
+	Borrowed bool `json:"borrowed"`
 }
 
 // mineFilter: "Task saya" adalah task yang orang ini pegang sebagai PIC task atau PIC sub task, atau yang dia
@@ -66,12 +70,13 @@ func (s *Server) board(c *gin.Context) {
 		f.PICUsernames = strings.Split(p, ",")
 	}
 	var ok bool
-	if f.DivisionID, ok = queryID(c, "division"); !ok {
+	if f.DivisionID, ok = s.filterDivision(c, access.KindTask); !ok {
 		return
 	}
 	if f.LabelID, ok = queryID(c, "label"); !ok {
 		return
 	}
+	f.Viewer = s.taskViewer(c)
 
 	cols, err := s.tasks.Board(c.Request.Context(), f, time.Now())
 	if err != nil {
@@ -92,7 +97,9 @@ func (s *Server) board(c *gin.Context) {
 	for _, col := range cols {
 		items := make([]boardTask, 0, len(col.Tasks))
 		for _, r := range col.Tasks {
-			items = append(items, withMoveTo(actor, r, mine[r.Task.ID]))
+			item := withMoveTo(actor, r, mine[r.Task.ID])
+			item.Borrowed = r.Task.Borrowed
+			items = append(items, item)
 		}
 		// count adalah total yang cocok dengan filter; di Completed bisa lebih dari kartu yang dikirim (revisi 40).
 		out = append(out, boardColumn{Status: string(col.Status), Count: col.Total, Tasks: items})

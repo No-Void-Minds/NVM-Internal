@@ -9,7 +9,7 @@
 // Cara menjalankan (dari scripts/e2e; sesi dari .auth atau variabel DEV_* seperti uji13.mjs):
 //   E2E_BASE=http://localhost:5174 node uji-r57b.mjs
 import { chromium } from "playwright-core";
-import { api, realLogins, session } from "./sesi.mjs";
+import { api, realLogins, session, wbHome } from "./sesi.mjs";
 
 const BASE = process.env.E2E_BASE || "http://localhost:5173";
 const browser = await chromium.launch({ channel: "msedge", headless: true });
@@ -47,7 +47,7 @@ const pngIn = (p, w, h, color) =>
   );
 
 try {
-  const holder = (await sApi.call("POST", "/whiteboard/boards/root/cards", { kind: "board", title: `E2E r57b ${Date.now()}`, x: 9900, y: 12600, w: 200, h: 120 })).body.card;
+  const holder = (await sApi.call("POST", `/whiteboard/boards/${await wbHome(sApi.call)}/cards`, { kind: "board", title: `E2E r57b ${Date.now()}`, x: 9900, y: 12600, w: 200, h: 120 })).body.card;
   holders.push(holder);
   const board = holder.ref.id;
   const add = async (x, y, w, h, content) => (await sApi.call("POST", `/whiteboard/boards/${board}/cards`, { kind: "shape", x, y, w, h, content })).body.card;
@@ -264,7 +264,7 @@ try {
   await ctx.close();
 } finally {
   for (const f of fails) console.log("GAGAL", f);
-  if (holders.length) await sApi.call("POST", "/whiteboard/boards/root/cards/delete", { ids: holders.map((h) => h.id) });
+  if (holders.length) await sApi.call("POST", `/whiteboard/boards/${await wbHome(sApi.call)}/cards/delete`, { ids: holders.map((h) => h.id) });
   await sApi.ctx.close();
   await browser.close();
 }

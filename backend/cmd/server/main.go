@@ -100,6 +100,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 	// Revisi 47: ticker berjalan lewat Server supaya kemunculan baru ikut disiarkan ke papan yang terbuka.
 	go server.RunOccurrences(ctx, log, 5*time.Minute)
 	go server.RunNotifyListener(ctx, log)
+	go server.RunAccessTicker(ctx, log, time.Minute)
 	go server.RunPush(ctx)
 	if cfg.RemindersOff {
 		log.Info("pengingat task terbengkalai mati (NOTIF_REMINDER=off)")

@@ -7,7 +7,7 @@
 // Cara menjalankan (dari scripts/e2e; sesi dari scripts/e2e/.auth atau variabel DEV_* seperti uji13.mjs):
 //   E2E_BASE=http://localhost:5174 node uji-r51.mjs
 import { chromium } from "playwright-core";
-import { api, contrastOf, layout, realLogins, session } from "./sesi.mjs";
+import { api, contrastOf, layout, realLogins, session, wbHome } from "./sesi.mjs";
 
 const BASE = process.env.E2E_BASE || "http://localhost:5173";
 const browser = await chromium.launch({ channel: "msedge", headless: true });
@@ -26,7 +26,7 @@ const me = (await sApi.call("GET", `/people/${staf.user.id}`)).body;
 const oldTitle = me?.job_title ?? "";
 
 async function makeBoard(tag) {
-  const holder = (await sApi.call("POST", "/whiteboard/boards/root/cards", { kind: "board", title: `E2E r51 ${tag} ${Date.now()}`, x: 9900, y: 9300 + holders.length * 200, w: 200, h: 120 })).body.card;
+  const holder = (await sApi.call("POST", `/whiteboard/boards/${await wbHome(sApi.call)}/cards`, { kind: "board", title: `E2E r51 ${tag} ${Date.now()}`, x: 9900, y: 9300 + holders.length * 200, w: 200, h: 120 })).body.card;
   holders.push(holder);
   return holder.ref.id;
 }
@@ -173,7 +173,7 @@ try {
   }
 } finally {
   await sApi.call("PUT", "/me/profile", { name: staf.user.name, job_title: oldTitle });
-  if (holders.length) await sApi.call("POST", "/whiteboard/boards/root/cards/delete", { ids: holders.map((h) => h.id) });
+  if (holders.length) await sApi.call("POST", `/whiteboard/boards/${await wbHome(sApi.call)}/cards/delete`, { ids: holders.map((h) => h.id) });
   await sApi.ctx.close();
   await browser.close();
 }

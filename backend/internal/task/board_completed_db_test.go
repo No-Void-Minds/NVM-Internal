@@ -47,7 +47,7 @@ func TestKolomCompletedMaksimalSepuluh(t *testing.T) {
 	old := f.newTask(t, f.stafA.ID)
 	f.exec(t, `UPDATE tasks SET status = 'completed', solved_date = $2 WHERE id = $1`, old, now.AddDate(0, 0, -10))
 
-	cols, err := f.svc.Board(ctx, BoardFilter{}, now)
+	cols, err := f.svc.Board(ctx, BoardFilter{Viewer: Viewer{All: true}}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestKolomCompletedMaksimalSepuluh(t *testing.T) {
 	}
 
 	// Filter PIC: hanya 6 task staf.a dalam 7 hari, jadi total 6 dan semuanya tampil.
-	cols, err = f.svc.Board(ctx, BoardFilter{PICIDs: []int64{f.stafA.ID}}, now)
+	cols, err = f.svc.Board(ctx, BoardFilter{Viewer: Viewer{All: true}, PICIDs: []int64{f.stafA.ID}}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestKolomCompletedMaksimalSepuluh(t *testing.T) {
 	if _, err := q.SetTaskStatus(ctx, sqlc.SetTaskStatusParams{ID: last, Status: sqlc.TaskStatusCompleted}); err != nil {
 		t.Fatal(err)
 	}
-	cols, err = f.svc.Board(ctx, BoardFilter{}, time.Now())
+	cols, err = f.svc.Board(ctx, BoardFilter{Viewer: Viewer{All: true}}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

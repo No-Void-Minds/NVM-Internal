@@ -3,6 +3,7 @@ package access
 import (
 	"fmt"
 	"testing"
+	"time"
 )
 
 // Tabel ditulis ulang dari keputusan Rifky 2026-12-08 (docs/organisasi.md bagian 9 nomor 7), bukan disalin dari
@@ -26,13 +27,11 @@ var (
 		"direksi>staf": true, "direksi>ai": true,
 		"admin>manajer": true, "admin>spv": true, "admin>staf": true, "admin>ai": true,
 		"manajer>spv": true, "manajer>staf": true, "manajer>ai": true,
-		"ai>spv": true, "ai>staf": true,
 	}
 	assignAllowed = map[string]bool{
 		"direksi>direksi": true, "direksi>admin": true, "direksi>manager": true, "direksi>spv": true, "direksi>staff": true,
 		"admin>manager": true, "admin>spv": true, "admin>staff": true,
 		"manajer>spv": true, "manajer>staff": true,
-		"ai>spv": true, "ai>staff": true,
 	}
 	// Penanda layanan: pelaku manusia yang mengelola kelas AI, terhadap sasaran yang boleh dikelolanya.
 	serviceAllowed = map[string]bool{
@@ -69,7 +68,8 @@ func TestKelolaAkunSemuaPasangan(t *testing.T) {
 		if CanSetService(s, Account{ID: s.ID, Role: a.role, Service: a.service}) {
 			t.Errorf("%s mengubah penanda dirinya", a.name)
 		}
-		wantPage := a.name == "direksi" || a.name == "admin" || a.name == "manajer" || a.name == "ai"
+		// Revisi 68: akun layanan hanya melihat, tidak mengelola akun siapa pun.
+		wantPage := a.name == "direksi" || a.name == "admin" || a.name == "manajer"
 		if ManagesAccounts(s) != wantPage {
 			t.Errorf("halaman Pengguna %s: %v, mau %v", a.name, ManagesAccounts(s), wantPage)
 		}
@@ -83,7 +83,7 @@ func TestHalamanPerPeran(t *testing.T) {
 		"manajer": {true, false, true},
 		"spv":     {false, false, false},
 		"staf":    {false, false, false},
-		"ai":      {true, true, true},
+		"ai":      {true, true, false},
 	}
 	for _, p := range people {
 		s := Subject{ID: 1, Role: p.role, Service: p.service}
@@ -101,26 +101,23 @@ func TestUbahPerDivisi(t *testing.T) {
 		div  *int64
 	}
 	rels := []rel{{"sama", &d1}, {"lain", &d2}, {"bersama", nil}}
-	// Pelaku Manajer, SPV, dan Staf di divisi 1; Direksi, Admin, dan AI tanpa divisi.
+	// Pelaku Manajer, SPV, dan Staf di divisi 1; Direksi, Admin, dan AI tanpa divisi. Revisi 68: data bersama (Hub)
+	// hanya Direksi, akun layanan hanya melihat.
 	modify := map[string]bool{
 		"direksi,sama": true, "direksi,lain": true, "direksi,bersama": true,
-		"manajer,sama": true, "manajer,bersama": true,
-		"spv,sama": true, "spv,bersama": true,
-		"staf,sama": true, "staf,bersama": true,
-		"ai,sama": true, "ai,lain": true, "ai,bersama": true,
+		"manajer,sama": true, "spv,sama": true, "staf,sama": true,
 	}
 	lead := map[string]bool{
 		"direksi,sama": true, "direksi,lain": true,
 		"manajer,sama": true, "spv,sama": true,
-		"ai,sama": true, "ai,lain": true,
 	}
 	for _, p := range people {
 		s := Subject{ID: 1, Role: p.role, Service: p.service}
 		if p.role.HasDivision() && !p.service {
 			s.Division = &d1
 		}
-		if !CanView(s) {
-			t.Errorf("%s tidak bisa melihat", p.name)
+		if ReadOnly(s) != (p.name == "admin" || p.name == "ai") {
+			t.Errorf("hanya lihat %s salah", p.name)
 		}
 		for _, r := range rels {
 			key := p.name + "," + r.name
@@ -139,5 +136,61 @@ func TestUbahPerDivisi(t *testing.T) {
 func TestPeranBerdivisi(t *testing.T) {
 	if !RoleManager.HasDivision() || RoleDireksi.HasDivision() || RoleAdmin.HasDivision() || Role("bos").Valid() {
 		t.Fatal("HasDivision atau Valid salah")
+	}
+}
+
+func TestLihatPerDivisi(t *testing.T) {
+	d1, d2, d3 := int64(1), int64(2), int64(3)
+	now := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
+	grants := []Grant{
+		{Kind: KindTask, Division: d2, Until: now.Add(time.Hour)},
+		{Kind: KindWhiteboard, Division: d2, Until: now.Add(-time.Second)},
+	}
+	for _, p := range people {
+		s := Subject{ID: 1, Role: p.role, Service: p.service, Grants: grants}
+		if p.role.HasDivision() && !p.service {
+			s.Division = &d1
+		}
+		all := p.name == "direksi" || p.name == "admin" || p.name == "ai"
+		if SeesAll(s) != all || CanSeeHub(s) != all {
+			t.Errorf("%s: semua %v", p.name, SeesAll(s))
+		}
+		if all {
+			if !CanSee(s, KindArsip, d3, now) || CanAskAccess(s) {
+				t.Errorf("%s harus melihat semua tanpa meminta", p.name)
+			}
+			continue
+		}
+		cases := []struct {
+			k    Kind
+			div  int64
+			want bool
+		}{
+			{KindTask, d1, true}, {KindAktivitas, d1, true},
+			{KindTask, d2, true},        // izin berlaku
+			{KindArsip, d2, false},      // jenis lain
+			{KindWhiteboard, d2, false}, // izin habis
+			{KindTask, d3, false},
+		}
+		for _, c := range cases {
+			if got := CanSee(s, c.k, c.div, now); got != c.want {
+				t.Errorf("%s %s divisi %d: %v, mau %v", p.name, c.k, c.div, got, c.want)
+			}
+		}
+		if _, ids := VisibleDivisions(s, KindTask, now); len(ids) != 2 || ids[0] != d1 || ids[1] != d2 {
+			t.Errorf("%s: divisi terlihat %v", p.name, ids)
+		}
+		if _, ids := VisibleDivisions(s, KindWhiteboard, now); len(ids) != 1 {
+			t.Errorf("%s: izin habis masih terlihat %v", p.name, ids)
+		}
+		if !CanAskAccess(s) {
+			t.Errorf("%s harus boleh meminta akses", p.name)
+		}
+		if CanApproveAccess(s, d1) != (p.name == "manajer") || CanApproveAccess(s, d2) {
+			t.Errorf("%s: hak menyetujui salah", p.name)
+		}
+	}
+	if !CanApproveAccess(Subject{Role: RoleDireksi}, d3) || CanApproveAccess(Subject{Role: RoleManager, Service: true}, d3) {
+		t.Error("Direksi harus boleh menyetujui, akun layanan tidak")
 	}
 }

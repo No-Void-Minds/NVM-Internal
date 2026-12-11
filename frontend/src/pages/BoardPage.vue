@@ -13,7 +13,10 @@ import { getTask, moveTask, type TaskDetail } from '../api/tasks'
 import { listUsers, type UserItem } from '../api/users'
 import { listLabels, type LabelItem } from '../api/labels'
 import { listDivisions, type DivisionItem } from '../api/divisions'
-import { canListUsers, ownsActivityRows, useSessionStore } from '../stores/session'
+import { canListUsers, canSeeDivision, ownsActivityRows, useSessionStore } from '../stores/session'
+import { accessVersion, guardDivision, lockedDivision } from '../utils/akses'
+import AccessLocked from '../components/AccessLocked.vue'
+import AccessBanner from '../components/AccessBanner.vue'
 import {
   allDivisionsValue,
   apiDivision,
@@ -87,15 +90,23 @@ const filtered = computed(() => hasFilters(query.value))
 // Kata kunci tidak dihitung: kolom cari selalu terlihat, jumlah ini untuk tombol Filter yang dilipat di ponsel.
 const activeFilterCount = computed(
   () =>
-    [query.value.pic, query.value.division, query.value.label, query.value.urgency, query.value.due].filter(
-      Boolean,
-    ).length,
+    [
+      query.value.pic,
+      query.value.division,
+      query.value.label,
+      query.value.urgency,
+      query.value.due,
+      query.value.borrowed,
+    ].filter(Boolean).length,
 )
 // Di "Task saya" isinya sudah pasti milik sendiri, jadi filter PIC baru berguna di "Semua task".
 const showPicFilter = computed(() => query.value.scope !== 'mine')
 // Kunci berupa teks supaya papan hanya dimuat ulang saat filternya benar-benar berubah,
 // bukan setiap kali objek query dibuat ulang.
-const queryKey = computed(() => new URLSearchParams(toRouteQuery(query.value, managerScope.value)).toString())
+// borrowed hanya menyaring di klien, jadi tidak memuat ulang papan.
+const queryKey = computed(() =>
+  new URLSearchParams(toRouteQuery({ ...query.value, borrowed: undefined }, managerScope.value)).toString(),
+)
 
 function routeFor(patch: Partial<BoardQuery>) {
   return toRouteQuery(
@@ -130,14 +141,27 @@ function clearFilters() {
     label: undefined,
     urgency: undefined,
     due: undefined,
+    borrowed: undefined,
   })
 }
 
 const board = ref<Board | null>(null)
 const loadState = ref<'loading' | 'ready' | 'error'>('loading')
 const loadError = ref('')
+// Revisi 68: divisi lain tanpa izin (403 no_access) menampilkan keadaan terkunci, bukan galat.
+const locked = ref<{ id: number; name: string } | null>(null)
 const notice = ref<{ kind: 'success' | 'error'; text: string } | null>(null)
-const total = computed(() => board.value?.columns.reduce((n, c) => n + c.count, 0) ?? 0)
+const total = computed(() => columns.value.reduce((n, c) => n + c.count, 0))
+// Revisi 68 P4: saklar "Dipinjam tim lain" hanya tampil bila papan memuat kartu pinjaman atau saklarnya dimatikan.
+const hasBorrowed = computed(() => !!board.value?.columns.some((c) => c.tasks.some((t) => t.borrowed)))
+const columns = computed(() => {
+  const cols = board.value?.columns ?? []
+  if (query.value.borrowed !== 'hide') return cols
+  return cols.map((c) => {
+    const tasks = c.tasks.filter((t) => !t.borrowed)
+    return { ...c, tasks, count: c.count - (c.tasks.length - tasks.length) }
+  })
+})
 
 function messageOf(err: unknown): string {
   return err instanceof ApiError ? err.message : 'Terjadi kesalahan yang tidak terduga. Coba lagi.'
@@ -156,21 +180,25 @@ async function load(quiet = false) {
   if (quiet) void loadCounts()
   try {
     board.value = await getBoard(
-      { ...query.value, division: apiDivision(query.value.division, ownDivision.value) },
+      { ...query.value, borrowed: undefined, division: apiDivision(query.value.division, ownDivision.value) },
       c.signal,
     )
     loadState.value = 'ready'
+    locked.value = null
   } catch (err) {
     if (c.signal.aborted) return
-    if (quiet && board.value) {
+    if (quiet && board.value && !lockedDivision(err)) {
       notice.value = { kind: 'error', text: messageOf(err) }
       return
     }
+    locked.value = lockedDivision(err)
     loadError.value = messageOf(err)
     loadState.value = 'error'
   }
 }
 watch(queryKey, () => load())
+// Izin disetujui, dicabut, atau habis: papan dimuat ulang dengan izin terbaru.
+watch(accessVersion, () => load(!!board.value && !locked.value))
 
 // Admin tidak pernah menjadi PIC (hanya Staf dan Manajer), jadi tidak punya "task saya".
 const showCounts = computed(() => session.user?.task_role !== 'admin')
@@ -218,6 +246,18 @@ async function onProfileSaved(message: string) {
 
 const labels = ref<LabelItem[]>([])
 const divisions = ref<DivisionItem[]>([])
+const shownDivision = computed(() => {
+  const id = apiDivision(query.value.division, ownDivision.value)
+  return divisions.value.find((d) => d.id === id) ?? null
+})
+
+function pickDivisionFilter(e: Event) {
+  const current = String(
+    apiDivision(query.value.division, ownDivision.value) ?? allDivisionsValue(ownDivision.value),
+  )
+  if (guardDivision(e, 'task', divisions.value, current))
+    setQuery({ division: pickDivision(selected(e), ownDivision.value) })
+}
 const people = ref<Person[]>([])
 const users = ref<UserItem[]>([])
 
@@ -302,8 +342,11 @@ async function releaseHeld(t: BoardTask): Promise<boolean> {
   await load(true)
   if (!mine) return false
   const who = mine.pelaku || 'orang lain'
-  if (mine.aksi === 'hapus') {
-    notice.value = { kind: 'error', text: `${t.id} sudah dihapus ${who}.` }
+  if (mine.aksi === 'hapus' || mine.aksi === 'hilang') {
+    notice.value = {
+      kind: 'error',
+      text: mine.aksi === 'hapus' ? `${t.id} sudah dihapus ${who}.` : `${t.id} tidak lagi bisa kamu lihat.`,
+    }
     return true
   }
   let status = board.value?.columns.find((c) => c.tasks.some((x) => x.id === t.id))?.status
@@ -508,6 +551,7 @@ const buttonSecondary =
             </button>
           </template>
         </PageHeader>
+        <AccessBanner kind="task" :division="shownDivision" />
 
         <!-- Revisi 65 M2: di ponsel bar Profil dan To Do tidak memakan layar papan; profil ada di halaman Profil, To Do di
              menu Lainnya, dan jumlah task per status sudah ada di tab status. -->
@@ -594,11 +638,12 @@ const buttonSecondary =
               id="filter-division"
               :class="filterControl"
               :value="apiDivision(query.division, ownDivision) ?? allDivisionsValue(ownDivision)"
-              @change="setQuery({ division: pickDivision(selected($event), ownDivision) })"
+              @change="pickDivisionFilter($event)"
             >
               <option :value="allDivisionsValue(ownDivision)">Semua divisi</option>
               <option v-for="d in divisions" :key="d.id" :value="d.id">
-                {{ d.name }}{{ d.is_active ? '' : ' (nonaktif)' }}
+                {{ d.name }}{{ d.is_active ? '' : ' (nonaktif)'
+                }}{{ canSeeDivision(session.user, 'task', d.id) ? '' : ' (perlu izin)' }}
               </option>
             </select>
           </div>
@@ -640,6 +685,20 @@ const buttonSecondary =
               <option v-for="d in dueOptions" :key="d.value" :value="d.value">{{ d.label }}</option>
             </select>
           </div>
+          <div v-if="hasBorrowed || query.borrowed" class="min-w-0">
+            <label class="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                class="size-5 accent-mark"
+                :checked="!query.borrowed"
+                data-testid="filter-borrowed"
+                @change="
+                  setQuery({ borrowed: ($event.target as HTMLInputElement).checked ? undefined : 'hide' })
+                "
+              />
+              Dipinjam tim lain
+            </label>
+          </div>
         </FilterToolbar>
 
         <div aria-live="polite">
@@ -661,6 +720,13 @@ const buttonSecondary =
         </div>
 
         <LoadingSkeleton v-if="loadState === 'loading'" class="mt-6" label="Memuat papan..." shape="board" />
+
+        <AccessLocked
+          v-else-if="loadState === 'error' && locked"
+          kind="task"
+          :division="locked"
+          @back="setQuery({ division: undefined })"
+        />
 
         <div
           v-else-if="loadState === 'error'"
@@ -697,7 +763,7 @@ const buttonSecondary =
               aria-label="Pilih kolom"
             >
               <button
-                v-for="col in board.columns"
+                v-for="col in columns"
                 :key="col.status"
                 type="button"
                 :aria-pressed="activeColumn === col.status"
@@ -713,7 +779,7 @@ const buttonSecondary =
 
             <div class="mt-3 grid items-start gap-4 @2xl:mt-0 @2xl:grid-cols-2 @4xl:grid-cols-4">
               <section
-                v-for="col in board.columns"
+                v-for="col in columns"
                 :key="col.status"
                 class="min-w-0 rounded-card border bg-canvas p-2 transition-colors duration-150"
                 :class="[col.status === activeColumn ? '' : 'hidden @2xl:block', columnDragClass(col.status)]"

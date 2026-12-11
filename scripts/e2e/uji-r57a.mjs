@@ -11,7 +11,7 @@
 //   E2E_BASE=http://localhost:5174 node uji-r57a.mjs
 import { randomUUID } from "node:crypto";
 import { chromium } from "playwright-core";
-import { api, realLogins, session } from "./sesi.mjs";
+import { api, realLogins, session, wbHome } from "./sesi.mjs";
 
 const BASE = process.env.E2E_BASE || "http://localhost:5173";
 const browser = await chromium.launch({ channel: "msedge", headless: true });
@@ -36,7 +36,7 @@ const table = (name, rows) => ({ shape: "erd_table", rotation: 0, fill: "putih",
 const col = (id, name, type, keys = [], nullable = false) => ({ id, name, type, keys, nullable });
 
 try {
-  const holder = (await sApi.call("POST", "/whiteboard/boards/root/cards", { kind: "board", title: `E2E r57a ${Date.now()}`, x: 9900, y: 12400, w: 200, h: 120 })).body.card;
+  const holder = (await sApi.call("POST", `/whiteboard/boards/${await wbHome(sApi.call)}/cards`, { kind: "board", title: `E2E r57a ${Date.now()}`, x: 9900, y: 12400, w: 200, h: 120 })).body.card;
   holders.push(holder);
   const board = holder.ref.id;
   const add = async (x, y, w, h, content) => (await sApi.call("POST", `/whiteboard/boards/${board}/cards`, { kind: "shape", x, y, w, h, content })).body.card;
@@ -281,7 +281,7 @@ try {
 
   // 12. Template: tabel dan garis ke baris ikut tersalin.
   await sApi.call("PUT", `/whiteboard/boards/${board}/template`, { is_template: true });
-  const holder2 = (await sApi.call("POST", "/whiteboard/boards/root/cards", { kind: "board", title: `E2E r57a tujuan ${Date.now()}`, x: 10200, y: 12400, w: 200, h: 120 })).body.card;
+  const holder2 = (await sApi.call("POST", `/whiteboard/boards/${await wbHome(sApi.call)}/cards`, { kind: "board", title: `E2E r57a tujuan ${Date.now()}`, x: 10200, y: 12400, w: 200, h: 120 })).body.card;
   holders.push(holder2);
   const fromT = await sApi.call("POST", `/whiteboard/boards/${holder2.ref.id}/from-template`, { template_id: board, id: randomUUID(), x: 0, y: 0, w: 200, h: 120 });
   const copyBoard = fromT.body?.card?.ref?.id;
@@ -336,7 +336,7 @@ try {
   await ctx.close();
 } finally {
   for (const f of fails) console.log("GAGAL", f);
-  if (holders.length) await sApi.call("POST", "/whiteboard/boards/root/cards/delete", { ids: holders.map((h) => h.id) });
+  if (holders.length) await sApi.call("POST", `/whiteboard/boards/${await wbHome(sApi.call)}/cards/delete`, { ids: holders.map((h) => h.id) });
   await sApi.ctx.close();
   await browser.close();
 }

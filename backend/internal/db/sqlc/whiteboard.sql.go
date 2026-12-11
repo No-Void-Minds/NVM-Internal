@@ -192,6 +192,23 @@ func (q *Queries) GetWbBoard(ctx context.Context, id pgtype.UUID) (GetWbBoardRow
 	return i, err
 }
 
+const getWbBoardDivision = `-- name: GetWbBoardDivision :one
+SELECT b.division_id, b.is_root FROM wb_boards b WHERE b.id = $1
+`
+
+type GetWbBoardDivisionRow struct {
+	DivisionID pgtype.Int8
+	IsRoot     bool
+}
+
+// Revisi 68: divisi papan untuk aturan lihat, termasuk papan di Tempat sampah. NULL berarti Hub atau papan bersama.
+func (q *Queries) GetWbBoardDivision(ctx context.Context, id pgtype.UUID) (GetWbBoardDivisionRow, error) {
+	row := q.db.QueryRow(ctx, getWbBoardDivision, id)
+	var i GetWbBoardDivisionRow
+	err := row.Scan(&i.DivisionID, &i.IsRoot)
+	return i, err
+}
+
 const getWbBoardForUpdate = `-- name: GetWbBoardForUpdate :one
 SELECT id, is_root, parent_id, title, seq, version
 FROM wb_boards WHERE id = $1 AND deleted_at IS NULL AND NOT division_deleted(division_id)
@@ -524,6 +541,17 @@ func (q *Queries) GetWbFile(ctx context.Context, id pgtype.UUID) (GetWbFileRow, 
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const getWbHome = `-- name: GetWbHome :one
+SELECT b.id FROM wb_boards b WHERE b.is_division_home AND b.division_id = $1 AND b.deleted_at IS NULL
+`
+
+func (q *Queries) GetWbHome(ctx context.Context, divisionID pgtype.Int8) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, getWbHome, divisionID)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const getWbPerson = `-- name: GetWbPerson :one
@@ -1098,9 +1126,15 @@ func (q *Queries) ListWbBoardDivisions(ctx context.Context, ids []pgtype.UUID) (
 }
 
 const listWbBoards = `-- name: ListWbBoards :many
-SELECT id, title, parent_id, is_root, division_id FROM wb_boards
-WHERE deleted_at IS NULL AND NOT division_deleted(division_id) ORDER BY lower(title), id
+SELECT b.id, b.title, b.parent_id, b.is_root, b.division_id FROM wb_boards b
+WHERE b.deleted_at IS NULL AND NOT division_deleted(b.division_id) AND ($1::bool OR b.division_id = ANY($2::bigint[]))
+ORDER BY lower(b.title), b.id
 `
+
+type ListWbBoardsParams struct {
+	SeeAll       bool
+	SeeDivisions []int64
+}
 
 type ListWbBoardsRow struct {
 	ID         pgtype.UUID
@@ -1111,8 +1145,8 @@ type ListWbBoardsRow struct {
 }
 
 // Semua papan hidup untuk pilihan "Pindahkan ke papan"; jumlah papan tim kecil, jadi pohonnya disusun di klien.
-func (q *Queries) ListWbBoards(ctx context.Context) ([]ListWbBoardsRow, error) {
-	rows, err := q.db.Query(ctx, listWbBoards)
+func (q *Queries) ListWbBoards(ctx context.Context, arg ListWbBoardsParams) ([]ListWbBoardsRow, error) {
+	rows, err := q.db.Query(ctx, listWbBoards, arg.SeeAll, arg.SeeDivisions)
 	if err != nil {
 		return nil, err
 	}
@@ -1827,6 +1861,41 @@ func (q *Queries) ListWbExpiredBatches(ctx context.Context, before pgtype.Timest
 	return items, nil
 }
 
+const listWbHomes = `-- name: ListWbHomes :many
+SELECT d.id AS division_id, d.name, b.id AS board_id
+FROM divisions d
+JOIN wb_boards b ON b.division_id = d.id AND b.is_division_home AND b.deleted_at IS NULL
+WHERE d.is_active
+ORDER BY lower(d.name), d.id
+`
+
+type ListWbHomesRow struct {
+	DivisionID int64
+	Name       string
+	BoardID    pgtype.UUID
+}
+
+// Revisi 68: pemilih "Papan divisi lain" untuk yang tidak membuka Hub. Divisi nonaktif tidak ditawarkan.
+func (q *Queries) ListWbHomes(ctx context.Context) ([]ListWbHomesRow, error) {
+	rows, err := q.db.Query(ctx, listWbHomes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListWbHomesRow{}
+	for rows.Next() {
+		var i ListWbHomesRow
+		if err := rows.Scan(&i.DivisionID, &i.Name, &i.BoardID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWbLockedCards = `-- name: ListWbLockedCards :many
 SELECT id FROM wb_cards
 WHERE board_id = $1 AND deleted_at IS NULL AND locked AND id = ANY($2::uuid[])
@@ -1992,9 +2061,14 @@ const listWbTemplates = `-- name: ListWbTemplates :many
 SELECT b.id, b.title, b.parent_id,
        (SELECT count(*) FROM wb_cards k WHERE k.board_id = b.id AND k.deleted_at IS NULL)::bigint AS cards
 FROM wb_boards b
-WHERE b.is_template AND b.deleted_at IS NULL AND NOT division_deleted(b.division_id)
+WHERE b.is_template AND b.deleted_at IS NULL AND NOT division_deleted(b.division_id) AND ($1::bool OR b.division_id = ANY($2::bigint[]))
 ORDER BY lower(b.title), b.id
 `
+
+type ListWbTemplatesParams struct {
+	SeeAll       bool
+	SeeDivisions []int64
+}
 
 type ListWbTemplatesRow struct {
 	ID       pgtype.UUID
@@ -2003,8 +2077,8 @@ type ListWbTemplatesRow struct {
 	Cards    int64
 }
 
-func (q *Queries) ListWbTemplates(ctx context.Context) ([]ListWbTemplatesRow, error) {
-	rows, err := q.db.Query(ctx, listWbTemplates)
+func (q *Queries) ListWbTemplates(ctx context.Context, arg ListWbTemplatesParams) ([]ListWbTemplatesRow, error) {
+	rows, err := q.db.Query(ctx, listWbTemplates, arg.SeeAll, arg.SeeDivisions)
 	if err != nil {
 		return nil, err
 	}
@@ -2035,9 +2109,14 @@ SELECT b.id, b.title, b.parent_id, b.deleted_at, b.deleted_batch, u.name AS dele
 FROM wb_boards b
 JOIN users u ON u.id = b.deleted_by
 LEFT JOIN wb_boards p ON p.id = b.parent_id
-WHERE b.deleted_at IS NOT NULL AND NOT division_deleted(b.division_id)
+WHERE b.deleted_at IS NOT NULL AND NOT division_deleted(b.division_id) AND ($1::bool OR b.division_id = ANY($2::bigint[]))
 ORDER BY b.deleted_at DESC, b.id
 `
+
+type ListWbTrashBoardsParams struct {
+	SeeAll       bool
+	SeeDivisions []int64
+}
 
 type ListWbTrashBoardsRow struct {
 	ID            pgtype.UUID
@@ -2051,8 +2130,8 @@ type ListWbTrashBoardsRow struct {
 	CardCount     int64
 }
 
-func (q *Queries) ListWbTrashBoards(ctx context.Context) ([]ListWbTrashBoardsRow, error) {
-	rows, err := q.db.Query(ctx, listWbTrashBoards)
+func (q *Queries) ListWbTrashBoards(ctx context.Context, arg ListWbTrashBoardsParams) ([]ListWbTrashBoardsRow, error) {
+	rows, err := q.db.Query(ctx, listWbTrashBoards, arg.SeeAll, arg.SeeDivisions)
 	if err != nil {
 		return nil, err
 	}
@@ -2087,9 +2166,14 @@ SELECT c.id, c.kind, c.plain, c.board_id, c.deleted_at, c.deleted_batch, u.name 
 FROM wb_cards c
 JOIN users u ON u.id = c.deleted_by
 JOIN wb_boards b ON b.id = c.board_id
-WHERE c.deleted_at IS NOT NULL AND NOT division_deleted(b.division_id)
+WHERE c.deleted_at IS NOT NULL AND NOT division_deleted(b.division_id) AND ($1::bool OR b.division_id = ANY($2::bigint[]))
 ORDER BY c.deleted_at DESC, c.id
 `
+
+type ListWbTrashCardsParams struct {
+	SeeAll       bool
+	SeeDivisions []int64
+}
 
 type ListWbTrashCardsRow struct {
 	ID            pgtype.UUID
@@ -2103,8 +2187,8 @@ type ListWbTrashCardsRow struct {
 	BoardInTrash  bool
 }
 
-func (q *Queries) ListWbTrashCards(ctx context.Context) ([]ListWbTrashCardsRow, error) {
-	rows, err := q.db.Query(ctx, listWbTrashCards)
+func (q *Queries) ListWbTrashCards(ctx context.Context, arg ListWbTrashCardsParams) ([]ListWbTrashCardsRow, error) {
+	rows, err := q.db.Query(ctx, listWbTrashCards, arg.SeeAll, arg.SeeDivisions)
 	if err != nil {
 		return nil, err
 	}
@@ -2139,8 +2223,13 @@ SELECT n.deleted_batch, n.deleted_at, n.board_id, u.name AS deleted_by_name, b.t
 FROM wb_connectors n
 JOIN users u ON u.id = n.deleted_by
 JOIN wb_boards b ON b.id = n.board_id
-WHERE n.deleted_at IS NOT NULL AND NOT division_deleted(b.division_id)
+WHERE n.deleted_at IS NOT NULL AND NOT division_deleted(b.division_id) AND ($1::bool OR b.division_id = ANY($2::bigint[]))
 `
+
+type ListWbTrashConnectorsParams struct {
+	SeeAll       bool
+	SeeDivisions []int64
+}
 
 type ListWbTrashConnectorsRow struct {
 	DeletedBatch  pgtype.UUID
@@ -2151,8 +2240,8 @@ type ListWbTrashConnectorsRow struct {
 	BoardInTrash  bool
 }
 
-func (q *Queries) ListWbTrashConnectors(ctx context.Context) ([]ListWbTrashConnectorsRow, error) {
-	rows, err := q.db.Query(ctx, listWbTrashConnectors)
+func (q *Queries) ListWbTrashConnectors(ctx context.Context, arg ListWbTrashConnectorsParams) ([]ListWbTrashConnectorsRow, error) {
+	rows, err := q.db.Query(ctx, listWbTrashConnectors, arg.SeeAll, arg.SeeDivisions)
 	if err != nil {
 		return nil, err
 	}
@@ -2546,9 +2635,17 @@ const searchWbBoards = `-- name: SearchWbBoards :many
 SELECT b.id, b.title, b.parent_id
 FROM wb_boards b
 WHERE b.deleted_at IS NULL AND NOT b.is_root AND NOT division_deleted(b.division_id) AND b.title ILIKE '%' || $1::text || '%'
+  -- Revisi 68: hanya papan yang terlihat (divisi sendiri dan izin Whiteboard; Hub dan papan bersama untuk see_all).
+  AND ($2::bool OR b.division_id = ANY($3::bigint[]))
 ORDER BY lower(b.title), b.id
 LIMIT 50
 `
+
+type SearchWbBoardsParams struct {
+	Q            string
+	SeeAll       bool
+	SeeDivisions []int64
+}
 
 type SearchWbBoardsRow struct {
 	ID       pgtype.UUID
@@ -2556,8 +2653,8 @@ type SearchWbBoardsRow struct {
 	ParentID pgtype.UUID
 }
 
-func (q *Queries) SearchWbBoards(ctx context.Context, q_ string) ([]SearchWbBoardsRow, error) {
-	rows, err := q.db.Query(ctx, searchWbBoards, q_)
+func (q *Queries) SearchWbBoards(ctx context.Context, arg SearchWbBoardsParams) ([]SearchWbBoardsRow, error) {
+	rows, err := q.db.Query(ctx, searchWbBoards, arg.Q, arg.SeeAll, arg.SeeDivisions)
 	if err != nil {
 		return nil, err
 	}
@@ -2579,16 +2676,16 @@ func (q *Queries) SearchWbBoards(ctx context.Context, q_ string) ([]SearchWbBoar
 const searchWbCards = `-- name: SearchWbCards :many
 WITH hits AS (
   SELECT c.id FROM wb_cards c
-  WHERE c.deleted_at IS NULL AND c.kind <> 'board' AND c.plain ILIKE '%' || $1::text || '%'
+  WHERE c.deleted_at IS NULL AND c.kind <> 'board' AND c.plain ILIKE '%' || $3::text || '%'
   UNION
   SELECT c.id FROM wb_link_previews lp
   JOIN wb_cards c ON c.kind = 'link' AND c.deleted_at IS NULL AND c.content->>'preview_id' = lp.id::text
-  WHERE lp.title ILIKE '%' || $1::text || '%'
+  WHERE lp.title ILIKE '%' || $3::text || '%'
   UNION
   -- Kartu orang dicari lewat nama terkini penggunanya (revisi 51), karena namanya tidak disalin ke kartu.
   SELECT c.id FROM users u
   JOIN wb_cards c ON c.kind = 'person' AND c.deleted_at IS NULL AND (c.content->>'user_id')::bigint = u.id
-  WHERE u.deleted_at IS NULL AND u.name ILIKE '%' || $1::text || '%'
+  WHERE u.deleted_at IS NULL AND u.name ILIKE '%' || $3::text || '%'
 )
 SELECT c.id, c.board_id, c.kind,
        (CASE WHEN c.kind = 'person' THEN coalesce(pu.name, '') ELSE c.plain END)::text AS plain,
@@ -2596,11 +2693,18 @@ SELECT c.id, c.board_id, c.kind,
 FROM hits
 JOIN wb_cards c ON c.id = hits.id
 JOIN wb_boards b ON b.id = c.board_id AND b.deleted_at IS NULL AND NOT division_deleted(b.division_id)
+  AND ($1::bool OR b.division_id = ANY($2::bigint[]))
 LEFT JOIN wb_link_previews lp ON c.kind = 'link' AND lp.id = nullif(c.content->>'preview_id', '')::uuid
 LEFT JOIN users pu ON c.kind = 'person' AND pu.id = (c.content->>'user_id')::bigint
 ORDER BY c.updated_at DESC, c.id
 LIMIT 50
 `
+
+type SearchWbCardsParams struct {
+	SeeAll       bool
+	SeeDivisions []int64
+	Q            string
+}
 
 type SearchWbCardsRow struct {
 	ID           pgtype.UUID
@@ -2612,8 +2716,8 @@ type SearchWbCardsRow struct {
 
 // Isi kartu (plain memuat teks catatan, judul, checklist, tabel, keterangan atau nama berkas, URL tautan) lewat
 // indeks trigram, ditambah judul pratinjau tautan. Dua cabang UNION supaya cabang plain tetap memakai indeksnya.
-func (q *Queries) SearchWbCards(ctx context.Context, q_ string) ([]SearchWbCardsRow, error) {
-	rows, err := q.db.Query(ctx, searchWbCards, q_)
+func (q *Queries) SearchWbCards(ctx context.Context, arg SearchWbCardsParams) ([]SearchWbCardsRow, error) {
+	rows, err := q.db.Query(ctx, searchWbCards, arg.SeeAll, arg.SeeDivisions, arg.Q)
 	if err != nil {
 		return nil, err
 	}
@@ -3075,6 +3179,30 @@ func (q *Queries) WbCardsBottom(ctx context.Context, boardID pgtype.UUID) (float
 	var column_1 float64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const wbFileVisible = `-- name: WbFileVisible :one
+SELECT (EXISTS (SELECT 1 FROM wb_cards c JOIN wb_boards b ON b.id = c.board_id
+                WHERE c.file_id = $1 AND ($2::bool OR b.division_id = ANY($3::bigint[])))
+     OR EXISTS (SELECT 1 FROM wb_link_previews p
+                JOIN wb_cards c ON c.kind = 'link' AND c.content->>'preview_id' = p.id::text
+                JOIN wb_boards b ON b.id = c.board_id
+                WHERE p.image_file_id = $1 AND ($2::bool OR b.division_id = ANY($3::bigint[]))))::bool AS visible
+`
+
+type WbFileVisibleParams struct {
+	ID           pgtype.UUID
+	SeeAll       bool
+	SeeDivisions []int64
+}
+
+// Revisi 68 (menutup temuan L4): berkas hanya terbuka bila dipakai kartu (termasuk di Tempat sampah) di papan yang
+// terlihat, atau menjadi gambar pratinjau kartu tautan di papan yang terlihat.
+func (q *Queries) WbFileVisible(ctx context.Context, arg WbFileVisibleParams) (bool, error) {
+	row := q.db.QueryRow(ctx, wbFileVisible, arg.ID, arg.SeeAll, arg.SeeDivisions)
+	var visible bool
+	err := row.Scan(&visible)
+	return visible, err
 }
 
 const wbSubtreeDepth = `-- name: WbSubtreeDepth :one

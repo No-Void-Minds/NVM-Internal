@@ -66,7 +66,7 @@ func TestWbUrutanGaris(t *testing.T) {
 	if _, err := f.svc.SetTemplate(ctx, f.rina, b, true); err != nil {
 		t.Fatal(err)
 	}
-	cp, err := f.svc.FromTemplate(ctx, f.rina, RootID, TemplateInput{TemplateID: b, X: 500, W: 200, H: 120})
+	cp, err := f.svc.FromTemplate(ctx, f.rina, f.root, TemplateInput{TemplateID: b, X: 500, W: 200, H: 120})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -145,7 +145,7 @@ type InsertStaleRemindersParams struct {
 
 type InsertStaleRemindersRow struct {
 	UserID int64
-	TaskID string
+	TaskID pgtype.Text
 }
 
 // Pengingat task terbengkalai (revisi 64 N4, docs/notifikasi.md bagian 7). "Tanpa perubahan" berarti tidak ada baris
@@ -178,31 +178,48 @@ func (q *Queries) InsertStaleReminders(ctx context.Context, arg InsertStaleRemin
 }
 
 const listNotifications = `-- name: ListNotifications :many
-SELECT n.id, n.kind, n.task_id, t.title AS task_title, t.is_deleted AS task_deleted, n.subtask_id,
-       st.title AS subtask_title, actor.name AS actor_name, n.created_at, n.read_at,
+SELECT n.id, n.kind, n.task_id, coalesce(t.title, '')::text AS task_title, coalesce(t.is_deleted, false)::bool AS task_deleted,
+       n.subtask_id, st.title AS subtask_title, actor.name AS actor_name, n.created_at, n.read_at,
        t.division_id AS task_division_id, t.requested_by AS task_requested_by,
+       -- Revisi 68 P4: penyetuju PIC pinjaman membaca judul task yang ia putuskan walau belum bisa melihat task-nya.
+       (t.id IS NULL OR n.borrow_id IS NOT NULL OR $1::bool OR task_visible(t.id, t.division_id, t.requested_by, $2::bigint,
+         $3::bigint[], $4::bigint))::bool AS task_visible,
        n.request_id, r.kind AS request_kind, r.status AS request_status, r.reason AS request_reason,
-       r.resolve_note AS request_resolve_note
+       r.resolve_note AS request_resolve_note,
+       n.access_request_id, ar.kind AS access_kind, ar.status AS access_status, ar.until AS access_until,
+       ar.reject_note AS access_reject_note, ar.division_id AS access_division_id, ad.name AS access_division_name,
+       ar.requester_id AS access_requester_id,
+       n.borrow_id, b.status AS borrow_status, b.reject_note AS borrow_reject_note, bu.name AS borrow_user_name,
+       b.division_id AS borrow_division_id, bd.name AS borrow_division_name, td.name AS task_division_name
 FROM notifications n
-JOIN tasks t ON t.id = n.task_id
+LEFT JOIN tasks t ON t.id = n.task_id
 LEFT JOIN task_requests r ON r.id = n.request_id
 LEFT JOIN task_subtasks st ON st.id = n.subtask_id
 LEFT JOIN users actor ON actor.id = n.actor_id
-WHERE n.user_id = $1 AND ($2::bigint IS NULL OR n.id < $2::bigint)
+LEFT JOIN access_requests ar ON ar.id = n.access_request_id
+LEFT JOIN divisions ad ON ad.id = ar.division_id
+LEFT JOIN pic_borrows b ON b.id = n.borrow_id
+LEFT JOIN users bu ON bu.id = b.user_id
+LEFT JOIN divisions bd ON bd.id = b.division_id
+LEFT JOIN divisions td ON td.id = t.division_id
+WHERE n.user_id = $2 AND ($5::bigint IS NULL OR n.id < $5::bigint)
 ORDER BY n.id DESC
-LIMIT $3
+LIMIT $6
 `
 
 type ListNotificationsParams struct {
-	UserID int64
-	Before pgtype.Int8
-	Lim    int32
+	SeeAll       bool
+	UserID       int64
+	SeeDivisions []int64
+	LeadDivision pgtype.Int8
+	Before       pgtype.Int8
+	Lim          int32
 }
 
 type ListNotificationsRow struct {
 	ID                 int64
 	Kind               string
-	TaskID             string
+	TaskID             pgtype.Text
 	TaskTitle          string
 	TaskDeleted        bool
 	SubtaskID          pgtype.Int8
@@ -210,17 +227,42 @@ type ListNotificationsRow struct {
 	ActorName          pgtype.Text
 	CreatedAt          pgtype.Timestamptz
 	ReadAt             pgtype.Timestamptz
-	TaskDivisionID     int64
-	TaskRequestedBy    int64
+	TaskDivisionID     pgtype.Int8
+	TaskRequestedBy    pgtype.Int8
+	TaskVisible        bool
 	RequestID          pgtype.Int8
 	RequestKind        pgtype.Text
 	RequestStatus      pgtype.Text
 	RequestReason      pgtype.Text
 	RequestResolveNote pgtype.Text
+	AccessRequestID    pgtype.Int8
+	AccessKind         pgtype.Text
+	AccessStatus       pgtype.Text
+	AccessUntil        pgtype.Timestamptz
+	AccessRejectNote   pgtype.Text
+	AccessDivisionID   pgtype.Int8
+	AccessDivisionName pgtype.Text
+	AccessRequesterID  pgtype.Int8
+	BorrowID           pgtype.Int8
+	BorrowStatus       pgtype.Text
+	BorrowRejectNote   pgtype.Text
+	BorrowUserName     pgtype.Text
+	BorrowDivisionID   pgtype.Int8
+	BorrowDivisionName pgtype.Text
+	TaskDivisionName   pgtype.Text
 }
 
+// Revisi 68: notifikasi akses tidak punya task; judul task yang tidak lagi terlihat (izin habis, PIC dilepas) tidak
+// dikirim, ditandai task_visible.
 func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsParams) ([]ListNotificationsRow, error) {
-	rows, err := q.db.Query(ctx, listNotifications, arg.UserID, arg.Before, arg.Lim)
+	rows, err := q.db.Query(ctx, listNotifications,
+		arg.SeeAll,
+		arg.UserID,
+		arg.SeeDivisions,
+		arg.LeadDivision,
+		arg.Before,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -241,11 +283,27 @@ func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsPa
 			&i.ReadAt,
 			&i.TaskDivisionID,
 			&i.TaskRequestedBy,
+			&i.TaskVisible,
 			&i.RequestID,
 			&i.RequestKind,
 			&i.RequestStatus,
 			&i.RequestReason,
 			&i.RequestResolveNote,
+			&i.AccessRequestID,
+			&i.AccessKind,
+			&i.AccessStatus,
+			&i.AccessUntil,
+			&i.AccessRejectNote,
+			&i.AccessDivisionID,
+			&i.AccessDivisionName,
+			&i.AccessRequesterID,
+			&i.BorrowID,
+			&i.BorrowStatus,
+			&i.BorrowRejectNote,
+			&i.BorrowUserName,
+			&i.BorrowDivisionID,
+			&i.BorrowDivisionName,
+			&i.TaskDivisionName,
 		); err != nil {
 			return nil, err
 		}

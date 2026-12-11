@@ -47,7 +47,7 @@ func (s *Server) wbUpload(c *gin.Context) {
 		return
 	}
 	defer func() { _ = part.Close() }()
-	card, err := s.whiteboard.Upload(c.Request.Context(), wbActor(c), c.Param("id"), in, part.FileName(), part)
+	card, err := s.whiteboard.Upload(c.Request.Context(), s.wbActor(c), c.Param("id"), in, part.FileName(), part)
 	var tooBig *http.MaxBytesError
 	if errors.As(err, &tooBig) {
 		err = whiteboard.ErrTooLarge
@@ -79,7 +79,7 @@ func (s *Server) wbReplaceFile(c *gin.Context) {
 		return
 	}
 	defer func() { _ = part.Close() }()
-	card, old, err := s.whiteboard.ReplaceFile(c.Request.Context(), wbActor(c), c.Param("id"), c.Param("cardId"), part.FileName(), part)
+	card, old, err := s.whiteboard.ReplaceFile(c.Request.Context(), s.wbActor(c), c.Param("id"), c.Param("cardId"), part.FileName(), part)
 	var tooBig *http.MaxBytesError
 	if errors.As(err, &tooBig) {
 		err = whiteboard.ErrTooLarge
@@ -96,7 +96,7 @@ func (s *Server) wbReplaceFile(c *gin.Context) {
 // tidak pernah dipakai ulang untuk isi lain, jadi boleh di-cache peramban.
 func (s *Server) wbFile(c *gin.Context) {
 	thumb := c.Query("thumb") == "1"
-	row, f, err := s.whiteboard.OpenFile(c.Request.Context(), c.Param("fileId"), thumb)
+	row, f, err := s.whiteboard.OpenFile(c.Request.Context(), s.wbActor(c), c.Param("fileId"), thumb)
 	if err != nil {
 		s.writeWbError(c, err)
 		return
@@ -130,7 +130,7 @@ func (s *Server) wbPreview(c *gin.Context) {
 	if !bindJSON(c, &in) {
 		return
 	}
-	out, err := s.whiteboard.Preview(c.Request.Context(), wbActor(c), in.URL)
+	out, err := s.whiteboard.Preview(c.Request.Context(), s.wbActor(c), in.URL)
 	if err != nil {
 		s.writeWbError(c, err)
 		return
@@ -143,7 +143,7 @@ func (s *Server) wbTable(c *gin.Context) {
 	if !bindJSON(c, &op) || s.wbLocked(c, c.Param("cardId")) {
 		return
 	}
-	card, err := s.whiteboard.Table(c.Request.Context(), wbActor(c), c.Param("id"), c.Param("cardId"), op)
+	card, err := s.whiteboard.Table(c.Request.Context(), s.wbActor(c), c.Param("id"), c.Param("cardId"), op)
 	if err != nil {
 		s.writeWbError(c, err)
 		return
@@ -160,7 +160,7 @@ func (s *Server) wbCreateDrawing(c *gin.Context) {
 	if !bindJSON(c, &in) {
 		return
 	}
-	card, err := s.whiteboard.CreateDrawing(c.Request.Context(), wbActor(c), c.Param("id"), in.ID, in.Stroke)
+	card, err := s.whiteboard.CreateDrawing(c.Request.Context(), s.wbActor(c), c.Param("id"), in.ID, in.Stroke)
 	if err != nil {
 		s.writeWbError(c, err)
 		return
@@ -175,7 +175,7 @@ func (s *Server) wbDrawing(c *gin.Context) {
 	if !bindJSON(c, &op) || s.wbLocked(c, c.Param("cardId")) {
 		return
 	}
-	card, err := s.whiteboard.Drawing(c.Request.Context(), wbActor(c), c.Param("id"), c.Param("cardId"), op)
+	card, err := s.whiteboard.Drawing(c.Request.Context(), s.wbActor(c), c.Param("id"), c.Param("cardId"), op)
 	if err != nil {
 		s.writeWbError(c, err)
 		return
@@ -185,12 +185,21 @@ func (s *Server) wbDrawing(c *gin.Context) {
 }
 
 func (s *Server) wbBoards(c *gin.Context) {
-	out, err := s.whiteboard.Boards(c.Request.Context(), wbActor(c))
+	out, err := s.whiteboard.Boards(c.Request.Context(), s.wbActor(c))
 	if err != nil {
 		s.writeWbError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"boards": out})
+}
+
+func (s *Server) wbHomes(c *gin.Context) {
+	out, err := s.whiteboard.Homes(c.Request.Context(), s.wbActor(c))
+	if err != nil {
+		s.writeWbError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"homes": out})
 }
 
 func (s *Server) wbMove(c *gin.Context) {
@@ -201,7 +210,7 @@ func (s *Server) wbMove(c *gin.Context) {
 	if !bindJSON(c, &req) || s.wbLocked(c, req.IDs...) {
 		return
 	}
-	out, err := s.whiteboard.MoveCards(c.Request.Context(), wbActor(c), c.Param("id"), req.IDs, req.To)
+	out, err := s.whiteboard.MoveCards(c.Request.Context(), s.wbActor(c), c.Param("id"), req.IDs, req.To)
 	if err != nil {
 		s.writeWbError(c, err)
 		return
@@ -215,7 +224,7 @@ func (s *Server) wbCreateConnector(c *gin.Context) {
 	if !bindJSON(c, &in) {
 		return
 	}
-	out, err := s.whiteboard.CreateConnector(c.Request.Context(), wbActor(c), c.Param("id"), in)
+	out, err := s.whiteboard.CreateConnector(c.Request.Context(), s.wbActor(c), c.Param("id"), in)
 	if err != nil {
 		s.writeWbError(c, err)
 		return
@@ -229,7 +238,7 @@ func (s *Server) wbUpdateConnector(c *gin.Context) {
 	if !bindJSON(c, &in) {
 		return
 	}
-	out, err := s.whiteboard.UpdateConnector(c.Request.Context(), wbActor(c), c.Param("id"), c.Param("connectorId"), in)
+	out, err := s.whiteboard.UpdateConnector(c.Request.Context(), s.wbActor(c), c.Param("id"), c.Param("connectorId"), in)
 	if err != nil {
 		s.writeWbError(c, err)
 		return
@@ -240,12 +249,12 @@ func (s *Server) wbUpdateConnector(c *gin.Context) {
 
 func (s *Server) wbDeleteConnector(c *gin.Context) {
 	ctx := c.Request.Context()
-	board, err := s.whiteboard.ResolveBoard(ctx, wbActor(c), c.Param("id"))
+	board, err := s.whiteboard.ResolveBoard(ctx, s.wbActor(c), c.Param("id"))
 	if err != nil {
 		s.writeWbError(c, err)
 		return
 	}
-	batch, err := s.whiteboard.DeleteConnector(ctx, wbActor(c), board, c.Param("connectorId"))
+	batch, err := s.whiteboard.DeleteConnector(ctx, s.wbActor(c), board, c.Param("connectorId"))
 	if err != nil {
 		s.writeWbError(c, err)
 		return
@@ -255,12 +264,12 @@ func (s *Server) wbDeleteConnector(c *gin.Context) {
 }
 
 func (s *Server) wbComments(c *gin.Context) {
-	out, err := s.whiteboard.Comments(c.Request.Context(), wbActor(c), c.Param("id"), c.Param("cardId"))
+	out, err := s.whiteboard.Comments(c.Request.Context(), s.wbActor(c), c.Param("id"), c.Param("cardId"))
 	if err != nil {
 		s.writeWbError(c, err)
 		return
 	}
-	mod, err := s.whiteboard.CanModerate(c.Request.Context(), wbActor(c), c.Param("id"))
+	mod, err := s.whiteboard.CanModerate(c.Request.Context(), s.wbActor(c), c.Param("id"))
 	if err != nil {
 		s.writeWbError(c, err)
 		return
@@ -275,7 +284,7 @@ func (s *Server) wbAddComment(c *gin.Context) {
 	if !bindJSON(c, &in) {
 		return
 	}
-	card, err := s.whiteboard.AddComment(c.Request.Context(), wbActor(c), c.Param("id"), c.Param("cardId"), in.Body)
+	card, err := s.whiteboard.AddComment(c.Request.Context(), s.wbActor(c), c.Param("id"), c.Param("cardId"), in.Body)
 	s.wbCommentDone(c, card, err, http.StatusCreated)
 }
 
@@ -286,12 +295,12 @@ func (s *Server) wbEditComment(c *gin.Context) {
 	if !bindJSON(c, &in) {
 		return
 	}
-	card, err := s.whiteboard.EditComment(c.Request.Context(), wbActor(c), c.Param("commentId"), in.Body)
+	card, err := s.whiteboard.EditComment(c.Request.Context(), s.wbActor(c), c.Param("commentId"), in.Body)
 	s.wbCommentDone(c, card, err, http.StatusOK)
 }
 
 func (s *Server) wbDeleteComment(c *gin.Context) {
-	card, err := s.whiteboard.DeleteComment(c.Request.Context(), wbActor(c), c.Param("commentId"))
+	card, err := s.whiteboard.DeleteComment(c.Request.Context(), s.wbActor(c), c.Param("commentId"))
 	s.wbCommentDone(c, card, err, http.StatusOK)
 }
 

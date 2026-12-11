@@ -129,7 +129,7 @@ try {
       expect(cut.length === 0, `${W} label bar bawah tidak terpotong`, cut.join(","));
     } else {
       const top = (await p.getByRole("navigation", { name: "Navigasi utama" }).first().innerText()).replace(/\s+/g, " ");
-      expect(/Timeline Task Aktivitas Whiteboard Arsip/.test(top), `${W} menu atas tetap lengkap`, top);
+      expect(/Timeline Task Aktivitas Whiteboard Akses Arsip/.test(top), `${W} menu atas tetap lengkap`, top);
     }
     expect(logoReq.includes("nvm-logo-2x.png") && !logoReq.includes("nvm-logo.png"), `${W} logo kecil`, logoReq.join(","));
 
@@ -202,7 +202,7 @@ try {
     expect(labels.join(",") === "Timeline,Task,Aktivitas,Whiteboard,Lainnya", "Staf bar bawah", labels.join(","));
     await p.locator(".bar-bawah").getByRole("button", { name: "Lainnya" }).click();
     const more = (await p.locator("#menu-lainnya ul").first().getByRole("link").allInnerTexts()).map((t) => t.trim());
-    expect(more.join(",") === "Arsip,Profil", "Staf menu Lainnya", more.join(","));
+    expect(more.join(",") === "Akses,Arsip,Profil", "Staf menu Lainnya", more.join(","));
     await ctx.close();
   }
 

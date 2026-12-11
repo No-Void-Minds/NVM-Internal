@@ -163,7 +163,7 @@ func TestSoftDelete(t *testing.T) {
 	if _, err := f.svc.Get(ctx, id); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("task terhapus masih bisa dibuka: err %v", err)
 	}
-	rows, _ := f.svc.List(ctx, nil)
+	rows, _ := f.svc.List(ctx, Viewer{All: true}, nil)
 	if len(rows) != 0 {
 		t.Fatal("task terhapus masih muncul di daftar")
 	}

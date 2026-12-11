@@ -9,8 +9,11 @@ const props = defineProps<{
   names: Map<number, string>
   // Dipakai di label tombol supaya pembaca layar tahu ini PIC untuk sub task yang mana, mis. "sub task 2".
   subject: string
-  // Revisi 63 O2: divisi task. PIC terpilih dari divisi lain (data lama) diberi tanda "beda divisi".
+  // Revisi 63 O2: divisi task. Revisi 68 P4: calon dari divisi lain boleh dipilih dan menunggu persetujuan Manajernya.
   division?: number | null
+  // PIC aktif yang sudah tersimpan (tidak perlu persetujuan lagi) dan PIC pinjaman yang masih menunggu (id ke divisi).
+  active?: number[]
+  pending?: Map<number, string>
 }>()
 const picked = defineModel<number[]>({ required: true })
 
@@ -27,17 +30,44 @@ const chips = computed(() =>
     name: props.names.get(id) ?? `Akun #${id}`,
     avatarId: byId.value.get(id)?.avatar_id ?? null,
     active: byId.value.has(id),
-    other: otherDivision(byId.value.get(id)),
+    note: chipNote(id),
   })),
 )
 function otherDivision(u: PicCandidate | undefined): boolean {
   return !!u && !!props.division && !u.is_service && u.division_id !== props.division
 }
-const filtered = computed(() => {
+function chipNote(id: number): string {
+  const pending = props.pending?.get(id)
+  if (pending) return `menunggu persetujuan ${pending}`
+  const u = byId.value.get(id)
+  if (!otherDivision(u)) return ''
+  return props.active?.includes(id)
+    ? `divisi ${u!.division_name}`
+    : `perlu persetujuan Manajer ${u!.division_name}`
+}
+// Dikelompokkan per divisi, divisi task paling atas, supaya calon dari divisi lain jelas butuh persetujuan.
+const groups = computed(() => {
   const q = query.value.trim().toLowerCase()
-  if (!q) return props.candidates
-  return props.candidates.filter(
-    (u) => u.name.toLowerCase().includes(q) || u.division_name.toLowerCase().includes(q),
+  const list = q
+    ? props.candidates.filter(
+        (u) => u.name.toLowerCase().includes(q) || u.division_name.toLowerCase().includes(q),
+      )
+    : props.candidates
+  const byDivision = new Map<string, { key: string; title: string; other: boolean; people: PicCandidate[] }>()
+  for (const u of list) {
+    const other = otherDivision(u)
+    const key = other ? `d${u.division_id}` : 'own'
+    if (!byDivision.has(key))
+      byDivision.set(key, {
+        key,
+        title: other ? `Divisi ${u.division_name}, perlu persetujuan Manajernya` : 'Divisi task ini',
+        other,
+        people: [],
+      })
+    byDivision.get(key)!.people.push(u)
+  }
+  return [...byDivision.values()].sort((a, b) =>
+    a.other === b.other ? a.title.localeCompare(b.title) : a.other ? 1 : -1,
   )
 })
 
@@ -83,7 +113,7 @@ const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-
           <UserAvatar :user-id="c.id" :name="c.name" :avatar-id="c.avatarId" size="sm" decorative />
           <span
             >{{ c.name }}<span v-if="!c.active" class="text-ink-muted"> (tidak aktif)</span
-            ><span v-if="c.other" class="text-ink-muted"> (beda divisi)</span></span
+            ><span v-if="c.note" class="text-ink-muted"> ({{ c.note }})</span></span
           >
           <AiBadge :user-id="c.id" />
           <svg
@@ -141,24 +171,35 @@ const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-
           @keydown.enter.prevent
         />
       </div>
-      <ul v-if="filtered.length" class="max-h-56 divide-y divide-line overflow-y-auto">
-        <li v-for="u in filtered" :key="u.id">
-          <label class="flex min-h-11 cursor-pointer items-center gap-3 px-3 hover:bg-canvas">
-            <input
-              type="checkbox"
-              class="size-5 accent-mark"
-              :checked="picked.includes(u.id)"
-              @change="toggle(u.id)"
-            />
-            <UserAvatar :user-id="u.id" :name="u.name" :avatar-id="u.avatar_id" size="sm" decorative />
-            <span class="min-w-0 flex-1">{{ u.name }} <AiBadge :user-id="u.id" class="align-middle" /></span>
-            <span class="text-sm text-ink-muted">{{ u.division_name || 'Tanpa divisi' }}</span>
-          </label>
-        </li>
-      </ul>
+      <div v-if="groups.length" class="max-h-72 overflow-y-auto">
+        <div v-for="g in groups" :key="g.key">
+          <p :id="`${uid}-${g.key}`" class="border-b border-line bg-canvas px-3 py-1.5 text-sm font-medium">
+            {{ g.title }}
+          </p>
+          <ul class="divide-y divide-line" :aria-labelledby="`${uid}-${g.key}`">
+            <li v-for="u in g.people" :key="u.id">
+              <label class="flex min-h-11 cursor-pointer items-center gap-3 px-3 hover:bg-canvas">
+                <input
+                  type="checkbox"
+                  class="size-5 accent-mark"
+                  :checked="picked.includes(u.id)"
+                  @change="toggle(u.id)"
+                />
+                <UserAvatar :user-id="u.id" :name="u.name" :avatar-id="u.avatar_id" size="sm" decorative />
+                <span class="min-w-0 flex-1"
+                  >{{ u.name }} <AiBadge :user-id="u.id" class="align-middle"
+                /></span>
+                <span class="text-sm text-ink-muted">{{ u.division_name || 'Tanpa divisi' }}</span>
+              </label>
+            </li>
+          </ul>
+        </div>
+      </div>
       <p v-else class="p-3 text-sm text-ink-muted">
         {{
-          candidates.length ? 'Tidak ada akun yang cocok.' : 'Belum ada akun Staf atau Manajer yang aktif.'
+          candidates.length
+            ? 'Tidak ada akun yang cocok.'
+            : 'Belum ada akun Staf, SPV, atau Manajer yang aktif.'
         }}
       </p>
     </div>

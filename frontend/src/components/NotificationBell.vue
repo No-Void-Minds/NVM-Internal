@@ -13,6 +13,8 @@ import {
 } from '../api/notifications'
 import { ApiError } from '../api/client'
 import { rejectTaskRequest } from '../api/tasks'
+import { accessKindLabel, approveAccess, approveBorrow, rejectAccess, rejectBorrow } from '../api/akses'
+import { untilShort } from '../utils/akses'
 import { unreadNotifications, useTaskLive } from '../utils/taskLive'
 import { formatDateTime } from '../utils/format'
 import { usePhone } from '../composables/usePhone'
@@ -154,7 +156,41 @@ async function markRead(n: NotificationItem, from?: Event) {
 async function openTask(n: NotificationItem) {
   await markRead(n)
   close(false)
-  router.push({ name: 'task-detail', params: { id: n.task_id } })
+  // Revisi 68 P4: penyetuju PIC pinjaman belum bisa membuka task-nya, jadi permintaannya dibuka di halaman Akses.
+  if (n.access || n.kind === 'borrow_request') router.push('/akses')
+  else router.push({ name: 'task-detail', params: { id: n.task_id } })
+}
+
+// Item yang tidak bisa dibuka: task terhapus atau task divisi lain yang tidak lagi terlihat.
+function inert(n: NotificationItem): boolean {
+  if (n.kind === 'borrow_request') return false
+  return !n.access && (n.task_deleted || n.task_hidden)
+}
+
+function heading(n: NotificationItem): string {
+  if (n.access) return `Akses ${accessKindLabel[n.access.kind]} ${n.access.division.name}`
+  return n.task_hidden ? 'Task divisi lain' : `${n.task_id} ${n.task_title}`
+}
+
+// Revisi 68: Setujui izin lihat langsung dari lonceng, seperti Tolak permintaan task di revisi 64.
+// Revisi 68 P4: PIC pinjaman juga. approving menyimpan id notifikasi, karena id izin dan id pinjaman bisa sama.
+const approving = ref(0)
+async function approve(n: NotificationItem) {
+  const target = n.access ?? n.borrow
+  if (!target) return
+  actionError.value = ''
+  approving.value = n.id
+  try {
+    await (n.access ? approveAccess(target.id) : approveBorrow(target.id))
+    target.status = 'approved'
+    target.can_decide = false
+    await markRead(n)
+    panel.value?.querySelector<HTMLElement>('h2')?.focus()
+  } catch (e) {
+    actionError.value = message(e)
+  } finally {
+    approving.value = 0
+  }
 }
 
 async function markAll() {
@@ -181,7 +217,7 @@ function startReject(n: NotificationItem) {
 }
 async function submitReject() {
   const n = rejecting.value
-  if (!n?.request) return
+  if (!n?.request && !n?.access && !n?.borrow) return
   const reason = rejectReason.value.trim()
   if (!reason) {
     rejectError.value = 'Tulis alasan penolakan.'
@@ -189,9 +225,19 @@ async function submitReject() {
   }
   rejectBusy.value = true
   try {
-    await rejectTaskRequest(n.task_id, n.request.id, reason)
-    n.request.status = 'rejected'
-    n.request.can_resolve = false
+    if (n.access) {
+      await rejectAccess(n.access.id, reason)
+      n.access.status = 'rejected'
+      n.access.can_decide = false
+    } else if (n.borrow) {
+      await rejectBorrow(n.borrow.id, reason)
+      n.borrow.status = 'rejected'
+      n.borrow.can_decide = false
+    } else if (n.request) {
+      await rejectTaskRequest(n.task_id, n.request.id, reason)
+      n.request.status = 'rejected'
+      n.request.can_resolve = false
+    }
     rejecting.value = null
     await markRead(n)
     panel.value?.querySelector<HTMLElement>('h2')?.focus()
@@ -214,7 +260,33 @@ const requestState: Record<string, string> = {
   closed: 'Ditutup karena task Completed.',
 }
 
+const accessDone: Record<string, string> = {
+  approved: 'Sudah disetujui.',
+  rejected: 'Sudah ditolak.',
+  cancelled: 'Dibatalkan peminta.',
+  revoked: 'Sudah dicabut.',
+  void: 'Gugur karena peminta pindah divisi.',
+}
+
+const borrowDone: Record<string, string> = {
+  approved: 'Sudah disetujui.',
+  rejected: 'Sudah ditolak.',
+  withdrawn: 'Ditarik pembuat task.',
+}
+
 function requestLine(n: NotificationItem): string {
+  const b = n.borrow
+  if (b) {
+    if (n.kind === 'borrow_rejected') return b.reject_note ? `Alasan penolakan: ${b.reject_note}` : ''
+    if (n.kind === 'borrow_request' && b.status !== 'pending') return borrowDone[b.status] ?? ''
+    return ''
+  }
+  const a = n.access
+  if (a) {
+    if (n.kind === 'access_rejected') return a.reject_note ? `Alasan penolakan: ${a.reject_note}` : ''
+    if (n.kind === 'access_request' && a.status !== 'pending') return accessDone[a.status] ?? ''
+    return ''
+  }
   const r = n.request
   if (!r) return ''
   if (n.kind === 'request_rejected') return r.resolve_note ? `Alasan penolakan: ${r.resolve_note}` : ''
@@ -226,6 +298,36 @@ function requestLine(n: NotificationItem): string {
 
 function describe(n: NotificationItem): string {
   const who = n.actor_name ?? 'Sistem'
+  if (n.task_hidden && !n.access) return 'Task ini di divisi lain dan tidak lagi bisa kamu lihat.'
+  const a = n.access
+  if (a) {
+    const what = `${accessKindLabel[a.kind]} ${a.division.name}`
+    const until = untilShort(a.until)
+    switch (n.kind) {
+      case 'access_request':
+        return `${who} minta melihat ${accessKindLabel[a.kind]} timmu sampai ${until}.`
+      case 'access_approved':
+        return `Kamu bisa melihat ${what} sampai ${until}.`
+      case 'access_rejected':
+        return `${who} menolak permintaan lihat ${what}.`
+      case 'access_revoked':
+        return `${who} mencabut akses lihat ${what}.`
+      case 'access_expiring':
+        return `Akses lihat ${what} berakhir ${until}, 23.59 WIB.`
+    }
+  }
+  const b = n.borrow
+  if (b) {
+    const where = n.subtask_title ? `sub task "${n.subtask_title}"` : 'task ini'
+    switch (n.kind) {
+      case 'borrow_request':
+        return `${who} dari tim ${b.task_division} meminta ${b.user} menjadi PIC ${where}.`
+      case 'borrow_approved':
+        return `${who} menyetujui ${b.user} (${b.division.name}) menjadi PIC ${where}.`
+      case 'borrow_rejected':
+        return `${who} menolak ${b.user} (${b.division.name}) menjadi PIC ${where}.`
+    }
+  }
   switch (n.kind) {
     case 'pic_task':
       return `${who} menjadikanmu PIC task ini.`
@@ -357,11 +459,11 @@ function describe(n: NotificationItem): string {
               data-testid="notif-item"
             >
               <component
-                :is="n.task_deleted ? 'div' : 'button'"
-                :type="n.task_deleted ? undefined : 'button'"
+                :is="inert(n) ? 'div' : 'button'"
+                :type="inert(n) ? undefined : 'button'"
                 class="flex min-h-11 min-w-0 flex-1 items-start gap-3 px-4 py-3 text-left"
-                :class="n.task_deleted ? '' : 'hover:bg-canvas'"
-                @click="n.task_deleted ? undefined : openTask(n)"
+                :class="inert(n) ? '' : 'hover:bg-canvas'"
+                @click="inert(n) ? undefined : openTask(n)"
               >
                 <span
                   aria-hidden="true"
@@ -371,12 +473,15 @@ function describe(n: NotificationItem): string {
                 <span class="min-w-0 flex-1">
                   <span v-if="!n.read" class="sr-only">Belum dibaca. </span>
                   <span class="block text-sm break-words" :class="n.read ? '' : 'font-semibold'">
-                    {{ n.task_id }} {{ n.task_title }}
+                    {{ heading(n) }}
                   </span>
                   <span class="block text-sm break-words text-ink-muted">
-                    {{ n.task_deleted ? 'Task sudah dihapus.' : describe(n) }}
+                    {{ n.task_deleted && !n.access ? 'Task sudah dihapus.' : describe(n) }}
                   </span>
-                  <span v-if="!n.task_deleted && requestLine(n)" class="block text-sm break-words">
+                  <span
+                    v-if="(n.access || !n.task_deleted) && requestLine(n)"
+                    class="block text-sm break-words"
+                  >
                     {{ requestLine(n) }}
                   </span>
                   <span class="block text-xs text-ink-muted">{{ formatDateTime(n.created_at) }}</span>
@@ -386,7 +491,7 @@ function describe(n: NotificationItem): string {
                 v-if="!n.read"
                 type="button"
                 class="inline-flex size-11 shrink-0 items-center justify-center rounded-card text-ink-muted hover:bg-canvas hover:text-ink"
-                :aria-label="`Tandai dibaca: ${n.task_id}`"
+                :aria-label="`Tandai dibaca: ${heading(n)}`"
                 @click="markRead(n, $event)"
               >
                 <svg
@@ -402,6 +507,26 @@ function describe(n: NotificationItem): string {
                   <path d="M5 12l5 5L20 7" />
                 </svg>
               </button>
+              <div
+                v-if="n.access?.can_decide || n.borrow?.can_decide"
+                class="flex w-full flex-wrap gap-2 pb-3 pl-9"
+              >
+                <button
+                  type="button"
+                  class="inline-flex min-h-11 items-center rounded-card bg-accent px-3 text-sm font-medium text-on-accent hover:bg-accent-hover disabled:opacity-60"
+                  :disabled="approving === n.id"
+                  @click="approve(n)"
+                >
+                  Setujui
+                </button>
+                <button
+                  type="button"
+                  class="inline-flex min-h-11 items-center rounded-card border border-line px-3 text-sm font-medium hover:bg-canvas"
+                  @click="startReject(n)"
+                >
+                  Tolak
+                </button>
+              </div>
               <div v-if="n.request?.can_resolve" class="w-full pb-3 pl-9">
                 <button
                   type="button"
@@ -447,7 +572,11 @@ function describe(n: NotificationItem): string {
           {{ rejectError }}
         </p>
         <p class="mb-3 text-sm break-words">
-          {{ rejecting?.task_id }} {{ rejecting?.task_title }}. {{ rejecting ? requestLine(rejecting) : '' }}
+          <template v-if="rejecting?.access || rejecting?.borrow">{{ describe(rejecting) }}</template>
+          <template v-else>
+            {{ rejecting?.task_id }} {{ rejecting?.task_title }}.
+            {{ rejecting ? requestLine(rejecting) : '' }}
+          </template>
         </p>
         <label for="notif-reject-reason" class="block text-sm font-medium">Alasan penolakan</label>
         <textarea
@@ -458,7 +587,13 @@ function describe(n: NotificationItem): string {
           autofocus
           class="mt-1 block w-full rounded-card border border-line bg-surface px-3 py-2"
         />
-        <p class="mt-1 text-sm text-ink-muted">Alasan dikirim ke peminta dan tampil di riwayat task.</p>
+        <p class="mt-1 text-sm text-ink-muted">
+          {{
+            rejecting?.access
+              ? 'Alasan dikirim ke peminta.'
+              : 'Alasan dikirim ke peminta dan tampil di riwayat task.'
+          }}
+        </p>
       </form>
       <template #footer>
         <button

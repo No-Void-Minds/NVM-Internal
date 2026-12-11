@@ -28,6 +28,14 @@ const accessLabel: Record<string, string> = {
 }
 const onOff = (v: unknown) => (v === true ? 'aktif' : 'nonaktif')
 
+const accessWord: Record<string, string> = {
+  task: 'Task',
+  arsip: 'Arsip',
+  aktivitas: 'Aktivitas',
+  timeline: 'Timeline',
+  whiteboard: 'Whiteboard',
+}
+
 export function describeAudit(e: AuditEntry, divisionName: (id: number) => string): string {
   const target = e.target?.name ?? `#${e.target?.id ?? ''}`
   const before = e.old_value ?? {}
@@ -214,6 +222,30 @@ export function describeAudit(e: AuditEntry, divisionName: (id: number) => strin
     }
     case 'wb_purged':
       return `Menghapus permanen isi Tempat sampah Whiteboard (${str(after.boards)} folder atau papan, ${str(after.cards)} kartu)`
+    // Revisi 68: izin lihat divisi lain dan PIC pinjaman lintas divisi.
+    case 'access_requested':
+    case 'access_approved':
+    case 'access_rejected':
+    case 'access_cancelled':
+    case 'access_revoked': {
+      const what = `${accessWord[str(after.kind)] ?? str(after.kind)} ${divisionName(Number(after.division_id))}`
+      const verb: Record<string, string> = {
+        access_requested: 'Minta akses lihat',
+        access_approved: 'Menyetujui akses lihat',
+        access_rejected: 'Menolak akses lihat',
+        access_cancelled: 'Membatalkan permintaan akses lihat',
+        access_revoked: 'Mencabut akses lihat',
+      }
+      return `${verb[e.action]} ${what}`
+    }
+    case 'borrow_requested':
+      return after.status === 'approved'
+        ? `Memasang PIC dari ${divisionName(Number(after.division_id))} di ${e.target?.id ?? ''}`
+        : `Meminta PIC dari ${divisionName(Number(after.division_id))} untuk ${e.target?.id ?? ''}`
+    case 'borrow_approved':
+      return `Menyetujui PIC dari ${divisionName(Number(after.division_id))} untuk ${e.target?.id ?? ''}`
+    case 'borrow_rejected':
+      return `Menolak PIC dari ${divisionName(Number(after.division_id))} untuk ${e.target?.id ?? ''}`
     default:
       return e.action
   }

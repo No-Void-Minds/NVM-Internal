@@ -7,7 +7,7 @@
 // Cara menjalankan (dari scripts/e2e; sesi dari scripts/e2e/.auth atau variabel DEV_* seperti uji13.mjs):
 //   E2E_BASE=http://localhost:5174 node uji-kunci.mjs
 import { chromium } from "playwright-core";
-import { api, realLogins, session } from "./sesi.mjs";
+import { api, realLogins, session, wbHome } from "./sesi.mjs";
 
 const BASE = process.env.E2E_BASE || "http://localhost:5173";
 const browser = await chromium.launch({ channel: "msedge", headless: true });
@@ -27,7 +27,7 @@ const MOVE = ["Pindahkan ke papan lain", "Jadikan papan baru"];
 
 try {
   for (const W of [1280, 360]) {
-    const holder = (await sApi.call("POST", "/whiteboard/boards/root/cards", { kind: "board", title: `E2E kunci ${W} ${Date.now()}`, x: 9900, y: 8400 + holders.length * 200, w: 200, h: 120 })).body.card;
+    const holder = (await sApi.call("POST", `/whiteboard/boards/${await wbHome(sApi.call)}/cards`, { kind: "board", title: `E2E kunci ${W} ${Date.now()}`, x: 9900, y: 8400 + holders.length * 200, w: 200, h: 120 })).body.card;
     holders.push(holder);
     const board = holder.ref.id;
     const note = async (text, x, locked) =>
@@ -113,7 +113,7 @@ try {
     await ctx.close();
   }
 } finally {
-  if (holders.length) await sApi.call("POST", "/whiteboard/boards/root/cards/delete", { ids: holders.map((h) => h.id) });
+  if (holders.length) await sApi.call("POST", `/whiteboard/boards/${await wbHome(sApi.call)}/cards/delete`, { ids: holders.map((h) => h.id) });
   await sApi.ctx.close();
   await browser.close();
 }

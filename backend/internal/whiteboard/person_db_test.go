@@ -64,7 +64,7 @@ func TestWbKartuOrang(t *testing.T) {
 	}
 
 	// Pencarian memakai nama terkini; isi kartu tidak berubah.
-	hits, err := f.svc.SearchCards(ctx, "Nala Putri")
+	hits, err := f.svc.SearchCards(ctx, seeAll, "Nala Putri")
 	if err != nil || len(hits) != 1 || hits[0].Kind != KindPerson {
 		t.Fatalf("cari nama %+v %v", hits, err)
 	}
@@ -73,7 +73,7 @@ func TestWbKartuOrang(t *testing.T) {
 	if _, err := f.svc.SetTemplate(ctx, f.rina, b, true); err != nil {
 		t.Fatal(err)
 	}
-	cp, err := f.svc.FromTemplate(ctx, f.rina, RootID, TemplateInput{TemplateID: b, X: 500, W: 200, H: 120})
+	cp, err := f.svc.FromTemplate(ctx, f.rina, f.root, TemplateInput{TemplateID: b, X: 500, W: 200, H: 120})
 	if err != nil {
 		t.Fatal(err)
 	}

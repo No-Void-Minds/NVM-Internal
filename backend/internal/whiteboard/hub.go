@@ -3,6 +3,7 @@ package whiteboard
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sort"
 	"sync"
 	"time"
@@ -36,7 +37,7 @@ type Client struct {
 	Name     string
 	AvatarID *string
 	// Sub: peran dan divisi akun, untuk hak tulis per papan (revisi 63 O4). Perubahan peran atau divisi menutup
-	// koneksi (revisi 60), jadi nilai ini tidak basi selama koneksi hidup.
+	// koneksi (revisi 60); izin lihat (revisi 68) diperbarui lewat Regrant.
 	Sub  access.Subject
 	Send chan []byte
 	// Kick dipasang transport untuk menutup koneksi (antrean penuh).
@@ -44,6 +45,8 @@ type Client struct {
 
 	tabID string
 	board string
+	// division: divisi papan yang sedang dibuka (nil untuk Hub), supaya Regrant tidak perlu query.
+	division *int64
 	// canWrite: hak ubah papan yang sedang dibuka, dihitung ulang setiap join.
 	canWrite bool
 	idle     bool
@@ -72,14 +75,16 @@ type Hub struct {
 	mu    sync.Mutex
 	rooms map[string]map[*Client]bool
 	conns map[int64]int
-	locks map[string]*lockState
-	grabs map[string]*Client
+	// clients: semua koneksi, termasuk yang belum membuka papan, supaya Regrant tidak melewatkan satu pun.
+	clients map[*Client]bool
+	locks   map[string]*lockState
+	grabs   map[string]*Client
 }
 
 func NewHub(svc *Service) *Hub {
 	return &Hub{
 		svc: svc, now: time.Now,
-		rooms: map[string]map[*Client]bool{}, conns: map[int64]int{},
+		rooms: map[string]map[*Client]bool{}, conns: map[int64]int{}, clients: map[*Client]bool{},
 		locks: map[string]*lockState{}, grabs: map[string]*Client{},
 	}
 }
@@ -92,6 +97,7 @@ func (h *Hub) Register(c *Client) bool {
 		return false
 	}
 	h.conns[c.UserID]++
+	h.clients[c] = true
 	c.last = h.now()
 	return true
 }
@@ -104,6 +110,7 @@ func (h *Hub) Unregister(c *Client) {
 		return
 	}
 	c.gone = true
+	delete(h.clients, c)
 	h.conns[c.UserID]--
 	if h.conns[c.UserID] <= 0 {
 		delete(h.conns, c.UserID)
@@ -382,8 +389,22 @@ func finite(v float64) bool { return v == v && v > -2*maxCoord && v < 2*maxCoord
 // join memindahkan klien ke papan lain, mengirim daftar kehadiran dan kunci yang sedang berjalan, lalu menyusulkan
 // perubahan sejak last_seq (sinkron ulang setelah putus).
 func (h *Hub) join(ctx context.Context, c *Client, in In) {
+	// Sub dibaca di bawah kunci karena Regrant mengganti izinnya dari goroutine lain.
+	h.mu.Lock()
 	actor := Actor{ID: c.UserID, Sub: c.Sub}
+	h.mu.Unlock()
 	board, err := h.svc.ResolveBoard(ctx, actor, in.Board)
+	var na *NoAccessError
+	if errors.As(err, &na) {
+		// Tanpa daftar kehadiran dan kunci; klien menampilkan keadaan terkunci dengan popup minta akses.
+		h.send(c, msg{"t": "no_access", "board": in.Board, "division": na.Division, "home": na.Home})
+		return
+	}
+	if err != nil {
+		h.send(c, msg{"t": "board_missing", "board": in.Board})
+		return
+	}
+	division, err := h.svc.boardDivision(ctx, board)
 	if err != nil {
 		h.send(c, msg{"t": "board_missing", "board": in.Board})
 		return
@@ -404,7 +425,13 @@ func (h *Hub) join(ctx context.Context, c *Client, in In) {
 	if c.gone {
 		return
 	}
+	// Izin bisa dicabut di antara pemeriksaan di atas dan kunci ini.
+	if !(Actor{ID: c.UserID, Sub: c.Sub}).CanSeeBoard(division) {
+		h.send(c, msg{"t": "no_access", "board": in.Board, "division": division})
+		return
+	}
 	c.canWrite = canWrite
+	c.division = division
 	if c.board != board {
 		h.leave(c)
 		c.board = board
@@ -654,4 +681,22 @@ func (h *Hub) LockedByOther(card string, userID int64) string {
 		return l.holder.Name
 	}
 	return ""
+}
+
+// Regrant memasang izin lihat baru ke semua koneksi pengguna dan mengeluarkannya dari papan yang tidak lagi terlihat
+// (izin dicabut atau habis), termasuk kunci, pegangan, dan kehadirannya.
+func (h *Hub) Regrant(userID int64, grants []access.Grant) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for c := range h.clients {
+		if c.UserID != userID {
+			continue
+		}
+		c.Sub.Grants = grants
+		if c.board != "" && !(Actor{ID: c.UserID, Sub: c.Sub}).CanSeeBoard(c.division) {
+			board, division := c.board, c.division
+			h.leave(c)
+			h.send(c, msg{"t": "no_access", "board": board, "division": division})
+		}
+	}
 }

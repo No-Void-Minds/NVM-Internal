@@ -56,6 +56,11 @@ TO nvm_internal_app;
 -- push_subscriptions mendapat DELETE di tahap N3, saat kode yang menghapusnya ada. Daftar DELETE sekarang lima belas
 -- tabel.
 
+-- access_requests (migrasi 000038) dan pic_borrows (migrasi 000039, revisi 68) sengaja tanpa DELETE: permintaan
+-- akses dan PIC pinjaman adalah riwayat, keputusannya hanya mengubah status lewat UPDATE. PIC pinjaman yang dilepas
+-- menghapus baris task_assignees atau subtask_assignees, yang sudah ada di daftar. Daftar DELETE tetap lima belas
+-- tabel; jalankan berkas ini sesudah migrasi supaya SELECT, INSERT, dan UPDATE dari default privileges berlaku.
+
 -- Bukti untuk runbook: daftar tabel yang boleh dihapus app.
 SELECT table_name FROM information_schema.role_table_grants
 WHERE grantee = 'nvm_internal_app' AND privilege_type = 'DELETE'

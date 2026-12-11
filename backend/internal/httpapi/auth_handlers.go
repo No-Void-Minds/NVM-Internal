@@ -7,9 +7,11 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
+	"nvm-internal/internal/access"
 	"nvm-internal/internal/auth"
 )
 
@@ -54,6 +56,19 @@ type sessionUser struct {
 	// TaskRole (revisi 63 O2): peran dasar di task dan Aktivitas: manager (Direksi, Manajer, SPV, akun layanan,
 	// memimpin divisinya atau semua divisi bila tanpa divisi), staff, atau admin. Hak per task tetap dari can.*.
 	TaskRole string `json:"task_role"`
+	// Revisi 68: aturan lihat dari server. Grants: izin lihat divisi lain yang berlaku. SeesAll: Direksi, Admin,
+	// akun layanan. CanAskAccess dan CanDecideAccess menentukan isi halaman Akses.
+	SeesAll         bool        `json:"sees_all"`
+	CanSeeHub       bool        `json:"can_see_hub"`
+	CanAskAccess    bool        `json:"can_ask_access"`
+	CanDecideAccess bool        `json:"can_decide_access"`
+	Grants          []grantJSON `json:"grants"`
+}
+
+type grantJSON struct {
+	Kind     access.Kind `json:"kind"`
+	Division int64       `json:"division_id"`
+	Until    time.Time   `json:"until"`
 }
 
 func (s *Server) login(c *gin.Context) {

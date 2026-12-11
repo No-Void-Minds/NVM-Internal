@@ -13,7 +13,10 @@ import { ApiError } from '../api/client'
 import { listPeople, type Person } from '../api/board'
 import { listTimelineEvents } from '../api/timeline'
 import { listDivisions, type DivisionItem } from '../api/divisions'
-import { useSessionStore } from '../stores/session'
+import { canSeeDivision, useSessionStore } from '../stores/session'
+import { accessVersion, guardDivision, lockedDivision } from '../utils/akses'
+import AccessLocked from '../components/AccessLocked.vue'
+import AccessBanner from '../components/AccessBanner.vue'
 import { officeToday } from '../utils/recurrence'
 import {
   categories,
@@ -49,7 +52,10 @@ const divisionFilter = computed<number | undefined>(() => {
   return Number.isInteger(n) && n > 0 ? n : (ownDivision.value ?? undefined)
 })
 const allDivisions = computed(() => (ownDivision.value ? 'semua' : ''))
-function pickDivision(v: string) {
+function pickDivision(e: Event) {
+  if (!guardDivision(e, 'timeline', divisions.value, String(divisionFilter.value ?? allDivisions.value)))
+    return
+  const v = (e.target as HTMLSelectElement).value
   router.replace({
     query: { ...route.query, divisi: v === String(ownDivision.value) || v === '' ? undefined : v },
   })
@@ -66,6 +72,9 @@ const events = shallowRef<TimelineEvent[]>([])
 const canWrite = ref(false)
 const state = ref<'loading' | 'error' | 'ok'>('loading')
 const loadError = ref('')
+// Revisi 68: divisi lain tanpa izin Timeline menampilkan keadaan terkunci, bukan galat.
+const locked = ref<{ id: number; name: string } | null>(null)
+const shownDivision = computed(() => divisions.value.find((d) => d.id === divisionFilter.value) ?? null)
 let abort: AbortController | null = null
 
 async function load() {
@@ -78,14 +87,17 @@ async function load() {
     events.value = res.events
     canWrite.value = res.can_write
     state.value = 'ok'
+    locked.value = null
   } catch (e) {
     if (ctrl.signal.aborted) return
+    locked.value = lockedDivision(e)
+    canWrite.value = false
     loadError.value =
       e instanceof ApiError ? e.message : 'Jadwal gagal dimuat. Periksa koneksi, lalu coba lagi.'
     state.value = 'error'
   }
 }
-watch([month, divisionFilter], load, { immediate: true })
+watch([month, divisionFilter, accessVersion], load, { immediate: true })
 onBeforeUnmount(() => abort?.abort())
 
 // Filter kategori: tiga toggle, bawaan semua menyala. Hanya menyaring tampilan grid dan agenda; popover tanggal
@@ -201,6 +213,7 @@ const navBtn =
 <template>
   <div class="space-y-6">
     <PageHeader title="Timeline" description="Jadwal launching, produksi, dan kehadiran tim." />
+    <AccessBanner kind="timeline" :division="shownDivision" />
 
     <p v-if="notice" role="status" class="rounded-card border border-line bg-surface px-3 py-2 text-sm">
       {{ notice }}
@@ -285,10 +298,13 @@ const navBtn =
               id="timeline-divisi"
               class="block min-h-11 w-full min-w-0 rounded-card border border-line bg-surface px-3 sm:w-auto"
               :value="divisionFilter ?? allDivisions"
-              @change="pickDivision(($event.target as HTMLSelectElement).value)"
+              @change="pickDivision($event)"
             >
-              <option :value="allDivisions">Semua divisi</option>
-              <option v-for="d in divisions" :key="d.id" :value="d.id">{{ d.name }}</option>
+              <!-- Revisi 68: tanpa melihat semua divisi, server menjawab divisi sendiri, jadi pilihan ini disembunyikan. -->
+              <option v-if="session.user?.sees_all" :value="allDivisions">Semua divisi</option>
+              <option v-for="d in divisions" :key="d.id" :value="d.id">
+                {{ d.name }}{{ canSeeDivision(session.user, 'timeline', d.id) ? '' : ' (perlu izin)' }}
+              </option>
             </select>
           </div>
 
@@ -331,6 +347,12 @@ const navBtn =
         </component>
 
         <p v-if="state === 'loading'" role="status" class="text-sm text-ink-muted">Memuat jadwal...</p>
+        <AccessLocked
+          v-else-if="state === 'error' && locked"
+          kind="timeline"
+          :division="locked"
+          @back="router.replace({ query: { ...route.query, divisi: undefined } })"
+        />
         <div v-else-if="state === 'error'" class="rounded-card bg-danger-bg p-3 text-sm text-danger">
           <p role="alert">{{ loadError }}</p>
           <button
@@ -378,7 +400,7 @@ const navBtn =
         >
           Pilih satu divisi di filter untuk membuat kartu.
         </p>
-        <TimelineNotes :division="divisionFilter" />
+        <TimelineNotes v-if="!locked" :division="divisionFilter" />
       </aside>
     </div>
 

@@ -4,8 +4,12 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { notifyUnauthorized, tabId } from '../api/client'
 import { WbSocket } from './wbSocket'
+import { accessVersion } from './akses'
+import { useSessionStore } from '../stores/session'
 
-export type TaskAksi = 'baru' | 'ubah' | 'pindah' | 'centang' | 'hapus'
+// hilang (revisi 68): task tidak lagi terlihat oleh akun ini (dilepas dari PIC, pindah divisi). Server tidak mengirim
+// isinya, hanya id.
+export type TaskAksi = 'baru' | 'ubah' | 'pindah' | 'centang' | 'hapus' | 'hilang'
 export type TaskEvent = {
   task_id: string
   version: number
@@ -47,6 +51,19 @@ function start() {
     message: (m) => {
       if (m.t === 'notif' && typeof m.unread === 'number') {
         unreadNotifications.value = m.unread
+        return
+      }
+      // Revisi 68: izin lihat berubah (disetujui, ditolak, dicabut, habis). Sesi dibaca ulang dulu supaya tanda di
+      // filter benar, lalu halaman yang terbuka memuat ulang lewat accessVersion.
+      if (m.t === 'access_changed') {
+        void useSessionStore()
+          .fetchMe()
+          .finally(() => accessVersion.value++)
+        return
+      }
+      if (m.t === 'task_gone' && typeof m.task_id === 'string') {
+        const gone: TaskEvent = { task_id: m.task_id, version: 0, division_id: 0, aksi: 'hilang', pelaku: '' }
+        for (const l of [...listeners]) l.event(gone)
         return
       }
       if (m.t !== 'task' || typeof m.task_id !== 'string') return
@@ -110,6 +127,7 @@ export function debounce(fn: () => void, ms = 300) {
 // Teks untuk penanda di detail dan dialog Pindahkan.
 export function changedText(e: TaskEvent): string {
   const who = e.pelaku || 'Orang lain'
+  if (e.aksi === 'hilang') return `${e.task_id} tidak lagi bisa kamu lihat.`
   if (e.aksi === 'hapus') return `${e.task_id} baru saja dihapus ${who}.`
   if (e.aksi === 'pindah') return `${e.task_id} baru saja dipindah ${who}.`
   return `${e.task_id} baru saja diubah ${who}.`

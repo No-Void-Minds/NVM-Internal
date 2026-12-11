@@ -16,7 +16,10 @@ import type { TaskDetail } from '../api/tasks'
 import { listLabels, type LabelItem } from '../api/labels'
 import { listDivisions, type DivisionItem } from '../api/divisions'
 import { listUsers, type UserItem } from '../api/users'
-import { useSessionStore } from '../stores/session'
+import { canSeeDivision, useSessionStore } from '../stores/session'
+import { accessVersion, guardDivision, lockedDivision } from '../utils/akses'
+import AccessLocked from '../components/AccessLocked.vue'
+import AccessBanner from '../components/AccessBanner.vue'
 import { hasArchiveFilters, parseArchiveQuery, sortOptions, toArchiveRouteQuery } from '../utils/archiveQuery'
 import {
   allDivisionsValue,
@@ -108,6 +111,8 @@ function clearFilters() {
 const result = ref<ArchiveResult | null>(null)
 const loadState = ref<'loading' | 'ready' | 'error'>('loading')
 const loadError = ref('')
+// Revisi 68: divisi lain tanpa izin Arsip menampilkan keadaan terkunci, bukan galat.
+const locked = ref<{ id: number; name: string } | null>(null)
 const notice = ref<{ kind: 'success' | 'error'; text: string } | null>(null)
 
 function messageOf(err: unknown): string {
@@ -129,6 +134,7 @@ async function load(quiet = false) {
     )
     result.value = res
     loadState.value = 'ready'
+    locked.value = null
     // Halaman yang diminta sudah lewat akhir daftar dan server mengembalikan halaman 1, jadi URL diluruskan.
     if ((query.value.page ?? 1) !== res.page) {
       void router.replace({
@@ -140,15 +146,17 @@ async function load(quiet = false) {
     }
   } catch (err) {
     if (c.signal.aborted) return
-    if (quiet && result.value) {
+    if (quiet && result.value && !lockedDivision(err)) {
       notice.value = { kind: 'error', text: messageOf(err) }
       return
     }
+    locked.value = lockedDivision(err)
     loadError.value = messageOf(err)
     loadState.value = 'error'
   }
 }
 watch(queryKey, () => load())
+watch(accessVersion, () => load(!!result.value && !locked.value))
 
 // Revisi 47: task yang berubah di tab atau perangkat lain membuat daftar dimuat ulang (digabung 300 ms). Server
 // tetap yang menentukan isi halaman ini.
@@ -165,6 +173,18 @@ onBeforeUnmount(refetch.cancel)
 
 const labels = ref<LabelItem[]>([])
 const divisions = ref<DivisionItem[]>([])
+const shownDivision = computed(() => {
+  const id = apiDivision(query.value.division, ownDivision.value)
+  return divisions.value.find((d) => d.id === id) ?? null
+})
+
+function pickDivisionFilter(e: Event) {
+  const current = String(
+    apiDivision(query.value.division, ownDivision.value) ?? allDivisionsValue(ownDivision.value),
+  )
+  if (guardDivision(e, 'arsip', divisions.value, current))
+    setQuery({ division: pickDivision(selected(e), ownDivision.value) })
+}
 const people = ref<Person[]>([])
 const users = ref<UserItem[]>([])
 
@@ -269,6 +289,7 @@ const buttonSecondary =
       title="Arsip"
       description="Semua task yang sudah Completed, termasuk yang tidak lagi tampil di papan."
     />
+    <AccessBanner kind="arsip" :division="shownDivision" />
 
     <div
       v-if="isStaff || isManager"
@@ -328,11 +349,12 @@ const buttonSecondary =
           id="archive-division"
           :class="filterControl"
           :value="apiDivision(query.division, ownDivision) ?? allDivisionsValue(ownDivision)"
-          @change="setQuery({ division: pickDivision(selected($event), ownDivision) })"
+          @change="pickDivisionFilter($event)"
         >
           <option :value="allDivisionsValue(ownDivision)">Semua divisi</option>
           <option v-for="d in divisions" :key="d.id" :value="d.id">
-            {{ d.name }}{{ d.is_active ? '' : ' (nonaktif)' }}
+            {{ d.name }}{{ d.is_active ? '' : ' (nonaktif)'
+            }}{{ canSeeDivision(session.user, 'arsip', d.id) ? '' : ' (perlu izin)' }}
           </option>
         </select>
       </div>
@@ -429,6 +451,13 @@ const buttonSecondary =
     </p>
 
     <LoadingSkeleton v-if="loadState === 'loading'" class="mt-6" label="Memuat arsip..." />
+
+    <AccessLocked
+      v-else-if="loadState === 'error' && locked"
+      kind="arsip"
+      :division="locked"
+      @back="setQuery({ division: undefined })"
+    />
 
     <div
       v-else-if="loadState === 'error'"

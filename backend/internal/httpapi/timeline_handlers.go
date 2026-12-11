@@ -7,6 +7,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"nvm-internal/internal/access"
+
 	"nvm-internal/internal/apperr"
 	"nvm-internal/internal/timeline"
 )
@@ -22,10 +24,11 @@ func timelineActor(c *gin.Context) timeline.Actor {
 	}
 }
 
-// ?division= menyaring satu divisi; kosong berarti semua divisi. can_write: boleh membuat isian baru di divisi yang
-// dilihat, atau di divisinya sendiri saat melihat semua divisi. Hak per isian ada di can_edit.
+// ?division= menyaring satu divisi. Kosong berarti semua divisi bagi yang melihat semua, divisi sendiri bagi yang
+// lain (revisi 68). can_write: boleh membuat isian baru di divisi yang dilihat, atau di divisinya sendiri saat
+// melihat semua divisi. Hak per isian ada di can_edit.
 func (s *Server) listTimelineEvents(c *gin.Context) {
-	division, ok := queryID(c, "division")
+	division, ok := s.visibleDivision(c, access.KindTimeline)
 	if !ok {
 		return
 	}
@@ -83,7 +86,7 @@ func (s *Server) deleteTimelineEvent(c *gin.Context) {
 
 // can_reorder hanya saat melihat satu divisi, karena urutan catatan berlaku per divisi.
 func (s *Server) listTimelineNotes(c *gin.Context) {
-	division, ok := queryID(c, "division")
+	division, ok := s.visibleDivision(c, access.KindTimeline)
 	if !ok {
 		return
 	}

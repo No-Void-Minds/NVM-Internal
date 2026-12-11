@@ -69,16 +69,16 @@ func TestBoardFilters(t *testing.T) {
 		filter BoardFilter
 		want   []string
 	}{
-		{"tanpa filter, urgent paling atas lalu tenggat terdekat", BoardFilter{}, []string{urgent, mine, theirs, shared}},
-		{"task saya Staf A", BoardFilter{PICIDs: []int64{f.stafA.ID}}, []string{mine, shared}},
-		{"PIC lewat username, huruf besar diabaikan", BoardFilter{PICUsernames: []string{" Staf.C "}}, []string{urgent, theirs, shared}},
-		{"divisi Creative", BoardFilter{DivisionID: &f.creative}, []string{urgent, theirs}},
-		{"label Ads", BoardFilter{LabelID: &ads}, []string{mine}},
-		{"urgency urgent", BoardFilter{Urgency: "urgent"}, []string{urgent}},
-		{"terlambat", BoardFilter{Due: DueOverdue}, []string{mine}},
-		{"tenggat 7 hari ke depan", BoardFilter{Due: DueWeek}, []string{theirs}},
-		{"tanpa tenggat", BoardFilter{Due: DueNone}, []string{urgent, shared}},
-		{"gabungan filter", BoardFilter{PICUsernames: []string{"staf.c"}, DivisionID: &f.marketing}, []string{shared}},
+		{"tanpa filter, urgent paling atas lalu tenggat terdekat", BoardFilter{Viewer: Viewer{All: true}}, []string{urgent, mine, theirs, shared}},
+		{"task saya Staf A", BoardFilter{Viewer: Viewer{All: true}, PICIDs: []int64{f.stafA.ID}}, []string{mine, shared}},
+		{"PIC lewat username, huruf besar diabaikan", BoardFilter{Viewer: Viewer{All: true}, PICUsernames: []string{" Staf.C "}}, []string{urgent, theirs, shared}},
+		{"divisi Creative", BoardFilter{Viewer: Viewer{All: true}, DivisionID: &f.creative}, []string{urgent, theirs}},
+		{"label Ads", BoardFilter{Viewer: Viewer{All: true}, LabelID: &ads}, []string{mine}},
+		{"urgency urgent", BoardFilter{Viewer: Viewer{All: true}, Urgency: "urgent"}, []string{urgent}},
+		{"terlambat", BoardFilter{Viewer: Viewer{All: true}, Due: DueOverdue}, []string{mine}},
+		{"tenggat 7 hari ke depan", BoardFilter{Viewer: Viewer{All: true}, Due: DueWeek}, []string{theirs}},
+		{"tanpa tenggat", BoardFilter{Viewer: Viewer{All: true}, Due: DueNone}, []string{urgent, shared}},
+		{"gabungan filter", BoardFilter{Viewer: Viewer{All: true}, PICUsernames: []string{"staf.c"}, DivisionID: &f.marketing}, []string{shared}},
 	}
 	for _, c := range cases {
 		cols, err := f.svc.Board(ctx, c.filter, now)
@@ -119,7 +119,7 @@ func TestBoardCompletedWindow(t *testing.T) {
 	setSolved(older, time.Date(2026, 10, 23, 0, 0, 0, 0, officeTZ))     // hari ke-7, masih tampil
 	setSolved(expired, time.Date(2026, 10, 22, 23, 59, 0, 0, officeTZ)) // sudah lewat, hanya di Arsip
 
-	cols, err := f.svc.Board(ctx, BoardFilter{}, now)
+	cols, err := f.svc.Board(ctx, BoardFilter{Viewer: Viewer{All: true}}, now)
 	if err != nil {
 		t.Fatal(err)
 	}

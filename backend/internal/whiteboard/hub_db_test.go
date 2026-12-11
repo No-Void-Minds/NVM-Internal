@@ -20,7 +20,7 @@ type hubClient struct {
 
 func (f wbFixture) hubClient(t *testing.T, h *Hub, a Actor, name string, canWrite bool) hubClient {
 	t.Helper()
-	// Papan uji fixture ada di Hub (papan bersama), yang ditulis semua kecuali Admin.
+	// Papan uji fixture adalah papan divisi Marketing, yang ditulis anggotanya kecuali Admin.
 	sub := a.Sub
 	if !canWrite {
 		sub = access.Subject{ID: a.ID, Role: access.RoleAdmin}
@@ -80,7 +80,7 @@ func TestHubKehadiran(t *testing.T) {
 	a2 := f.hubClient(t, h, f.rina, "rina", true)
 	b := f.hubClient(t, h, f.nala, "nala", true)
 	for i, c := range []hubClient{a, a2, b} {
-		c.do(h, msg{"t": "join", "board": RootID, "tab_id": fmt.Sprint("tab", i)})
+		c.do(h, msg{"t": "join", "board": f.root, "tab_id": fmt.Sprint("tab", i)})
 	}
 	people := last(b.drain(), "presence")["people"].([]any)
 	if len(people) != 2 {
@@ -120,9 +120,9 @@ func TestHubKunciLunak(t *testing.T) {
 	h := NewHub(f.svc)
 	a := f.hubClient(t, h, f.rina, "rina", true)
 	b := f.hubClient(t, h, f.nala, "nala", true)
-	a.do(h, msg{"t": "join", "board": RootID})
-	b.do(h, msg{"t": "join", "board": RootID})
-	card := f.card(t, RootID, KindNote, note("Awal"))
+	a.do(h, msg{"t": "join", "board": f.root})
+	b.do(h, msg{"t": "join", "board": f.root})
+	card := f.card(t, f.root, KindNote, note("Awal"))
 
 	for i := 0; i < 100; i++ {
 		a.drain()
@@ -191,9 +191,9 @@ func TestHubPindahKunciDuaTab(t *testing.T) {
 	h := NewHub(f.svc)
 	tab1 := f.hubClient(t, h, f.rina, "rina", true)
 	tab2 := f.hubClient(t, h, f.rina, "rina", true)
-	tab1.do(h, msg{"t": "join", "board": RootID})
-	tab2.do(h, msg{"t": "join", "board": RootID})
-	card := f.card(t, RootID, KindNote, note("Awal"))
+	tab1.do(h, msg{"t": "join", "board": f.root})
+	tab2.do(h, msg{"t": "join", "board": f.root})
+	card := f.card(t, f.root, KindNote, note("Awal"))
 	tab1.do(h, msg{"t": "lock", "card": card.ID})
 	tab2.drain()
 	tab2.do(h, msg{"t": "lock", "card": card.ID})
@@ -226,9 +226,9 @@ func TestHubSeret(t *testing.T) {
 	h := NewHub(f.svc)
 	a := f.hubClient(t, h, f.rina, "rina", true)
 	b := f.hubClient(t, h, f.nala, "nala", true)
-	a.do(h, msg{"t": "join", "board": RootID})
-	b.do(h, msg{"t": "join", "board": RootID})
-	card := f.card(t, RootID, KindNote, note("Seret"))
+	a.do(h, msg{"t": "join", "board": f.root})
+	b.do(h, msg{"t": "join", "board": f.root})
+	card := f.card(t, f.root, KindNote, note("Seret"))
 	var wg sync.WaitGroup
 	for _, c := range []hubClient{a, b} {
 		wg.Add(1)
@@ -270,9 +270,9 @@ func TestHubAdminHanyaMelihat(t *testing.T) {
 	h := NewHub(f.svc)
 	adm := f.hubClient(t, h, f.rina, "admin", false)
 	other := f.hubClient(t, h, f.nala, "nala", true)
-	adm.do(h, msg{"t": "join", "board": RootID})
-	other.do(h, msg{"t": "join", "board": RootID})
-	card := f.card(t, RootID, KindNote, note("x"))
+	adm.do(h, msg{"t": "join", "board": f.root})
+	other.do(h, msg{"t": "join", "board": f.root})
+	card := f.card(t, f.root, KindNote, note("x"))
 	adm.drain()
 	other.drain()
 	for _, m := range []msg{
@@ -302,11 +302,11 @@ func TestHubHapusSaatDiedit(t *testing.T) {
 	ctx := context.Background()
 	h := NewHub(f.svc)
 	a := f.hubClient(t, h, f.rina, "rina", true)
-	a.do(h, msg{"t": "join", "board": RootID})
-	card := f.card(t, RootID, KindNote, note("Awal"))
+	a.do(h, msg{"t": "join", "board": f.root})
+	card := f.card(t, f.root, KindNote, note("Awal"))
 	a.do(h, msg{"t": "lock", "card": card.ID})
 	a.do(h, msg{"t": "draft", "card": card.ID, "content": json.RawMessage(note("Ketikan terakhir"))})
-	root, _ := f.svc.ResolveBoard(ctx, f.nala, RootID)
+	root, _ := f.svc.ResolveBoard(ctx, f.nala, f.root)
 	batch, _, err := f.svc.DeleteCards(ctx, f.nala, root, []string{card.ID}, h.Drafts([]string{card.ID}))
 	if err != nil {
 		t.Fatal(err)
@@ -319,7 +319,7 @@ func TestHubHapusSaatDiedit(t *testing.T) {
 	if _, err := f.svc.Restore(ctx, f.rina, batch); err != nil {
 		t.Fatal(err)
 	}
-	view, _ := f.svc.Board(ctx, f.rina, RootID)
+	view, _ := f.svc.Board(ctx, f.rina, f.root)
 	if len(view.Cards) != 1 || !strings.Contains(string(view.Cards[0].Content), "Ketikan terakhir") {
 		t.Fatalf("isi setelah pulih %s", view.Cards[0].Content)
 	}
@@ -331,20 +331,20 @@ func TestHubSinkronUlang(t *testing.T) {
 	f := setupWb(t)
 	ctx := context.Background()
 	h := NewHub(f.svc)
-	keep := f.card(t, RootID, KindNote, note("tetap"))
-	gone := f.card(t, RootID, KindNote, note("dihapus"))
-	view, _ := f.svc.Board(ctx, f.rina, RootID)
+	keep := f.card(t, f.root, KindNote, note("tetap"))
+	gone := f.card(t, f.root, KindNote, note("dihapus"))
+	view, _ := f.svc.Board(ctx, f.rina, f.root)
 	seq := view.Seq
 	x := 50.0
-	if _, err := f.svc.PatchCards(ctx, f.nala, RootID, []CardPatch{{ID: keep.ID, X: &x}}); err != nil {
+	if _, err := f.svc.PatchCards(ctx, f.nala, f.root, []CardPatch{{ID: keep.ID, X: &x}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := f.svc.DeleteCards(ctx, f.nala, RootID, []string{gone.ID}, nil); err != nil {
+	if _, _, err := f.svc.DeleteCards(ctx, f.nala, f.root, []string{gone.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
-	added := f.card(t, RootID, KindHeading, `{"text":"baru","level":1}`)
+	added := f.card(t, f.root, KindHeading, `{"text":"baru","level":1}`)
 	a := f.hubClient(t, h, f.rina, "rina", true)
-	a.do(h, msg{"t": "join", "board": RootID, "last_seq": seq})
+	a.do(h, msg{"t": "join", "board": f.root, "last_seq": seq})
 	j := last(a.drain(), "joined")
 	cards, _ := json.Marshal(j["cards"])
 	deleted, _ := json.Marshal(j["deleted"])
@@ -361,7 +361,7 @@ func TestHubSinkronUlang(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	a.do(h, msg{"t": "join", "board": RootID, "last_seq": seq})
+	a.do(h, msg{"t": "join", "board": f.root, "last_seq": seq})
 	if j := last(a.drain(), "joined"); j["resync"] != true {
 		t.Fatalf("selisih besar tanpa resync: %v", j["resync"])
 	}
@@ -375,9 +375,9 @@ func TestHubAntreanPenuh(t *testing.T) {
 	fast := f.hubClient(t, h, f.nala, "nala", true)
 	kicked := make(chan string, 1)
 	slow.Kick = func(reason string) { kicked <- reason }
-	slow.do(h, msg{"t": "join", "board": RootID})
-	fast.do(h, msg{"t": "join", "board": RootID})
-	root, _ := f.svc.ResolveBoard(context.Background(), f.rina, RootID)
+	slow.do(h, msg{"t": "join", "board": f.root})
+	fast.do(h, msg{"t": "join", "board": f.root})
+	root, _ := f.svc.ResolveBoard(context.Background(), f.rina, f.root)
 	for i := 0; i < sendQueue+10; i++ {
 		h.Changed(root, []Card{{ID: "x"}}, 0)
 		fast.drain()

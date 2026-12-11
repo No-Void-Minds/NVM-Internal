@@ -26,16 +26,21 @@ type labelItem struct {
 }
 
 // listLabels terbuka untuk semua akun yang sudah masuk: Staf butuh daftar ini untuk memasang label
-// dan untuk filter papan. Penyaringan label yang boleh dipasang Staf tetap dicek ulang saat memasang.
+// dan untuk filter papan. Isinya label semua divisi dan label divisi yang terlihat (revisi 68). Penyaringan label yang boleh dipasang Staf tetap dicek ulang saat memasang.
 func (s *Server) listLabels(c *gin.Context) {
 	rows, err := s.labels.List(c.Request.Context())
 	if err != nil {
 		s.internalError(c, err)
 		return
 	}
-	subj := subjectOf(currentUser(c))
+	subj := s.viewer(c)
+	now := s.now()
 	items := make([]labelItem, 0, len(rows))
 	for _, r := range rows {
+		// Revisi 68 (jawaban e6): label divisi lain hanya terlihat dengan izin Task divisi itu.
+		if r.DivisionID.Valid && !access.CanSee(subj, access.KindTask, r.DivisionID.Int64, now) {
+			continue
+		}
 		item := labelItem{ID: r.ID, Name: r.Name, Color: r.Color, IsActive: r.IsActive, TaskCount: r.TaskCount}
 		if r.DivisionID.Valid {
 			id := r.DivisionID.Int64

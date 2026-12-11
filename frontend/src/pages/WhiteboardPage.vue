@@ -4,6 +4,9 @@ import { useRoute, useRouter } from 'vue-router'
 import BaseDialog from '../components/BaseDialog.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import RowMenu from '../components/RowMenu.vue'
+import AccessLocked from '../components/AccessLocked.vue'
+import WbDivisionPicker from '../components/whiteboard/WbDivisionPicker.vue'
+import { accessVersion, lockedDivision } from '../utils/akses'
 import WbRichText from '../components/whiteboard/WbRichText'
 import { usePhone } from '../composables/usePhone'
 import AiBadge from '../components/AiBadge.vue'
@@ -123,6 +126,7 @@ import {
   type TableOp,
   type TemplateInfo,
   listBoards,
+  listHomes,
 } from '../api/whiteboard'
 import { formatBytes } from '../utils/attachment'
 import { pastedFiles } from '../utils/pasteFiles'
@@ -238,6 +242,9 @@ const cards = shallowRef<Card[]>([])
 const canWrite = ref(false)
 const state = ref<'loading' | 'error' | 'ok'>('loading')
 const loadError = ref('')
+// Revisi 68: papan divisi lain tanpa izin, dari REST atau dari hub saat izin berakhir.
+const locked = ref<{ id: number; name: string } | null>(null)
+const divisionPicker = ref(false)
 let abort: AbortController | null = null
 
 // Id papan yang sedang terbuka untuk API tulis; "root" sampai jawaban pertama datang.
@@ -313,12 +320,23 @@ async function load(keepView = false) {
   abort = ctrl
   if (!keepView) state.value = 'loading'
   try {
+    // Revisi 68: yang tidak membuka Hub langsung diarahkan ke papan divisinya tanpa meminta Hub (403 di console).
+    // Jawaban 403 dengan home di bawah tetap menangani tautan lama berisi id Hub.
+    if (boardKey.value === 'root' && session.user && !session.user.can_see_hub) {
+      const own = (await listHomes()).homes.find((h) => h.division_id === session.user?.division_id)
+      if (ctrl.signal.aborted) return
+      if (own?.board_id) {
+        void router.replace({ name: 'whiteboard-board', params: { id: own.board_id } })
+        return
+      }
+    }
     const res = await getBoard(boardKey.value, ctrl.signal)
     board.value = res.board
     canWrite.value = res.can_write
     cards.value = res.board.cards
     connectors.value = res.board.connectors ?? []
     lastSeq = res.board.seq
+    locked.value = null
     state.value = 'ok'
     sendJoin()
     if (!keepView) {
@@ -329,6 +347,13 @@ async function load(keepView = false) {
     void jumpToQueryCard()
   } catch (e) {
     if (ctrl.signal.aborted) return
+    // Hub untuk yang bukan Direksi: ganti URL ke papan divisinya tanpa menambah riwayat.
+    const home = e instanceof ApiError ? e.noAccess?.home : undefined
+    if (home) {
+      void router.replace({ name: 'whiteboard-board', params: { id: home } })
+      return
+    }
+    locked.value = lockedDivision(e)
     loadError.value =
       e instanceof ApiError ? e.message : 'Papan gagal dimuat. Periksa koneksi, lalu coba lagi.'
     state.value = 'error'
@@ -338,6 +363,11 @@ async function load(keepView = false) {
 // ---------------------------------------------------------------------------------------------------------------
 // Bar atas: breadcrumb, judul, cari
 
+// Izin yang baru disetujui membuka papan yang sedang terkunci tanpa muat ulang halaman.
+watch(accessVersion, () => {
+  if (locked.value) void load()
+})
+
 const crumbs = computed(() => board.value?.crumbs ?? [])
 // Revisi 63 O4: papan divisi yang tidak boleh diubah pelaku (can_write dari server) diberi tanda di kepala papan.
 const readOnlyNote = computed(() =>
@@ -346,8 +376,11 @@ const readOnlyNote = computed(() =>
     : '',
 )
 const parentCrumb = computed(() => crumbs.value.at(-2) ?? null)
+// Revisi 68: breadcrumb yang bukan Direksi, Admin, atau akun layanan berawal dari papan divisi, bukan Hub.
 function crumbLink(i: number) {
-  return i === 0 ? { name: 'whiteboard' } : { name: 'whiteboard-board', params: { id: crumbs.value[i]!.id } }
+  return i === 0 && session.user?.can_see_hub
+    ? { name: 'whiteboard' }
+    : { name: 'whiteboard-board', params: { id: crumbs.value[i]!.id } }
 }
 
 const titleEditing = ref(false)
@@ -1196,6 +1229,10 @@ function onSocketMessage(m: Record<string, unknown>) {
       return
     case 'denied':
       showToast(String(m.message))
+      return
+    case 'no_access':
+      // Pesan hub hanya membawa id divisi; muat ulang lewat REST yang membawa nama divisi atau papan tujuan.
+      if (!board.value || m.board === board.value.id) void load()
       return
     case 'board_missing':
       loadError.value = 'Papan ini sudah tidak ada. Mungkin sudah dipindah ke Tempat sampah.'
@@ -6360,6 +6397,9 @@ const toolBtn =
             label: listMode ? 'Tampilkan kanvas' : 'Tampilkan daftar',
             action: () => (listMode = !listMode),
           },
+          ...(session.user?.can_see_hub
+            ? []
+            : [{ label: 'Papan divisi lain', action: () => (divisionPicker = true) }]),
         ]"
       />
       <template v-else>
@@ -6373,6 +6413,15 @@ const toolBtn =
           @click="listMode = !listMode"
         >
           Daftar
+        </button>
+        <button
+          v-if="!session.user?.can_see_hub"
+          type="button"
+          :class="btn"
+          data-testid="wb-division-open"
+          @click="divisionPicker = true"
+        >
+          Papan divisi lain
         </button>
       </template>
       <button v-if="state === 'ok'" type="button" :class="btn" class="max-md:hidden" @click="openExport">
@@ -6457,6 +6506,9 @@ const toolBtn =
           role="status"
         >
           Memuat papan...
+        </div>
+        <div v-else-if="state === 'error' && locked" class="mx-auto w-full max-w-xl p-4">
+          <AccessLocked kind="whiteboard" :division="locked" @back="router.push({ name: 'whiteboard' })" />
         </div>
         <div
           v-else-if="state === 'error'"
@@ -7188,6 +7240,7 @@ const toolBtn =
       {{ toolGhost.label }}
     </div>
 
+    <WbDivisionPicker :open="divisionPicker" @close="divisionPicker = false" />
     <BaseDialog :open="!!readCard" title="Catatan" sheet @close="readCard = null">
       <!-- 16 px tetap, bukan text-base: dasar teks desktop 15 px (DESIGN.md), lembar ini justru untuk membaca di HP. -->
       <div v-if="readCard" class="text-[16px] break-words" data-testid="wb-read">

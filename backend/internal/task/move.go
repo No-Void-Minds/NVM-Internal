@@ -66,6 +66,16 @@ func (s *Service) Move(ctx context.Context, actor Actor, id string, version int3
 		case err != nil:
 			return err
 		}
+		// Jawaban e4: PIC pinjaman yang menunggu atau ditolak belum menjadi PIC, jadi task tanpa PIC aktif tidak dimulai.
+		if from == Requested && to == OnProgress {
+			pics, err := q.ListAssigneeIDs(ctx, id)
+			if err != nil {
+				return err
+			}
+			if len(pics) == 0 {
+				return apperr.Invalid("Belum ada PIC aktif. Tunggu persetujuan PIC dari divisi lain atau pilih PIC baru.")
+			}
+		}
 		// Jalur revisi biasa (PIC task, pembuat, dan Manajer; CheckTransition sudah memastikan haknya). Revisi 34 memberi
 		// mereka pilihan membuka lagi sub task tercentang mana pun, karena sekarang mereka juga boleh mencentangnya.
 		taskRevision := !subtaskRevision && from == Ready && to == OnProgress

@@ -85,6 +85,13 @@ export function describeTaskHistory(h: TaskHistoryItem): string {
     }
     case 'task_pics_changed':
       return 'mengubah PIC task'
+    // Revisi 68 P4: PIC dari divisi lain.
+    case 'borrow_requested':
+      return after.status === 'approved' ? 'memasang PIC dari divisi lain' : 'meminta PIC dari divisi lain'
+    case 'borrow_approved':
+      return 'menyetujui PIC dari divisinya'
+    case 'borrow_rejected':
+      return `menolak PIC dari divisinya${after.note ? `: "${String(after.note)}"` : ''}`
     // Kejadian lama dari sebelum revisi 7. Teksnya dipertahankan untuk riwayat yang sudah tercatat.
     case 'subtask_assignees_changed':
       return `mengubah PIC sub task "${String(after.title ?? '')}"`

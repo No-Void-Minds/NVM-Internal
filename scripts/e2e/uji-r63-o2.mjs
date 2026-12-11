@@ -51,8 +51,10 @@ try {
   const ownTask = (await A.manajer.call("GET", `/tasks/${own}`)).body.task;
   expect(ownTask?.division.id === DIV, "divisi task = divisi pembuat", JSON.stringify(ownTask?.division));
   if (outsider) {
+    // Revisi 68: PIC divisi lain jadi pinjaman yang menunggu persetujuan Manajernya, bukan ditolak.
     r = await A.manajer.call("POST", "/tasks", { ...base, pic_ids: [me.staf.id, outsider.id] });
-    expect(r.status === 400 && /divisi task ini/.test(text(r)), "PIC divisi lain ditolak", `${r.status} ${text(r)}`);
+    expect(r.status === 201, "PIC divisi lain jadi pinjaman", `${r.status} ${text(r)}`);
+    if (r.body?.id) created.push(r.body.id);
   }
   if (ai) {
     r = await A.manajer.call("POST", "/tasks", { ...base, pic_ids: [ai.id] });
@@ -71,10 +73,11 @@ try {
 
   // 3. Persetujuan per divisi: Manajer tidak punya hak di task divisi lain, Direksi punya.
   if (other) {
-    const t = (await A.manajer.call("GET", `/tasks/${other}`)).body.task;
-    expect(t.can.move_to.length === 0 && !t.can.edit && !t.can.delete, "Manajer di task divisi lain hanya baca", JSON.stringify(t.can));
-    r = await A.manajer.call("POST", `/tasks/${other}/move`, { version: t.version, to: "on_progress", note: "" });
-    expect(r.status === 403, "Manajer memindahkan task divisi lain", `${r.status} ${text(r)}`);
+    // Revisi 68: Manajer tidak melihat task divisi lain sama sekali.
+    const g = await A.manajer.call("GET", `/tasks/${other}`);
+    expect(g.status === 404, "Manajer membuka task divisi lain", `${g.status} ${text(g)}`);
+    r = await A.manajer.call("POST", `/tasks/${other}/move`, { version: 1, to: "on_progress", note: "" });
+    expect(r.status === 404, "Manajer memindahkan task divisi lain", `${r.status} ${text(r)}`);
     const td = (await A.direksi.call("GET", `/tasks/${other}`)).body.task;
     expect(td.can.move_to.includes("on_progress") && td.can.edit, "Direksi memimpin semua divisi", JSON.stringify(td.can));
   }
@@ -97,12 +100,15 @@ try {
   const actOwn = (await A.manajer.call("GET", `/activities?division=${DIV}`)).body;
   expect(actOwn.can_export === true && actOwn.people.every((p) => p.can_edit === (p.id !== me.manajer.id)), "Aktivitas divisi sendiri", JSON.stringify({ can_export: actOwn.can_export, people: actOwn.people.map((p) => [p.name, p.can_edit]) }));
   if (outsider) {
-    const actOther = (await A.manajer.call("GET", `/activities?division=${outsider.division_id}`)).body;
-    expect(actOther.can_export === false && actOther.people.every((p) => !p.can_edit), "Aktivitas divisi lain hanya baca", JSON.stringify({ can_export: actOther.can_export }));
+    // Revisi 68: Aktivitas divisi lain tertutup sampai ada izin.
+    const actOther = await A.manajer.call("GET", `/activities?division=${outsider.division_id}`);
+    expect(actOther.status === 403 && actOther.body?.error?.code === "no_access", "Aktivitas divisi lain tertutup", `${actOther.status} ${text(actOther)}`);
   }
   const today = actOwn.today;
   const exp = (who, q) => A[who].call("GET", `/activities/export?from=${today}&to=${today}${q}`);
-  expect((await exp("manajer", "")).status === 403, "Manajer ekspor semua divisi", "bukan 403");
+  // Revisi 68: tanpa filter Manajer mendapat divisinya sendiri, jadi ekspor tanpa divisi = divisinya.
+  expect((await exp("manajer", "")).status === 200, "Manajer ekspor tanpa filter", "bukan 200");
+  if (outsider) expect((await exp("manajer", `&division=${outsider.division_id}`)).status === 403, "Manajer ekspor divisi lain", "bukan 403");
   expect((await exp("manajer", `&division=${DIV}`)).status === 200, "Manajer ekspor divisinya", "bukan 200");
   expect((await exp("staf", `&division=${DIV}`)).status === 403, "Staf ekspor", "bukan 403");
   expect((await exp("direksi", "")).status === 200, "Direksi ekspor semua divisi", "bukan 200");
@@ -139,12 +145,9 @@ try {
     const ekspor = W < 768 ? p.getByRole("button", { name: "Menu Aktivitas" }) : p.getByRole("button", { name: /Ekspor/ }).first();
     expect(await ekspor.isVisible(), `${W} tombol ekspor Manajer`, "tidak tampil");
     if (outsider) {
-      if (W < 768) await p.getByRole("button", { name: /^Filter/ }).click();
-      await p.locator("#aktivitas-divisi").selectOption(String(outsider.division_id));
-      if (W < 768) await p.keyboard.press("Escape");
-      // networkidle bisa selesai sebelum request divisi baru dikirim; dengan data 50 akun tombol lama masih tampil.
-      await ekspor.waitFor({ state: "detached", timeout: 8000 }).catch(() => {});
-      expect((await ekspor.count()) === 0, `${W} ekspor divisi lain tersembunyi`, "tampil");
+      // Revisi 68: divisi lain bertanda perlu izin di filter; alur popupnya diuji di uji-r68-p2.
+      const opt = await p.locator(`#aktivitas-divisi option[value="${outsider.division_id}"]`).textContent();
+      expect(/\(perlu izin\)/.test(opt ?? ""), `${W} divisi lain perlu izin`, opt);
     }
     l = await layout(p);
     expect(!l.overflow && l.small.length === 0, `${W} tata letak Aktivitas`, JSON.stringify(l));
@@ -152,7 +155,7 @@ try {
     await p.goto(BASE + "/task/baru");
     await p.getByText("PIC task (wajib)").waitFor({ timeout: 10000 });
     expect((await p.locator("#task-division").count()) === 0, `${W} Manajer tanpa pilihan divisi`, "tampil");
-    expect(await p.getByText(/Divisi task: .+\. PIC baru dari divisi ini/).isVisible(), `${W} keterangan divisi task`, "tidak tampil");
+    expect(await p.getByText(/Divisi task: .+\. PIC dari divisi lain baru aktif/).isVisible(), `${W} keterangan divisi task`, "tidak tampil");
     l = await layout(p);
     expect(!l.overflow && l.small.length === 0, `${W} tata letak Buat task`, JSON.stringify(l));
     await mc.close();

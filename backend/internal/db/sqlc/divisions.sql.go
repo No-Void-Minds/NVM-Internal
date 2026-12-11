@@ -84,6 +84,17 @@ func (q *Queries) GetDivisionForUpdate(ctx context.Context, id int64) (GetDivisi
 	return i, err
 }
 
+const getDivisionName = `-- name: GetDivisionName :one
+SELECT name FROM divisions WHERE id = $1 AND deleted_at IS NULL
+`
+
+func (q *Queries) GetDivisionName(ctx context.Context, id int64) (string, error) {
+	row := q.db.QueryRow(ctx, getDivisionName, id)
+	var name string
+	err := row.Scan(&name)
+	return name, err
+}
+
 const listDivisions = `-- name: ListDivisions :many
 SELECT d.id, d.name, d.is_active, (d.deleted_at IS NOT NULL)::bool AS deleted,
        count(u.id) FILTER (WHERE u.is_active)::int AS active_users

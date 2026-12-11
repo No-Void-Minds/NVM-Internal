@@ -91,14 +91,28 @@ const noteNearLimit = computed(() => resultNote.value.length >= maxResultNote - 
 // dari /people. Sekali per panel: isinya jarang berubah dan dipakai semua baris sub task.
 const people = ref<Person[]>([])
 type PicOption = { id: number; name: string }
-// Isinya Staf, SPV, dan Manajer aktif di divisi task, ditambah akun AI (revisi 13, 63 O2), sama dengan backend.
-// PIC task ditaruh di atas karena merekalah yang paling sering dipilih.
+// Staf, SPV, dan Manajer aktif. Revisi 68 P4: dari semua divisi, yang dari divisi lain ditandai butuh persetujuan;
+// akun AI bukan PIC. PIC task di atas, lalu divisi task, lalu divisi lain.
 const picOptions = computed<PicOption[]>(() => {
   const picked = new Set((task.value?.assignees ?? []).map((p) => p.id))
   const division = task.value?.division.id
-  const fit = people.value.filter((p) => p.is_service || p.division_id === division)
-  return [...fit.filter((p) => picked.has(p.id)), ...fit.filter((p) => !picked.has(p.id))]
+  const rank = (p: Person) => (picked.has(p.id) ? 0 : p.division_id === division ? 1 : 2)
+  return people.value
+    .filter((p) => !p.is_service)
+    .sort((a, b) => rank(a) - rank(b))
+    .map((p) => ({
+      id: p.id,
+      name: p.division_id === division ? p.name : `${p.name} (${p.division_name}, perlu persetujuan)`,
+    }))
 })
+const taskBorrows = computed(() => (task.value?.borrows ?? []).filter((b) => b.subtask_id === null))
+function subtaskBorrow(id: number) {
+  return task.value?.borrows.find((b) => b.subtask_id === id)
+}
+// PIC pinjaman yang menunggu tetap terpilih di form, supaya menyimpan tanpa mengganti PIC tidak menariknya.
+function currentPic(s: TaskSubtask): number {
+  return s.assignees[0]?.id ?? subtaskBorrow(s.id)?.user.id ?? 0
+}
 
 // PIC lama yang akunnya sudah nonaktif atau dari divisi lain tidak ada di pilihan, jadi ditampilkan di barisnya sendiri supaya
 // mengubah nama sub task tidak memaksa mengganti PIC-nya. Backend tidak memeriksa ulang PIC yang tidak berubah.
@@ -121,7 +135,7 @@ const liveChange = ref<string | null>(null)
 useTaskLive((e) => {
   const t = task.value
   if (!t || e.task_id !== props.taskId) return
-  if (e.aksi === 'hapus' || e.version > t.version) liveChange.value = changedText(e)
+  if (e.aksi === 'hapus' || e.aksi === 'hilang' || e.version > t.version) liveChange.value = changedText(e)
 })
 
 // quiet dipakai setelah unggah atau hapus berkas, supaya panel tidak berkedip ke tampilan memuat.
@@ -328,7 +342,7 @@ function startEdit(s: TaskSubtask) {
     title: s.title,
     description: s.description,
     reference_url: s.reference_url,
-    pic_id: s.assignees[0]?.id ?? 0,
+    pic_id: currentPic(s),
     due_date: s.due_date ?? '',
   }
   rowErrors.value = { ...rowErrors.value, [s.id]: '' }
@@ -359,7 +373,7 @@ async function submitEdit(s: TaskSubtask) {
     desc === s.description &&
     acuan === s.reference_url &&
     sameDue &&
-    f.pic_id === (s.assignees[0]?.id ?? 0)
+    f.pic_id === currentPic(s)
   ) {
     editingSub.value = null
     return
@@ -792,15 +806,29 @@ const buttonSecondary =
         </dd>
         <dt class="text-ink-muted">PIC</dt>
         <dd>
-          <ul v-if="task.assignees.length" class="flex flex-wrap gap-x-3 gap-y-1">
+          <ul v-if="task.assignees.length || taskBorrows.length" class="flex flex-wrap gap-x-3 gap-y-1">
             <li v-for="a in task.assignees" :key="a.id">
               <PersonChip :user-id="a.id" :name="a.name"
                 >{{ a.name
                 }}<span v-if="a.other_division" class="text-ink-muted"> (beda divisi)</span></PersonChip
               >
             </li>
+            <!-- Revisi 68 P4: PIC dari divisi lain belum aktif sampai Manajer divisinya menyetujui. -->
+            <li v-for="b in taskBorrows" :key="`b${b.id}`" data-testid="borrow-pending">
+              {{ b.user.name
+              }}<span class="text-ink-muted"> (menunggu persetujuan {{ b.division.name }})</span>
+            </li>
           </ul>
-          <template v-else>Belum ada PIC</template>
+          <p
+            v-if="!task.assignees.length"
+            :class="taskBorrows.length ? 'mt-1 text-ink-muted' : 'font-medium'"
+          >
+            {{
+              taskBorrows.length
+                ? 'Task belum bisa dimulai sampai ada PIC yang disetujui.'
+                : 'Belum ada PIC. Pilih PIC baru.'
+            }}
+          </p>
         </dd>
         <dt class="text-ink-muted">Divisi</dt>
         <dd>{{ task.division.name }}</dd>
@@ -977,6 +1005,13 @@ const buttonSecondary =
                     {{ picName(s.assignees[0])
                     }}<span v-if="s.assignees[0].other_division" class="text-ink-muted"> (beda divisi)</span>
                   </PersonChip>
+                  <span
+                    v-else-if="subtaskBorrow(s.id)"
+                    class="rounded-chip border border-dashed border-line px-2 py-0.5 text-ink-muted"
+                  >
+                    {{ subtaskBorrow(s.id)!.user.name }}, menunggu persetujuan
+                    {{ subtaskBorrow(s.id)!.division.name }}
+                  </span>
                   <span
                     v-else
                     class="rounded-chip border border-dashed border-line px-2 py-0.5 text-ink-muted"

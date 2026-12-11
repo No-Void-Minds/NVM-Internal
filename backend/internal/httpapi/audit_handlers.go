@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"nvm-internal/internal/access"
 	"nvm-internal/internal/audit"
 	"nvm-internal/internal/db/sqlc"
 )
@@ -77,6 +78,13 @@ func (s *Server) listAuditLogs(c *gin.Context) {
 		}
 	}
 
+	if sub := subjectOf(currentUser(c)); !access.SeesAll(sub) {
+		if sub.Division == nil {
+			writeError(c, http.StatusForbidden, CodeForbidden, "Kamu tidak punya akses ke fitur ini.")
+			return
+		}
+		f.Scope = sub.Division
+	}
 	rows, hasMore, err := audit.List(c.Request.Context(), sqlc.New(s.pool), f)
 	if errors.Is(err, audit.ErrUnknownCategory) {
 		writeError(c, http.StatusBadRequest, CodeBadRequest, "Jenis aksi tidak dikenal.")

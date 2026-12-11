@@ -13,14 +13,14 @@ import (
 func TestWbGambarBebasObjek(t *testing.T) {
 	f := setupWb(t)
 	ctx := context.Background()
-	d, err := f.svc.CreateDrawing(ctx, f.rina, RootID, "", Stroke{Color: "tinta", Width: 4, Points: []int{100, 300, 101, 301}})
+	d, err := f.svc.CreateDrawing(ctx, f.rina, f.root, "", Stroke{Color: "tinta", Width: 4, Points: []int{100, 300, 101, 301}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if d.Kind != KindDrawing || d.W != 40 || d.H != 40 || d.CreatedByName != "rina" {
 		t.Fatalf("objek kecil %v,%v %vx%v oleh %q", d.X, d.Y, d.W, d.H, d.CreatedByName)
 	}
-	d, err = f.svc.Drawing(ctx, f.rina, RootID, d.ID, DrawingOp{Op: "add", Stroke: &Stroke{Color: "biru", Width: 8, Points: []int{20, 50, 400, 600}}})
+	d, err = f.svc.Drawing(ctx, f.rina, f.root, d.ID, DrawingOp{Op: "add", Stroke: &Stroke{Color: "biru", Width: 8, Points: []int{20, 50, 400, 600}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,28 +34,28 @@ func TestWbGambarBebasObjek(t *testing.T) {
 		t.Fatalf("goresan pertama bergeser ke %v", got)
 	}
 	idx := 0
-	if d, err = f.svc.Drawing(ctx, f.rina, RootID, d.ID, DrawingOp{Op: "remove", Index: &idx}); err != nil {
+	if d, err = f.svc.Drawing(ctx, f.rina, f.root, d.ID, DrawingOp{Op: "remove", Index: &idx}); err != nil {
 		t.Fatal(err)
 	}
-	_, err = f.svc.Drawing(ctx, f.rina, RootID, d.ID, DrawingOp{Op: "remove", Index: &idx})
+	_, err = f.svc.Drawing(ctx, f.rina, f.root, d.ID, DrawingOp{Op: "remove", Index: &idx})
 	wantInvalid(t, err, "goresan terakhir")
-	if d, err = f.svc.Drawing(ctx, f.rina, RootID, d.ID, DrawingOp{Op: "color", Color: "merah"}); err != nil || !strings.Contains(string(d.Content), "merah") {
+	if d, err = f.svc.Drawing(ctx, f.rina, f.root, d.ID, DrawingOp{Op: "color", Color: "merah"}); err != nil || !strings.Contains(string(d.Content), "merah") {
 		t.Fatalf("ganti warna %s %v", d.Content, err)
 	}
-	_, err = f.svc.Drawing(ctx, f.rina, RootID, d.ID, DrawingOp{Op: "color", Color: "ungu"})
+	_, err = f.svc.Drawing(ctx, f.rina, f.root, d.ID, DrawingOp{Op: "color", Color: "ungu"})
 	wantInvalid(t, err, "Warna pena")
-	_, err = f.svc.Drawing(ctx, f.rina, RootID, d.ID, DrawingOp{Op: "add", Stroke: &Stroke{Color: "tinta", Width: 2, Points: []int{0, 0, 5000, 0}}})
+	_, err = f.svc.Drawing(ctx, f.rina, f.root, d.ID, DrawingOp{Op: "add", Stroke: &Stroke{Color: "tinta", Width: 2, Points: []int{0, 0, 5000, 0}}})
 	wantInvalid(t, err, "terlalu lebar")
-	_, err = f.svc.PatchCards(ctx, f.rina, RootID, []CardPatch{{ID: d.ID, Content: json.RawMessage(`{"strokes":[]}`), BaseContentVersion: d.ContentVersion}})
+	_, err = f.svc.PatchCards(ctx, f.rina, f.root, []CardPatch{{ID: d.ID, Content: json.RawMessage(`{"strokes":[]}`), BaseContentVersion: d.ContentVersion}})
 	wantInvalid(t, err, "lewat pena")
 	w := 200.0
-	_, err = f.svc.PatchCards(ctx, f.rina, RootID, []CardPatch{{ID: d.ID, W: &w}})
+	_, err = f.svc.PatchCards(ctx, f.rina, f.root, []CardPatch{{ID: d.ID, W: &w}})
 	wantInvalid(t, err, "lewat pena")
 	x := 500.0
-	if _, err := f.svc.PatchCards(ctx, f.rina, RootID, []CardPatch{{ID: d.ID, X: &x}}); err != nil {
+	if _, err := f.svc.PatchCards(ctx, f.rina, f.root, []CardPatch{{ID: d.ID, X: &x}}); err != nil {
 		t.Fatalf("pindah objek gambar: %v", err)
 	}
-	_, err = f.svc.CreateCard(ctx, f.rina, RootID, CardInput{Kind: KindDrawing, W: 40, H: 40})
+	_, err = f.svc.CreateCard(ctx, f.rina, f.root, CardInput{Kind: KindDrawing, W: 40, H: 40})
 	wantInvalid(t, err, "kosong")
 }
 
@@ -67,7 +67,7 @@ func TestWbJudulTabel(t *testing.T) {
 	if !strings.Contains(string(tb.Content), `"title": "Harga   paket"`) {
 		t.Fatalf("judul dibersihkan: %s", tb.Content)
 	}
-	card, err := f.svc.Table(ctx, f.rina, RootID, tb.ID, TableOp{Op: "title", Text: "Rencana Desember"})
+	card, err := f.svc.Table(ctx, f.rina, f.root, tb.ID, TableOp{Op: "title", Text: "Rencana Desember"})
 	if err != nil || !strings.Contains(string(card.Content), "Rencana Desember") {
 		t.Fatalf("ganti judul %s %v", card.Content, err)
 	}
@@ -75,7 +75,7 @@ func TestWbJudulTabel(t *testing.T) {
 	if err := f.pool.QueryRow(ctx, `SELECT plain FROM wb_cards WHERE id = $1`, tb.ID).Scan(&plain); err != nil || !strings.HasPrefix(plain, "Rencana Desember") {
 		t.Fatalf("teks pencarian %q %v", plain, err)
 	}
-	_, err = f.svc.Table(ctx, f.rina, RootID, tb.ID, TableOp{Op: "title", Text: strings.Repeat("x", 201)})
+	_, err = f.svc.Table(ctx, f.rina, f.root, tb.ID, TableOp{Op: "title", Text: strings.Repeat("x", 201)})
 	wantInvalid(t, err, "Judul tabel")
 }
 
@@ -86,7 +86,7 @@ func TestWbGarisModelDiagram(t *testing.T) {
 	ctx := context.Background()
 	a := f.card(t, f.root, KindNote, "")
 	x, y := 900.0, 40.0
-	conn, err := f.svc.CreateConnector(ctx, f.rina, RootID, ConnectorInput{
+	conn, err := f.svc.CreateConnector(ctx, f.rina, f.root, ConnectorInput{
 		From: a.ID,
 		Geometry: ConnectorGeometry{From: ConnectorEnd{Port: "right"}, To: ConnectorEnd{X: &x, Y: &y}, Route: "orthogonal",
 			Points: [][2]float64{{600, 40}}},
@@ -100,7 +100,7 @@ func TestWbGarisModelDiagram(t *testing.T) {
 		conn.Style.Line != "dotted" || len(conn.Geometry.Points) != 1 {
 		t.Fatalf("garis %+v", conn)
 	}
-	view, _ := f.svc.Board(ctx, f.rina, RootID)
+	view, _ := f.svc.Board(ctx, f.rina, f.root)
 	if len(view.Connectors) != 1 {
 		t.Fatalf("garis ujung bebas tidak tampil: %d", len(view.Connectors))
 	}
@@ -111,14 +111,14 @@ func TestWbGarisModelDiagram(t *testing.T) {
 		"jenis ujung":  {From: a.ID, Geometry: ConnectorGeometry{To: ConnectorEnd{X: &x, Y: &y}}, Style: ConnectorStyle{End: "bintang"}},
 		"terlalu jauh": {From: a.ID, Geometry: ConnectorGeometry{To: ConnectorEnd{X: &x, Y: &y}, Points: [][2]float64{{2e6, 0}}}},
 	} {
-		if _, err := f.svc.CreateConnector(ctx, f.rina, RootID, in); err == nil {
+		if _, err := f.svc.CreateConnector(ctx, f.rina, f.root, in); err == nil {
 			t.Errorf("%s: seharusnya ditolak", name)
 		}
 	}
 	// Mengubah jalur: titik bebas tetap wajib untuk ujung yang tidak menempel.
-	_, err = f.svc.UpdateConnector(ctx, f.rina, RootID, conn.ID, ConnectorPatch{Geometry: &ConnectorGeometry{Route: "curved"}})
+	_, err = f.svc.UpdateConnector(ctx, f.rina, f.root, conn.ID, ConnectorPatch{Geometry: &ConnectorGeometry{Route: "curved"}})
 	wantInvalid(t, err, "butuh titik")
-	got, err := f.svc.UpdateConnector(ctx, f.rina, RootID, conn.ID, ConnectorPatch{Geometry: &ConnectorGeometry{Route: "curved",
+	got, err := f.svc.UpdateConnector(ctx, f.rina, f.root, conn.ID, ConnectorPatch{Geometry: &ConnectorGeometry{Route: "curved",
 		From: ConnectorEnd{Port: "bottom", X: &x, Y: &y}, To: ConnectorEnd{X: &x, Y: &y}}})
 	if err != nil || got.Geometry.Route != "curved" || got.Geometry.From.X != nil || got.Geometry.From.Port != "bottom" {
 		t.Fatalf("ubah jalur %+v %v", got.Geometry, err)

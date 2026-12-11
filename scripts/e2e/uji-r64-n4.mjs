@@ -59,7 +59,8 @@ try {
 
     const boxes = section.getByRole("checkbox");
     await boxes.first().waitFor({ timeout: 5000 });
-    expect((await boxes.count()) === 6, W, `jumlah kotak centang ${await boxes.count()}`);
+    // Revisi 68 menambah dua kelompok: permintaan akses lihat dan PIC dari divisi lain.
+    expect((await boxes.count()) === 8, W, `jumlah kotak centang ${await boxes.count()}`);
     const states = async () => Promise.all((await boxes.all()).map((b) => b.isChecked()));
     expect((await states()).every(Boolean), W, `bawaan semua aktif: ${await states()}`);
     const lay = await layout(page);

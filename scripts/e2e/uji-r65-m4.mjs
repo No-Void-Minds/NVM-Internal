@@ -15,7 +15,7 @@
 // Cara menjalankan (dari scripts/e2e, backend uji 8082 dan Vite 5175):
 //   E2E_BASE=http://localhost:5175 node uji-r65-m4.mjs
 import { chromium } from "playwright-core";
-import { api, layout, realLogins, session } from "./sesi.mjs";
+import { api, layout, realLogins, session, wbHome } from "./sesi.mjs";
 
 const BASE = process.env.E2E_BASE || "http://localhost:5173";
 const browser = await chromium.launch({ channel: "msedge", headless: true });
@@ -47,7 +47,7 @@ const note = (t) => ({ doc: { type: "doc", content: [{ type: "paragraph", conten
 
 async function newBoard(width) {
   const x = 9000 + Math.floor(Math.random() * 4000);
-  const r = await M.call("POST", "/whiteboard/boards/root/cards", { kind: "board", title: `E2E r65 M4 ${width} ${stamp}`, x, y: x, w: 200, h: 120 });
+  const r = await M.call("POST", `/whiteboard/boards/${await wbHome(M.call)}/cards`, { kind: "board", title: `E2E r65 M4 ${width} ${stamp}`, x, y: x, w: 200, h: 120 });
   if (r.status !== 201) throw new Error(`buat papan ${r.status} ${JSON.stringify(r.body)}`);
   boards.push(r.body.card.id);
   const board = r.body.card.ref.id;
@@ -312,7 +312,7 @@ try {
 } catch (e) {
   fails.push(`galat: ${e.stack || e.message}`);
 } finally {
-  for (const id of boards) await M.call("POST", "/whiteboard/boards/root/cards/delete", { ids: [id] }).catch(() => {});
+  for (const id of boards) await M.call("POST", `/whiteboard/boards/${await wbHome(M.call)}/cards/delete`, { ids: [id] }).catch(() => {});
   await browser.close();
 }
 

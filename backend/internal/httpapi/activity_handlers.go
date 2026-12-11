@@ -10,6 +10,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"nvm-internal/internal/access"
+
 	"nvm-internal/internal/activity"
 	"nvm-internal/internal/apperr"
 	"nvm-internal/internal/attachment"
@@ -46,7 +48,7 @@ func (s *Server) myActivities(c *gin.Context) {
 // Satu panggilan sudah memuat seluruh minggu, jadi halaman mingguan tidak memanggil API per hari.
 // ?division= menyaring orang menurut divisinya saat ini (revisi 63 O2); kosong berarti semua divisi.
 func (s *Server) listActivities(c *gin.Context) {
-	division, ok := queryID(c, "division")
+	division, ok := s.visibleDivision(c, access.KindAktivitas)
 	if !ok {
 		return
 	}
@@ -187,7 +189,7 @@ func (s *Server) linkActivity(c *gin.Context) {
 // exportActivities mengirim .xlsx untuk rentang tanggal. ?division= wajib bagi Manajer dan SPV (divisinya);
 // tanpa divisi berarti semua divisi, hanya untuk Direksi dan akun layanan (revisi 63 O2).
 func (s *Server) exportActivities(c *gin.Context) {
-	division, ok := queryID(c, "division")
+	division, ok := s.visibleDivision(c, access.KindAktivitas)
 	if !ok {
 		return
 	}
@@ -291,6 +293,12 @@ func (s *Server) downloadActivityFile(c *gin.Context) {
 		return
 	}
 	defer func() { _ = f.Close() }()
+	// Revisi 68: lampiran ikut aturan lihat Aktivitas divisi pemilik selnya; tidak terlihat dijawab sama dengan hilang.
+	if sub := s.viewer(c); !access.SeesAll(sub) &&
+		(!row.OwnerDivision.Valid || !access.CanSee(sub, access.KindAktivitas, row.OwnerDivision.Int64, s.now())) {
+		s.writeActivityError(c, activity.ErrFileMissing)
+		return
+	}
 
 	kind := "attachment"
 	if inlineActivityMIME(row.MimeType) {

@@ -10,7 +10,7 @@ import (
 )
 
 // o2 menambah akun lintas divisi ke fixture: Staf dan Manajer Creative, SPV Marketing, Direksi, dan akun layanan.
-// Peran dasar mengikuti httpapi.taskRole: Direksi, SPV, dan akun layanan memakai RoleManager.
+// Peran dasar mengikuti httpapi.taskRole: Direksi dan SPV memakai RoleManager, akun layanan RoleAdmin (revisi 68).
 type o2 struct {
 	fixture
 	stafKr, mgrKr, spv, direksi, ai Actor
@@ -26,7 +26,7 @@ func setupO2(t *testing.T) o2 {
 	f.direksi = Actor{ID: testdb.User(t, p, "direksi.a", "direksi", 0, true), Role: RoleManager}
 	aiID := testdb.User(t, p, "cocom", "manager", f.marketing, true)
 	f.exec(t, `UPDATE users SET is_service = true, division_id = NULL WHERE id = $1`, aiID)
-	f.ai = Actor{ID: aiID, Role: RoleManager}
+	f.ai = Actor{ID: aiID, Role: RoleAdmin}
 	return f
 }
 
@@ -62,47 +62,43 @@ func TestO2DivisiTaskSaatDibuat(t *testing.T) {
 	}
 }
 
-// PIC dan penerima sub task baru harus satu divisi dengan task; akun layanan boleh di divisi mana pun.
-// PIC lama dari divisi lain (data sebelum O2) tidak membuat task gagal disimpan dan ditandai OtherDivision.
+// Akun layanan tidak bisa jadi PIC baru (revisi 68). PIC lama dari divisi lain atau akun layanan (data sebelumnya)
+// tidak membuat task gagal disimpan. PIC baru dari divisi lain diuji di borrow_db_test.go.
 func TestO2PICSatuDivisi(t *testing.T) {
 	f := setupO2(t)
 	ctx := context.Background()
 
-	if _, err := f.svc.Create(ctx, f.manager, CreateInput{Title: "X", Urgency: "low", PICIDs: []int64{f.stafKr.ID}}); !errors.Is(err, errOtherDivision) {
-		t.Errorf("Manajer Marketing memasang PIC Creative: %v, mau errOtherDivision", err)
+	if _, err := f.svc.Create(ctx, f.manager, CreateInput{Title: "X", Urgency: "low", PICIDs: []int64{f.stafA.ID, f.ai.ID}}); !errors.Is(err, errServicePIC) {
+		t.Errorf("PIC akun AI: %v, mau errServicePIC", err)
 	}
-	id, err := f.svc.Create(ctx, f.manager, CreateInput{Title: "X", Urgency: "low", PICIDs: []int64{f.stafA.ID, f.ai.ID}})
+	id, err := f.svc.Create(ctx, f.manager, CreateInput{Title: "X", Urgency: "low", PICIDs: []int64{f.stafA.ID}})
 	if err != nil {
-		t.Fatalf("PIC Marketing dan akun AI: %v", err)
+		t.Fatalf("PIC Marketing: %v", err)
 	}
 
-	// PIC lama Creative dipasang lewat SQL, seperti data produksi sebelum migrasi 000033.
-	f.exec(t, `INSERT INTO task_assignees (task_id, user_id, assigned_by) VALUES ($1, $2, $3)`, id, f.stafKr.ID, f.manager.ID)
+	// PIC lama Creative dan akun AI dipasang lewat SQL, seperti data produksi sebelum migrasi 000033 dan revisi 68.
+	f.exec(t, `INSERT INTO task_assignees (task_id, user_id, assigned_by) VALUES ($1, $2, $3), ($1, $4, $3)`, id, f.stafKr.ID, f.manager.ID, f.ai.ID)
 	d, _ := f.svc.Get(ctx, id)
 	other := map[int64]bool{}
 	for _, a := range d.Assignees {
 		other[a.ID] = a.OtherDivision
 	}
-	if !other[f.stafKr.ID] || other[f.stafA.ID] || other[f.ai.ID] {
-		t.Errorf("tanda beda divisi %v, mau hanya staf.kr", other)
+	if !other[f.stafKr.ID] || other[f.stafA.ID] {
+		t.Errorf("tanda beda divisi %v, mau staf.kr bertanda dan staf.a tidak", other)
 	}
 	v, err := f.svc.Update(ctx, f.manager, id, UpdateInput{
 		Version: f.version(t, id), Title: "X diubah", Urgency: "low", PICIDs: []int64{f.stafA.ID, f.ai.ID, f.stafKr.ID},
 	})
 	if err != nil {
-		t.Fatalf("simpan task dengan PIC lama beda divisi: %v", err)
+		t.Fatalf("simpan task dengan PIC lama: %v", err)
 	}
 	if _, err := f.svc.Update(ctx, f.manager, id, UpdateInput{
-		Version: v, Title: "X", Urgency: "low", PICIDs: []int64{f.stafA.ID, f.stafKr.ID, f.mgrKr.ID},
-	}); !errors.Is(err, errOtherDivision) {
-		t.Errorf("menambah PIC baru dari Creative: %v, mau errOtherDivision", err)
+		Version: v, Title: "X", Urgency: "low", PICIDs: []int64{f.stafA.ID, f.stafKr.ID, f.ai.ID},
+	}); err != nil {
+		t.Errorf("simpan ulang tanpa PIC baru: %v", err)
 	}
-
-	if _, err := f.svc.AddSubtask(ctx, f.manager, id, SubtaskFields{Title: "Desain", PICID: f.stafKr.ID}); !errors.Is(err, errOtherDivision) {
-		t.Errorf("penerima sub task dari Creative: %v, mau errOtherDivision", err)
-	}
-	if _, err := f.svc.AddSubtask(ctx, f.manager, id, SubtaskFields{Title: "Rangkum", PICID: f.ai.ID}); err != nil {
-		t.Errorf("penerima sub task akun AI: %v", err)
+	if _, err := f.svc.AddSubtask(ctx, f.manager, id, SubtaskFields{Title: "Rangkum", PICID: f.ai.ID}); !errors.Is(err, errServicePIC) {
+		t.Errorf("penerima sub task akun AI: %v, mau errServicePIC", err)
 	}
 }
 
@@ -128,7 +124,7 @@ func TestO2PersetujuanPerDivisi(t *testing.T) {
 		{"Staf Creative", f.stafKr, false},
 		{"SPV Marketing", f.spv, true},
 		{"Direksi", f.direksi, true},
-		{"akun AI", f.ai, true},
+		{"akun AI", f.ai, false},
 	} {
 		id := ready()
 		_, err := f.svc.Move(ctx, c.actor, id, f.version(t, id), Completed, "", nil)

@@ -211,12 +211,13 @@ func CanLead(actor Actor, division *int64) bool {
 	return division != nil && access.CanLead(actor.subject(), *division)
 }
 
-// CanExport: ekspor satu divisi untuk pemimpinnya; semua divisi (division nil) hanya Direksi dan akun layanan.
+// CanExport: ekspor satu divisi untuk pemimpinnya; Direksi dan akun layanan (rekap, revisi 68) semua divisi. Izin
+// lihat Aktivitas tidak memberi ekspor (jawaban f), karena berkas Excel lepas dari kendali pencabutan.
 func CanExport(actor Actor, division *int64) bool {
-	if division == nil {
-		return actor.Role == access.RoleDireksi || actor.Service
+	if actor.Role == access.RoleDireksi || actor.Service {
+		return true
 	}
-	return access.CanLead(actor.subject(), *division)
+	return division != nil && access.CanLead(actor.subject(), *division)
 }
 
 // Clean membuang spasi di tepi, menyeragamkan akhir baris, dan menolak isian yang melebihi batas.

@@ -140,6 +140,15 @@ export type TaskDetail = TaskSummary & {
   // Revisi 64: permintaan ke pembuat task (terbaru dulu) dan jenis yang masih bisa dikirim pengguna ini.
   requests: TaskRequest[]
   can_request: TaskRequestKind[]
+  // Revisi 68 P4: PIC dari divisi lain yang masih menunggu persetujuan Manajer divisinya. subtask_id null untuk PIC task.
+  borrows: TaskBorrow[]
+}
+
+export type TaskBorrow = {
+  id: number
+  subtask_id: number | null
+  user: TaskPerson
+  division: { id: number; name: string }
 }
 
 export type TaskRequestKind = 'check' | 'delete'

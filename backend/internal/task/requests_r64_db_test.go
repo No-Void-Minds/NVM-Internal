@@ -11,6 +11,8 @@ import (
 // Revisi 64 N2: permintaan "Minta dicek" dan "Minta dihapus" (docs/notifikasi.md bagian 3).
 func TestPermintaanKePembuat(t *testing.T) {
 	f := setupO2(t)
+	// Penerima sub task di luar PIC task; dulu akun AI, sejak revisi 68 akun AI tidak bisa jadi PIC.
+	sub := Actor{ID: testdb.User(t, f.pool, "staf.sub", "staff", f.marketing, true), Role: RoleStaff, DivisionID: f.marketing}
 	ctx := context.Background()
 	p := f.pool
 	stafB := Actor{ID: testdb.User(t, p, "staf.b", "staff", f.marketing, true), Role: RoleStaff, DivisionID: f.marketing}
@@ -47,9 +49,9 @@ func TestPermintaanKePembuat(t *testing.T) {
 		}
 	}
 
-	// Dibuat Staf A, PIC Staf C, sub task untuk AI (divisi lain boleh).
+	// Dibuat Staf A, PIC Staf C, sub task untuk staf.sub.
 	id, err := f.svc.Create(ctx, f.stafA, CreateInput{Title: "Video", Urgency: "low", PICIDs: []int64{f.stafC.ID},
-		Subtasks: []SubtaskFields{{Title: "Suara", PICID: f.ai.ID}}})
+		Subtasks: []SubtaskFields{{Title: "Suara", PICID: sub.ID}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +78,7 @@ func TestPermintaanKePembuat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	aiCheck, err := f.svc.CreateRequest(ctx, f.ai, id, RequestCheck, "Suara selesai")
+	aiCheck, err := f.svc.CreateRequest(ctx, sub, id, RequestCheck, "Suara selesai")
 	if err != nil {
 		t.Fatalf("PIC sub task AI meminta: %v", err)
 	}
@@ -110,7 +112,7 @@ func TestPermintaanKePembuat(t *testing.T) {
 
 	// PIC memindah status tidak menutup "Minta dicek"; pembuat yang mengembalikan untuk revisi menutupnya.
 	move(f.stafC, id, OnProgress, "")
-	if err := f.svc.SetSubtaskDone(ctx, f.ai, id, f.subtaskID(t, id, "Suara"), true); err != nil {
+	if err := f.svc.SetSubtaskDone(ctx, sub, id, f.subtaskID(t, id, "Suara"), true); err != nil {
 		t.Fatal(err)
 	}
 	move(f.stafC, id, Ready, "")
@@ -119,7 +121,7 @@ func TestPermintaanKePembuat(t *testing.T) {
 	}
 	move(f.stafA, id, OnProgress, "Warna logo salah")
 	if status(check) != "done" || status(aiCheck) != "done" || count(f.stafC.ID, "request_done", id) != 1 ||
-		count(f.ai.ID, "request_done", id) != 1 {
+		count(sub.ID, "request_done", id) != 1 {
 		t.Errorf("revisi oleh pembuat: %s %s", status(check), status(aiCheck))
 	}
 
@@ -145,7 +147,7 @@ func TestPermintaanKePembuat(t *testing.T) {
 		t.Errorf("pembuat yang sudah pindah divisi menolak: %v", err)
 	}
 	exec(`UPDATE users SET is_active = false WHERE id = ANY($1)`, []int64{f.manager.ID, f.spv.ID})
-	if _, err := f.svc.CreateRequest(ctx, f.ai, id, RequestCheck, "Cek ulang"); err != nil {
+	if _, err := f.svc.CreateRequest(ctx, sub, id, RequestCheck, "Cek ulang"); err != nil {
 		t.Fatal(err)
 	}
 	if count(f.direksi.ID, "request_check", id) != 1 {

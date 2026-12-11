@@ -40,22 +40,26 @@ func (q *Queries) DeleteActivityAttachment(ctx context.Context, id pgtype.UUID) 
 }
 
 const getActivityAttachment = `-- name: GetActivityAttachment :one
-SELECT a.id::text AS id, a.user_id, a.activity_date, a.slot, a.original_name, a.mime_type, a.size_bytes, a.created_at
+SELECT a.id::text AS id, a.user_id, a.activity_date, a.slot, a.original_name, a.mime_type, a.size_bytes, a.created_at,
+       u.division_id AS owner_division
 FROM activity_attachments a
+JOIN users u ON u.id = a.user_id
 WHERE a.id = $1::uuid
 `
 
 type GetActivityAttachmentRow struct {
-	ID           string
-	UserID       int64
-	ActivityDate pgtype.Date
-	Slot         int16
-	OriginalName string
-	MimeType     string
-	SizeBytes    int64
-	CreatedAt    pgtype.Timestamptz
+	ID            string
+	UserID        int64
+	ActivityDate  pgtype.Date
+	Slot          int16
+	OriginalName  string
+	MimeType      string
+	SizeBytes     int64
+	CreatedAt     pgtype.Timestamptz
+	OwnerDivision pgtype.Int8
 }
 
+// owner_division: divisi pemilik sel saat ini, sama dengan filter divisi halaman Aktivitas (revisi 68).
 func (q *Queries) GetActivityAttachment(ctx context.Context, id pgtype.UUID) (GetActivityAttachmentRow, error) {
 	row := q.db.QueryRow(ctx, getActivityAttachment, id)
 	var i GetActivityAttachmentRow
@@ -68,6 +72,7 @@ func (q *Queries) GetActivityAttachment(ctx context.Context, id pgtype.UUID) (Ge
 		&i.MimeType,
 		&i.SizeBytes,
 		&i.CreatedAt,
+		&i.OwnerDivision,
 	)
 	return i, err
 }
