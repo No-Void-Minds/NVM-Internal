@@ -794,6 +794,59 @@ Sesudah rilis:
 - [ ] Akun Direksi dan Admin: Hub NVM terbuka; Admin dan cocom hanya melihat.
 - [ ] Notifikasi push `borrow_request` dan `access_request` tiba di perangkat Manajer tanpa nama orang di isinya.
 
+### Daftar periksa rilis revisi 69 (notifikasi wajib dan Panggil tim)
+
+Rilis ini menaikkan 000040 (produksi 39 ke 40). Migrasi hanya menambah tabel `calls`, kolom `notifications.call_id`, dan jenis notifikasi `panggilan`; tidak ada baris lama yang diubah atau dihapus. `rilis.sh` menjalankan grants sesudahnya supaya app mendapat SELECT, INSERT, dan UPDATE di `calls`; daftar DELETE tetap lima belas tabel (`calls` tidak ada di sana, karena panggilan adalah riwayat). Aturan dan alasannya di `docs/notifikasi.md` bagian 13.
+
+Sesudah rilis, cek gerbang di perangkat sungguhan dengan akun uji. Gerbang muncul sesudah login, layar penuh, tanpa tombol Nanti:
+
+- [ ] Windows, Chrome dan Edge, izin belum pernah diberikan: judul "Aktifkan notifikasi untuk memakai NVM", tombol Aktifkan notifikasi, pilih Izinkan, gerbang tertutup dan papan bisa dipakai. Profil, Notifikasi perangkat memuat perangkat ini tanpa tombol di barisnya.
+- [ ] Android, Chrome: sama seperti di atas; panggilan uji dari akun lain tiba sebagai push "Kamu dipanggil <nama>" dengan pesannya.
+- [ ] Brave (Windows atau Android) dengan "Gunakan layanan Google untuk pesan push" mati: gerbang "Notifikasi belum bisa diaktifkan" dengan langkah brave://settings/privacy dan tombol Coba lagi. Setelah setelan dinyalakan dan Brave dibuka ulang, Coba lagi menutup gerbang.
+- [ ] Izin diblokir (Chrome atau Edge, blokir notifikasi novoidminds.xyz di setelan situs, lalu muat ulang): gerbang "Izin notifikasi diblokir" dengan langkah untuk browser itu dan tombol Cek lagi. Setelah blokir dibuka, Cek lagi menutup gerbang tanpa muat ulang.
+- [ ] iPhone, Safari biasa (belum di Layar Utama): gerbang "Pasang NVM ke Layar Utama" dengan tiga langkah dan tombol Lanjut ke NVM tanpa notifikasi. Sesudah Lanjut, banner kuning "Notifikasi belum aktif di iPhone ini..." tetap tampil di atas setiap halaman dan tidak bisa ditutup.
+- [ ] iPhone, NVM dibuka dari ikon Layar Utama (iOS 16.4 atau lebih baru): gerbang meminta Aktifkan notifikasi, Izinkan, gerbang tertutup, dan panggilan uji tiba sebagai push.
+- [ ] Keyboard di Windows: Tab hanya berputar di dalam gerbang, Escape tidak menutupnya.
+
+Bila salah satu cek gagal untuk sebagian kecil perangkat, catat perangkatnya dan perbaiki lewat rilis biasa. Kembali darurat di bawah hanya untuk gerbang yang mengunci banyak pengguna.
+
+#### Kembali darurat bila gerbang revisi 69 mengunci pengguna
+
+Tanda: pengguna yang sudah mengikuti langkah gerbang tetap tidak bisa masuk ke papan, dan perbaikan tidak bisa dirilis dalam waktu singkat. Yang dikembalikan hanya image; skema tetap di versi 40, jadi `migrate down` tidak dijalankan. Itu aman karena 000040 hanya menambah: kode 2db764e (revisi 68) tidak membaca `calls` maupun `call_id`, query sqlc-nya menyebut kolom satu per satu sehingga kolom baru tidak mengganggu, dan semua jenis notifikasi yang ditulisnya tetap lolos constraint baru. `000040_panggilan.down.sql` justru menghapus notifikasi panggilan, jadi jangan dipakai di sini.
+
+Di VM sebagai `nvmadmin`:
+
+```bash
+cd /srv/nvm-internal
+tail -n 2 deploy/rilis.log                 # rilis terakhir: commit lama 2db764e..., baru f0e74f7..., migrasi 40, BERHASIL
+./deploy/rilis.sh --kembali                # peringatan migrasi 40 memang muncul; ketik ya
+```
+
+`--kembali` memasang image `:sebelum` (revisi 68) tanpa build, menjalankan ulang container, mengembalikan repo ke commit lama, lalu health check. Hanya bila `rilis.sh` sendiri bermasalah, pakai blok "Rollback kode" di bagian Darurat di bawah dengan `<commit sebelumnya>` = commit lama dari `rilis.log`.
+
+Cek sesudahnya:
+
+```bash
+tail -n 1 deploy/rilis.log                 # ... KEMBALI, sehat
+git log --oneline -1                       # 2db764e
+curl -s http://127.0.0.1:8094/api/health   # {"database":"ok","status":"ok"}
+docker exec -e PGOPTIONS="-c default_transaction_read_only=on" nvm-internal-postgres \
+  psql -U nvm_internal_migrator -d nvm_internal_prod -Atc 'SELECT version, dirty FROM schema_migrations'   # 40|f
+```
+
+- [ ] Di browser yang tadi terkunci, muat ulang halaman (service worker mengambil halaman dari jaringan dulu, jadi muat ulang cukup): gerbang tidak muncul; yang belum mengaktifkan notifikasi melihat lagi ajakan revisi 67 (strip di atas konten dengan tombol Nanti).
+- [ ] Papan, lonceng, dan Profil terbuka tanpa galat di console.
+- [ ] Notifikasi panggilan yang terkirim selama revisi 69 jalan tetap ada di database. Lonceng revisi 68 tidak mengenal jenis itu, jadi tampil sebagai item kosong tanpa judul; mengkliknya tidak membuka apa pun. Ini diterima sampai rilis berikutnya, dan tidak ada yang dihapus.
+
+Tambah satu baris catatan di `deploy/rilis.log` supaya alasan kembalinya terbaca di rilis berikutnya (format sama, dipisah tab; kolom kelima diawali `KEMBALI` supaya `--kembali` berikutnya tidak mengira baris ini entri rilis):
+
+```bash
+printf '%s\t%s\t%s\t%s\t%s\n' "$(date -Iseconds)" "$(git rev-parse HEAD)" "$(git rev-parse HEAD)" "-" \
+  "KEMBALI, catatan: revisi 69, gerbang notifikasi mengunci pengguna; skema tetap 40" >> deploy/rilis.log
+```
+
+Rilis perbaikan berikutnya cukup `./deploy/rilis.sh` biasa: ringkasannya tidak menyebut migrasi baru karena produksi sudah di 40.
+
 ### Darurat (manual)
 
 Hanya bila `rilis.sh` tidak bisa dipakai, misalnya GitHub API tidak bisa dihubungi saat perbaikan mendesak. Langkah ini tidak mengecek CI, jadi jalankan `./scripts/pra-deploy.sh` di laptop dulu.
