@@ -539,9 +539,11 @@ const buttonSecondary =
           @pick="pickCount"
           @retry="loadCounts"
         />
-        <TodoCard fill />
+        <!-- Revisi 71: To Do dan Panggil panel lipat. Hanya To Do yang terbuka yang mengisi sisa tinggi, dengan tinggi
+             minimum; kartu lain tidak menyusut, jadi isi yang lebih tinggi dari layar membuat kolom ini bergulir. -->
+        <TodoCard fill collapsible />
         <!-- Revisi 69: Panggil di bawah To Do. Akun layanan tidak bisa memanggil. -->
-        <PanggilCard v-if="!session.user?.is_service" class="shrink-0" />
+        <PanggilCard v-if="!session.user?.is_service" collapsible class="shrink-0" />
       </aside>
       <div class="min-w-0">
         <PageHeader title="Papan Task">

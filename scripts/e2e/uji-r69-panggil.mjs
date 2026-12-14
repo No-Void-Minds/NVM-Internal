@@ -314,9 +314,12 @@ try {
     const side = p.getByTestId("board-side");
     const card = side.getByTestId("panggil");
     await card.waitFor({ timeout: 10000 });
-    const todoBox = await side.locator("section", { has: p.getByRole("heading", { name: "To Do", exact: true }) }).boundingBox();
+    // Revisi 71: judul To Do kini tombol panel lipat dengan ringkasan, dan Panggil tertutup secara bawaan.
+    const todoBox = await side.locator("section", { has: p.getByRole("heading", { name: /^To Do/ }) }).boundingBox();
     const cardBox = await card.boundingBox();
     expect(todoBox && cardBox && cardBox.y >= todoBox.y + todoBox.height - 1, "1920 Panggil di bawah To Do", `${JSON.stringify(todoBox)} ${JSON.stringify(cardBox)}`);
+    const head = card.locator("h2 > button");
+    if ((await head.getAttribute("aria-expanded")) === "false") await head.click();
     await card.getByRole("checkbox", { name: new RegExp(`^${c.name}`) }).check();
     await card.getByRole("button", { name: "Panggil 1 orang" }).click();
     const st = card.getByRole("status").filter({ hasText: "Panggilan terkirim" });
