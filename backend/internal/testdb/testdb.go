@@ -52,7 +52,7 @@ func Pool(t *testing.T) *pgxpool.Pool {
 	if _, err := pool.Exec(ctx, `TRUNCATE audit_logs, task_attachments, task_labels, task_assignees, tasks, labels, users, divisions,
 		drive_exports, drive_folders, drive_export_runs, wb_activity, wb_comments, wb_connectors, wb_cards, wb_boards,
 		wb_link_previews, wb_files, notifications, task_requests, push_subscriptions, notification_settings,
-		access_requests, pic_borrows
+		access_requests, pic_borrows, calls
 		RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatal(err)
 	}

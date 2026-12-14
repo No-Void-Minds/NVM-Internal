@@ -100,7 +100,8 @@ func (q *Queries) ListPushSubscriptions(ctx context.Context, userID int64) ([]Li
 
 const pushTargets = `-- name: PushTargets :many
 SELECT ps.id, ps.endpoint, ps.p256dh, ps.auth, n.kind, n.task_id, coalesce(t.title, '')::text AS task_title,
-       ar.kind AS access_kind, ad.name AS access_division, ar.until AS access_until, td.name AS task_division
+       ar.kind AS access_kind, ad.name AS access_division, ar.until AS access_until, td.name AS task_division,
+       coalesce(caller.name, '')::text AS caller_name, coalesce(cl.message, '')::text AS call_message
 FROM notifications n
 LEFT JOIN tasks t ON t.id = n.task_id
 LEFT JOIN divisions td ON td.id = t.division_id
@@ -108,8 +109,10 @@ LEFT JOIN access_requests ar ON ar.id = n.access_request_id
 LEFT JOIN divisions ad ON ad.id = ar.division_id
 JOIN push_subscriptions ps ON ps.user_id = n.user_id
 LEFT JOIN notification_settings ns ON ns.user_id = n.user_id
+LEFT JOIN calls cl ON cl.id = n.call_id
+LEFT JOIN users caller ON caller.id = n.actor_id
 WHERE n.id = $1 AND n.read_at IS NULL AND n.kind <> 'access_expiring'
-  AND NOT (n.kind = ANY(coalesce(ns.push_muted_kinds, '{}'::text[])))
+  AND (n.kind = 'panggilan' OR NOT (n.kind = ANY(coalesce(ns.push_muted_kinds, '{}'::text[]))))
 `
 
 type PushTargetsRow struct {
@@ -124,11 +127,14 @@ type PushTargetsRow struct {
 	AccessDivision pgtype.Text
 	AccessUntil    pgtype.Timestamptz
 	TaskDivision   pgtype.Text
+	CallerName     string
+	CallMessage    string
 }
 
 // Satu notifikasi ke semua perangkat penerimanya, kecuali jenis yang dimatikan untuk push. Task terhapus tetap
 // dikirim: request_done untuk "Minta dihapus" justru terjadi karena task-nya dihapus. Pengingat izin akan habis
-// hanya di lonceng (revisi 68, jawaban e9).
+// hanya di lonceng (revisi 68, jawaban e9). Panggilan (revisi 69) tidak bisa dimatikan, jadi lolos dari saringan
+// push_muted_kinds walau barisnya sempat memuatnya.
 func (q *Queries) PushTargets(ctx context.Context, id int64) ([]PushTargetsRow, error) {
 	rows, err := q.db.Query(ctx, pushTargets, id)
 	if err != nil {
@@ -150,6 +156,8 @@ func (q *Queries) PushTargets(ctx context.Context, id int64) ([]PushTargetsRow, 
 			&i.AccessDivision,
 			&i.AccessUntil,
 			&i.TaskDivision,
+			&i.CallerName,
+			&i.CallMessage,
 		); err != nil {
 			return nil, err
 		}

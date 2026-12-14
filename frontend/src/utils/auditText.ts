@@ -246,6 +246,13 @@ export function describeAudit(e: AuditEntry, divisionName: (id: number) => strin
       return `Menyetujui PIC dari ${divisionName(Number(after.division_id))} untuk ${e.target?.id ?? ''}`
     case 'borrow_rejected':
       return `Menolak PIC dari ${divisionName(Number(after.division_id))} untuk ${e.target?.id ?? ''}`
+    // Revisi 69: Panggil tim. Nama penerima tidak disimpan; jumlahnya dari daftar id.
+    case 'call_sent': {
+      const n = Array.isArray(after.to) ? after.to.length : 0
+      const who = after.everyone === true ? `semua anggota (${n} orang)` : `${n} orang`
+      const msg = str(after.message)
+      return `Memanggil ${who} di ${e.target?.name ?? divisionName(Number(e.target?.id))}${msg ? `: "${msg}"` : ''}`
+    }
     default:
       return e.action
   }

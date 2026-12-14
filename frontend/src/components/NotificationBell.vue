@@ -164,10 +164,13 @@ async function openTask(n: NotificationItem) {
 // Item yang tidak bisa dibuka: task terhapus atau task divisi lain yang tidak lagi terlihat.
 function inert(n: NotificationItem): boolean {
   if (n.kind === 'borrow_request') return false
+  // Revisi 69: panggilan tidak membuka halaman apa pun; dibaca lewat tombol Tandai dibaca.
+  if (n.kind === 'panggilan') return true
   return !n.access && (n.task_deleted || n.task_hidden)
 }
 
 function heading(n: NotificationItem): string {
+  if (n.kind === 'panggilan') return `Kamu dipanggil ${n.actor_name ?? 'anggota tim'}`
   if (n.access) return `Akses ${accessKindLabel[n.access.kind]} ${n.access.division.name}`
   return n.task_hidden ? 'Task divisi lain' : `${n.task_id} ${n.task_title}`
 }
@@ -297,6 +300,7 @@ function requestLine(n: NotificationItem): string {
 }
 
 function describe(n: NotificationItem): string {
+  if (n.kind === 'panggilan') return n.call_message || 'Tanpa pesan.'
   const who = n.actor_name ?? 'Sistem'
   if (n.task_hidden && !n.access) return 'Task ini di divisi lain dan tidak lagi bisa kamu lihat.'
   const a = n.access

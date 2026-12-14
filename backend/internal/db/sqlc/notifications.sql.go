@@ -190,7 +190,9 @@ SELECT n.id, n.kind, n.task_id, coalesce(t.title, '')::text AS task_title, coale
        ar.reject_note AS access_reject_note, ar.division_id AS access_division_id, ad.name AS access_division_name,
        ar.requester_id AS access_requester_id,
        n.borrow_id, b.status AS borrow_status, b.reject_note AS borrow_reject_note, bu.name AS borrow_user_name,
-       b.division_id AS borrow_division_id, bd.name AS borrow_division_name, td.name AS task_division_name
+       b.division_id AS borrow_division_id, bd.name AS borrow_division_name, td.name AS task_division_name,
+       -- Revisi 69: pesan panggilan; nama pemanggil sudah ada di actor_name.
+       cl.message AS call_message
 FROM notifications n
 LEFT JOIN tasks t ON t.id = n.task_id
 LEFT JOIN task_requests r ON r.id = n.request_id
@@ -202,6 +204,7 @@ LEFT JOIN pic_borrows b ON b.id = n.borrow_id
 LEFT JOIN users bu ON bu.id = b.user_id
 LEFT JOIN divisions bd ON bd.id = b.division_id
 LEFT JOIN divisions td ON td.id = t.division_id
+LEFT JOIN calls cl ON cl.id = n.call_id
 WHERE n.user_id = $2 AND ($5::bigint IS NULL OR n.id < $5::bigint)
 ORDER BY n.id DESC
 LIMIT $6
@@ -250,6 +253,7 @@ type ListNotificationsRow struct {
 	BorrowDivisionID   pgtype.Int8
 	BorrowDivisionName pgtype.Text
 	TaskDivisionName   pgtype.Text
+	CallMessage        pgtype.Text
 }
 
 // Revisi 68: notifikasi akses tidak punya task; judul task yang tidak lagi terlihat (izin habis, PIC dilepas) tidak
@@ -304,6 +308,7 @@ func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsPa
 			&i.BorrowDivisionID,
 			&i.BorrowDivisionName,
 			&i.TaskDivisionName,
+			&i.CallMessage,
 		); err != nil {
 			return nil, err
 		}

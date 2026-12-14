@@ -1026,7 +1026,12 @@ async function checkActivity(width) {
     expect(tabel === 0, "kartu", "tabel tidak boleh terlihat di bawah 768 px");
     expect(kepalaJam === 0, "kartu", "kepala kolom jam masih terlihat");
   }
-  const kotak = await page.locator("textarea:visible").count();
+  // Revisi 69: di 1920 kartu Panggil di kolom samping punya textarea Pesan, jadi yang dihitung hanya isian jam
+  // (lewat nama isian: aria-label di tabel, label sr-only di kartu ponsel).
+  const kotak = await page
+    .getByLabel(/^(Aktivitas|Output) \d\d\.\d\d-/)
+    .locator("visible=true")
+    .count();
   expect(kotak === 16, "isian", `textarea terlihat ${kotak}, mau 16`);
 
   // Urutan Tab per jam: 09.00 Aktivitas, 09.00 Output, lalu 10.00 Aktivitas.
@@ -1086,6 +1091,9 @@ async function checkActivity(width) {
     "minggu",
     `kepala hari ${hari}, mau minimal 5 (Senin sampai Jumat)`,
   );
+  // Baris orang di ponsel hanya terbuka sendiri bila cuma satu orang; Staf sementara uji petunjuk dari run
+  // sebelumnya di hari yang sama ikut tampil (dihapus), jadi baris dibuka dulu.
+  await bukaBaris(page);
   const muncul = await page.getByText(teks).first().count();
   expect(muncul > 0, "halaman", "isian dari papan tidak muncul di /aktivitas");
   const baca = await page
@@ -1312,7 +1320,10 @@ async function checkActivity(width) {
     .first()
     .locator("button");
   const labelSendiri = (await selSendiri.getAttribute("aria-label")) ?? "";
-  await selSendiri.click();
+  // Sisa Output berisi tautan Drive dari uji Manajer di hari yang sama bisa menutup titik tengah sel ponsel,
+  // jadi sel dibuka lewat keyboard seperti di uji Manajer.
+  await selSendiri.focus();
+  await page.keyboard.press("Enter");
   await page.waitForSelector("dialog[open]");
   const adaPetunjuk = await page
     .locator("dialog[open]")
@@ -1360,7 +1371,8 @@ async function checkActivity(width) {
     }
     expect(!!labelLain, "petunjuk", "tidak ada isian orang lain untuk diuji");
     if (labelLain) {
-      await page.locator(`button[aria-label="${labelLain}"]`).click();
+      await page.locator(`button[aria-label="${labelLain}"]`).focus();
+      await page.keyboard.press("Enter");
       await page.waitForSelector("dialog[open]");
       const lainPetunjuk = await page
         .locator("dialog[open]")
@@ -1925,7 +1937,9 @@ async function checkActivityFiles(width) {
   expect(sebelum > 0, "paste", "input berkas tidak ditemukan");
   await page.evaluate(async (b64) => {
     // Di dalam main: sejak revisi 64 dialog tolak permintaan di lonceng (selalu ada di DOM) punya textarea juga.
-    const area = document.querySelector("main textarea");
+    // Revisi 69: kartu Panggil di kolom samping papan (tersembunyi di bawah 90rem tetapi ada di DOM) juga, dan letaknya
+    // lebih dulu, jadi textarea Aktivitas disebut lewat labelnya.
+    const area = document.querySelector('main textarea[aria-label^="Aktivitas "]');
     if (!area) throw new Error("textarea tidak ada");
     const bin = atob(b64);
     const bytes = new Uint8Array(bin.length);

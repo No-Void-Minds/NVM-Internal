@@ -59,6 +59,8 @@ var Categories = map[string][]string{
 		"access_requested", "access_approved", "access_rejected", "access_cancelled", "access_revoked",
 		"borrow_requested", "borrow_approved", "borrow_rejected", "borrow_withdrawn",
 	},
+	// Revisi 69: Panggil tim.
+	"panggilan": {"call_sent"},
 }
 
 const PageSize = 50

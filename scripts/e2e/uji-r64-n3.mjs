@@ -4,12 +4,12 @@
 //     diterima didekripsi dengan kunci langganan uji, jadi enkripsi RFC 8291 dibuktikan bolak-balik.
 //   - PushManager.subscribe dan getSubscription diganti lewat addInitScript; service worker /sw.js tetap didaftarkan
 //     sungguhan.
-//   - Profil: aktifkan, "Perangkat ini", push sampai saat jadi PIC, isi tanpa nama pelaku, Matikan menghentikan push,
-//     state memuat, kosong, galat, server mati, izin diblokir, tata letak, kontras, keyboard.
+//   - Profil: aktifkan dari izin default, "Perangkat ini", push sampai saat jadi PIC, isi tanpa nama pelaku, state
+//     memuat, kosong, galat, server mati, izin diblokir, tata letak, kontras, keyboard.
+//   - Revisi 69: perangkat ini tidak punya tombol (notifikasi wajib); perangkat lain dihapus dengan Hapus, push ke
+//     perangkat itu berhenti sementara perangkat ini tetap menerima.
 //   - Keluar akun mencabut langganan di browser (logout dicegat supaya sesi tersimpan Staf tetap sah).
-//   - Revisi 67: alur Profil dimulai dari perangkat yang pernah dimatikan (penanda nvm-push-mati); Aktifkan manual
-//     menghapus penanda, Matikan memasangnya lagi dan muat ulang tidak mendaftarkan ulang. Perangkat tanpa penanda
-//     dengan izin granted terdaftar otomatis dan menerima push; penanda tidak ikut terhapus saat keluar akun.
+//   - Revisi 67: izin granted tanpa pendaftaran (keadaan sesudah login ulang) terdaftar otomatis dan menerima push.
 //
 // Backend uji harus dijalankan dengan VAPID_* dan PUSH_TEST_HOSTS=127.0.0.1:9443. Sertifikat tiruan:
 //   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=127.0.0.1 \
@@ -122,22 +122,21 @@ const newTask = async (label) => {
   return r.body.id;
 };
 
-async function stafPage(width, { denied = false, off = false } = {}) {
+async function stafPage(width, { denied = false, ask = false } = {}) {
   const ctx = await browser.newContext({ storageState: staf.state, viewport: { width, height: 900 } });
-  if (!denied) await ctx.grantPermissions(["notifications"], { origin: BASE });
+  if (!denied && !ask) await ctx.grantPermissions(["notifications"], { origin: BASE });
   const device = `e2e-${stamp}-${width}${denied ? "-tolak" : ""}`;
   await ctx.addInitScript(fakePush, {
     endpoint: `https://${MOCK}/push/${device}`,
     p256dh: b64u(ua.getPublicKey()),
     auth: b64u(authSecret),
   });
-  // Penanda Matikan dipasang sekali per tab, jadi Aktifkan manual tetap bisa menghapusnya.
-  if (off) {
+  // Revisi 69: tanpa penanda Matikan, izin granted langsung mendaftar otomatis. Alur Aktifkan di Profil dimulai dari
+  // izin default tiruan yang berubah granted saat dialog izin dijawab.
+  if (ask) {
     await ctx.addInitScript(() => {
-      if (!sessionStorage.getItem("e2e-seeded")) {
-        localStorage.setItem("nvm-push-mati", "1");
-        sessionStorage.setItem("e2e-seeded", "1");
-      }
+      Object.defineProperty(Notification, "permission", { get: () => localStorage.getItem("e2e-perm") || "default" });
+      Notification.requestPermission = async () => (localStorage.setItem("e2e-perm", "granted"), "granted");
     });
   }
   if (denied) {
@@ -156,7 +155,7 @@ async function stafPage(width, { denied = false, off = false } = {}) {
 try {
   for (const width of [1280, 360]) {
     const W = `${width}px`;
-    const { ctx, page, device } = await stafPage(width, { off: true });
+    const { ctx, page, device } = await stafPage(width, { ask: true });
     const section = page.getByTestId("push-devices");
 
     // State memuat dan galat daftar perangkat (rute dicegat), lalu Coba lagi.
@@ -195,7 +194,6 @@ try {
     const items = section.getByTestId("push-device");
     expect((await items.count()) === 1 && ((await items.first().textContent()) ?? "").includes("Perangkat ini"), W, "perangkat ini di daftar");
     expect((await enable.count()) === 0, W, "tombol aktifkan masih ada");
-    expect((await page.evaluate(() => localStorage.getItem("nvm-push-mati"))) === null, W, "penanda Matikan tidak terhapus oleh Aktifkan");
     const reg = await page.evaluate(async () => (await navigator.serviceWorker.getRegistration("/"))?.active?.scriptURL ?? null);
     expect(reg?.endsWith("/sw.js"), W, `service worker: ${reg}`);
     const c = await contrastOf(items.first().locator("p.text-ink-muted"));
@@ -227,21 +225,30 @@ try {
     await items.first().waitFor({ timeout: 8000 });
     expect(((await items.first().textContent()) ?? "").includes("Perangkat ini"), W, "perangkat ini setelah muat ulang");
 
-    // Matikan: baris hilang, focus ke judul, push berikutnya tidak dikirim, langganan browser dicabut.
-    await section.getByRole("button", { name: /Matikan notifikasi di .*\(perangkat ini\)/ }).click();
-    await section.getByText("Belum ada perangkat yang menerima notifikasi.").waitFor({ timeout: 5000 }).catch(() => {});
-    expect((await items.count()) === 0, W, "perangkat masih di daftar");
-    expect(await page.evaluate(() => document.activeElement?.id === "push-title"), W, "focus tidak ke judul bagian");
-    expect(await page.evaluate(() => localStorage.getItem("e2e-push-sub") === null), W, "langganan browser tidak dicabut");
-    received.length = 0;
-    await newTask(`${width} mati`);
-    expect(!(await waitPush(device, 2500)), W, "push tetap dikirim setelah Matikan");
-    expect((await page.evaluate(() => localStorage.getItem("nvm-push-mati"))) === "1", W, "Matikan tidak memasang penanda");
+    // Revisi 69: perangkat ini tanpa tombol. Perangkat lain (didaftarkan lewat API) dihapus dengan Hapus: barisnya
+    // hilang, focus ke judul, push ke perangkat itu berhenti, perangkat ini tetap menerima.
+    expect((await items.first().getByRole("button").count()) === 0, W, "perangkat ini masih punya tombol");
+    const other = `${device}-lain`;
+    const put = await sApi.call("PUT", "/push/subscriptions", {
+      endpoint: `https://${MOCK}/push/${other}`,
+      keys: { p256dh: b64u(ua.getPublicKey()), auth: b64u(authSecret) },
+    });
+    expect(put.status === 200, W, `daftar perangkat lain ${put.status}`);
     await page.reload();
-    await section.getByText("Belum ada perangkat yang menerima notifikasi.").waitFor({ timeout: 8000 }).catch(() => {});
-    await page.waitForTimeout(1500);
-    const after = (await sApi.call("GET", "/push/subscriptions")).body?.items ?? [];
-    expect(after.length === 0, W, `terdaftar ulang setelah Matikan dan muat ulang: ${after.length}`);
+    await items.nth(1).waitFor({ timeout: 8000 }).catch(() => {});
+    expect((await items.count()) === 2, W, `dua perangkat di daftar: ${await items.count()}`);
+    const del = section.getByRole("button", { name: /^Hapus .* dari daftar notifikasi$/ });
+    expect((await del.count()) === 1, W, `tombol Hapus hanya untuk perangkat lain: ${await del.count()}`);
+    const delBox = await del.boundingBox();
+    expect(delBox && delBox.height >= 44, W, `tinggi Hapus ${delBox?.height}`);
+    await del.click();
+    await section.getByRole("status").filter({ hasText: "dihapus dari daftar notifikasi" }).waitFor({ timeout: 5000 }).catch(() => {});
+    expect((await items.count()) === 1, W, "perangkat lain masih di daftar");
+    expect(await page.evaluate(() => document.activeElement?.id === "push-title"), W, "focus tidak ke judul bagian");
+    received.length = 0;
+    await newTask(`${width} hapus`);
+    expect(!!(await waitPush(device, 8000)), W, "perangkat ini berhenti menerima setelah perangkat lain dihapus");
+    expect(!received.some((r) => r.path.includes(other)), W, "push tetap dikirim ke perangkat yang dihapus");
 
     // Server tanpa VAPID dan izin diblokir.
     await page.route("**/api/push/key", (route) =>
@@ -261,8 +268,8 @@ try {
 
     // Keluar akun mencabut langganan di browser. Logout dicegat (204): logout sungguhan mengakhiri sesi Staf di semua
     // perangkat, termasuk sesi tersimpan uji lain. Penghapusan di server saat logout diuji TestLanggananPush.
-    // Revisi 67: tanpa penanda Matikan, izin granted dan server tanpa langganan (keadaan sesudah login ulang)
-    // langsung terdaftar otomatis dan menerima push.
+    // Revisi 67: izin granted dan server tanpa langganan (keadaan sesudah login ulang) langsung terdaftar otomatis
+    // dan menerima push.
     const out = await stafPage(width);
     await out.page.route("**/api/auth/logout", (route) => route.fulfill({ status: 204 }));
     received.length = 0;
@@ -275,17 +282,14 @@ try {
     const autoHit = await waitPush(device, 8000);
     expect(!!autoHit, W, "push tidak sampai setelah terdaftar otomatis");
     if (autoHit) expect(decrypt(autoHit.body).url === `/task/${autoId}`, W, "isi push setelah terdaftar otomatis");
-    // Penanda Matikan milik browser, bukan sesi: tidak ikut terhapus saat keluar akun.
-    await out.page.evaluate(() => localStorage.setItem("nvm-push-mati", "1"));
     const logoutBtn =
       width === 360
         ? out.page.locator("main").getByRole("button", { name: "Keluar", exact: true })
         : out.page.locator("header").getByRole("button", { name: "Keluar", exact: true });
     await logoutBtn.click();
     await out.page.waitForURL(/\/login/, { timeout: 8000 }).catch(() => {});
-    const left = await out.page.evaluate(() => [localStorage.getItem("e2e-push-sub"), localStorage.getItem("nvm-push-mati")]);
-    expect(left[0] === null, W, `langganan browser setelah keluar: ${left[0]}`);
-    expect(left[1] === "1", W, `penanda Matikan terhapus saat keluar: ${left[1]}`);
+    const left = await out.page.evaluate(() => localStorage.getItem("e2e-push-sub"));
+    expect(left === null, W, `langganan browser setelah keluar: ${left}`);
     await out.ctx.close();
     for (const d of (await sApi.call("GET", "/push/subscriptions")).body.items) {
       await sApi.call("DELETE", `/push/subscriptions/${d.id}`);

@@ -1,16 +1,19 @@
-// Uji browser ajakan notifikasi perangkat (revisi 64, sesudah N5) di 1280 dan 360 px, sebagai Staf:
-//   - muncul di atas konten saat izin "default", server punya VAPID, dan perangkat belum terdaftar;
-//   - Nanti dan tombol tutup menyembunyikan 7 hari per perangkat, tetap tersembunyi setelah muat ulang;
-//   - Aktifkan (PushManager tiruan, service worker /sw.js sungguhan) mendaftarkan perangkat lalu ajakan hilang;
-//   - izin yang ditolak saat Aktifkan menampilkan pesan dan tautan ke Profil;
-//   - tidak muncul untuk izin "denied" (Profil menampilkan cara membuka blokir), server tanpa VAPID (GET /push/key
-//     dicegat {"enabled":false}, tanpa galat console), akun layanan (GET /auth/me dicegat is_service), di Profil, dan di Whiteboard;
+// Uji browser notifikasi perangkat setelah login (revisi 64 sesudah N5, revisi 67, disesuaikan revisi 69: ajakan
+// yang bisa ditunda diganti gerbang wajib) di 1280 dan 360 px, sebagai Staf:
+//   - gerbang layar penuh muncul saat izin "default", server punya VAPID, dan perangkat belum terdaftar, juga di Profil
+//     dan Whiteboard (revisi 69: tanpa pengecualian rute), tanpa tombol Nanti atau Tutup;
+//   - Aktifkan (PushManager tiruan, service worker /sw.js sungguhan) mendaftarkan perangkat lalu gerbang hilang dan
+//     tidak muncul lagi setelah muat ulang;
+//   - izin yang ditolak saat Aktifkan berganti ke gerbang "Izin notifikasi diblokir" dengan panduan dan Cek lagi;
+//   - tidak muncul untuk server tanpa VAPID (GET /push/key dicegat {"enabled":false}, tanpa galat console) dan akun
+//     layanan; izin "denied" sejak awal langsung gerbang diblokir;
 //   - tata letak, tap target, kontras, keyboard;
-//   - revisi 67: izin granted tanpa pendaftaran (keadaan sesudah logout lalu login) terdaftar otomatis tanpa ajakan,
-//     memakai langganan PushManager yang masih ada bila cocok; penanda Matikan mencegahnya; subscribe yang gagal
-//     memunculkan ajakan "Aktifkan lagi" yang mendaftarkan perangkat dan menghapus penanda.
+//   - revisi 67: izin granted tanpa pendaftaran (keadaan sesudah logout lalu login) terdaftar otomatis tanpa gerbang,
+//     memakai langganan PushManager yang masih ada bila cocok; revisi 69: penanda lama nvm-push-mati diabaikan;
+//     subscribe yang gagal memunculkan gerbang "Notifikasi belum bisa diaktifkan" dengan Coba lagi yang mendaftarkan.
 // Izin Notification ditiru lewat addInitScript, karena Playwright hanya bisa memberi "granted" atau tidak sama sekali.
 // Backend uji harus punya VAPID_* dan PUSH_TEST_HOSTS=127.0.0.1:9443 (endpoint tiruan); push tidak dikirim di sini.
+// Kondisi gerbang lainnya (tanpa dukungan, iOS, server galat, fokus, 320 px) ada di uji-r69-gerbang.
 // Cara menjalankan (dari scripts/e2e): E2E_BASE=http://localhost:5175 node uji-r64-ajakan.mjs
 import crypto from "node:crypto";
 import { chromium } from "playwright-core";
@@ -33,6 +36,8 @@ const keys = { p256dh: ecdh.getPublicKey().toString("base64url"), auth: crypto.r
 
 // Izin awal dan jawaban dialog izin; keduanya diingat di localStorage supaya bertahan setelah muat ulang.
 function fakeBrowser({ initial, answer, endpoint, p256dh, auth, seed }) {
+  // Revisi 69: di build dev browser otomasi melewati gerbang kecuali penanda ini dipasang (PushGate.vue).
+  localStorage.setItem("nvm-e2e-gerbang", "1");
   // seed dipasang sekali per tab (sessionStorage bertahan setelah muat ulang), seperti keadaan browser sebelum login.
   if (!sessionStorage.getItem("e2e-seeded")) {
     for (const [k, v] of Object.entries(seed)) localStorage.setItem(k, v);
@@ -77,16 +82,16 @@ async function open(width, { initial = "default", answer = "granted", noVapid = 
   return { ctx, page };
 }
 
-const prompt = (page) => page.getByTestId("push-prompt");
+const prompt = (page) => page.getByTestId("push-gate");
 async function shown(page) {
-  await prompt(page).waitFor({ timeout: 6000 }).catch(() => {});
-  return (await prompt(page).count()) === 1;
+  await page.locator("dialog[open][data-testid=push-gate]").waitFor({ timeout: 8000 }).catch(() => {});
+  return (await page.locator("dialog[open][data-testid=push-gate]").count()) === 1;
 }
 // Untuk kasus "tidak muncul": tunggu jaringan tenang lalu beri waktu pemeriksaan async selesai.
 async function absent(page) {
   await page.waitForLoadState("networkidle");
   await page.waitForTimeout(1500);
-  return (await prompt(page).count()) === 0;
+  return (await page.locator("dialog[open][data-testid=push-gate]").count()) === 0;
 }
 const deviceCount = async () => ((await sApi.call("GET", "/push/subscriptions")).body?.items ?? []).length;
 // Pendaftaran otomatis berjalan di latar setelah halaman dimuat; ditunggu sampai server melihatnya.
@@ -107,74 +112,56 @@ try {
   for (const width of [1280, 360]) {
     const W = `${width}px`;
 
-    // Muncul, tata letak, kontras, keyboard, lalu Nanti.
+    // Muncul, tata letak, kontras, keyboard; tidak ada Nanti, Tutup, atau Escape.
     {
       const { ctx, page } = await open(width);
       await page.goto(`${BASE}/timeline`);
-      expect(await shown(page), W, "ajakan muncul untuk izin default");
+      expect(await shown(page), W, "gerbang muncul untuk izin default");
       const p = prompt(page);
-      expect((await p.getAttribute("role")) === "region", W, "ajakan berupa region");
-      expect(await p.getByText("Dapatkan notifikasi task di perangkat ini?").isVisible(), W, "teks ajakan");
+      expect(await p.getByRole("heading", { name: "Aktifkan notifikasi untuk memakai NVM" }).isVisible(), W, "judul gerbang");
       const box = await p.boundingBox();
-      const main = await page.locator("#konten").boundingBox();
-      expect(box && main && box.y + box.height <= main.y + 1, W, "ajakan di atas konten, tidak menutupinya");
-      expect(box && box.height <= (width < 768 ? 112 : 64), W, `tinggi ajakan ${box?.height}`);
+      expect(box && box.width >= width - 1 && box.height >= 799, W, `gerbang layar penuh ${JSON.stringify(box)}`);
       const lay = await layout(page);
       expect(!lay.overflow && lay.small.length === 0, W, `tata letak ${JSON.stringify(lay)}`);
       for (const [name, loc] of [
-        ["teks", p.getByText("Dapatkan notifikasi")],
-        ["Aktifkan", p.getByRole("button", { name: "Aktifkan" })],
-        ["Nanti", p.getByRole("button", { name: "Nanti" })],
+        ["teks", p.getByText("Panggilan tim, PIC baru")],
+        ["Aktifkan", p.getByRole("button", { name: "Aktifkan notifikasi" })],
       ]) {
         const c = await contrastOf(loc);
         expect(c >= 4.5, W, `kontras ${name} ${c}`);
       }
-      // Keyboard: Aktifkan, Nanti, dan Tutup bisa difokus berurutan dan focus terlihat.
-      await p.getByRole("button", { name: "Aktifkan" }).focus();
-      await page.keyboard.press("Tab");
-      expect(await p.getByRole("button", { name: "Nanti" }).evaluate((b) => b === document.activeElement), W, "Tab ke Nanti");
-      await page.keyboard.press("Tab");
-      const close = p.getByRole("button", { name: "Tutup ajakan notifikasi" });
-      expect(await close.evaluate((b) => b === document.activeElement), W, "Tab ke Tutup");
-      expect(await close.evaluate((b) => getComputedStyle(b).outlineStyle !== "none"), W, "focus terlihat di Tutup");
-      await page.keyboard.press("Shift+Tab");
-      await page.keyboard.press("Enter");
-      expect(await absent(page), W, "Nanti (Enter) menyembunyikan");
-      expect(await page.evaluate(() => document.activeElement?.id === "konten"), W, "focus pindah ke konten");
-      const until = await page.evaluate(() => Number(localStorage.getItem("nvm-push-ajakan")));
-      const days = (until - Date.now()) / 86400000;
-      expect(days > 6.9 && days <= 7, W, `ditunda 7 hari (${days.toFixed(2)})`);
+      expect((await p.getByRole("button", { name: /Nanti|Tutup/ }).count()) === 0, W, "tidak ada tombol Nanti atau Tutup");
+      await page.keyboard.press("Escape");
+      expect(await shown(page), W, "Escape tidak menutup gerbang");
+      await p.getByRole("button", { name: "Aktifkan notifikasi" }).focus();
+      expect(
+        await p.getByRole("button", { name: "Aktifkan notifikasi" }).evaluate((b) => getComputedStyle(b).outlineStyle !== "none"),
+        W,
+        "focus terlihat di Aktifkan",
+      );
       await page.reload();
-      expect(await absent(page), W, "tetap tersembunyi setelah muat ulang");
-      await page.goto(`${BASE}/task`);
-      expect(await absent(page), W, "tetap tersembunyi di halaman lain");
+      expect(await shown(page), W, "gerbang tetap ada setelah muat ulang");
       await ctx.close();
     }
 
-    // Tombol tutup sama dengan Nanti; Profil dan Whiteboard tanpa ajakan.
+    // Revisi 69: Profil dan Whiteboard juga digerbang.
     {
       const { ctx, page } = await open(width);
       await page.goto(`${BASE}/profil`);
-      expect(await absent(page), W, "tidak muncul di Profil");
+      expect(await shown(page), W, "gerbang di Profil");
       await page.goto(`${BASE}/whiteboard`);
-      expect(await absent(page), W, "tidak muncul di Whiteboard");
-      await page.goto(`${BASE}/task`);
-      expect(await shown(page), W, "muncul lagi di Task");
-      await prompt(page).getByRole("button", { name: "Tutup ajakan notifikasi" }).click();
-      expect(await absent(page), W, "Tutup menyembunyikan");
-      await page.reload();
-      expect(await absent(page), W, "Tutup: tetap tersembunyi setelah muat ulang");
+      expect(await shown(page), W, "gerbang di Whiteboard");
       await ctx.close();
     }
 
-    // Aktifkan mendaftarkan perangkat lalu ajakan hilang.
+    // Aktifkan mendaftarkan perangkat lalu gerbang hilang.
     {
       const { ctx, page } = await open(width);
       await page.goto(`${BASE}/timeline`);
-      expect(await shown(page), W, "ajakan muncul sebelum Aktifkan");
-      await prompt(page).getByRole("button", { name: "Aktifkan" }).click();
-      await prompt(page).waitFor({ state: "detached", timeout: 8000 }).catch(() => {});
-      expect((await prompt(page).count()) === 0, W, "ajakan hilang setelah Aktifkan");
+      expect(await shown(page), W, "gerbang muncul sebelum Aktifkan");
+      await prompt(page).getByRole("button", { name: "Aktifkan notifikasi" }).click();
+      expect(await absent(page), W, "gerbang hilang setelah Aktifkan");
+      expect(await page.evaluate(() => document.activeElement?.id === "konten"), W, "focus pindah ke konten");
       expect(await page.getByRole("status").filter({ hasText: "Notifikasi aktif di perangkat ini." }).count() === 1, W, "pengumuman aktif");
       const devices = (await sApi.call("GET", "/push/subscriptions")).body?.items ?? [];
       expect(devices.length === 1, W, `perangkat terdaftar: ${devices.length}`);
@@ -189,22 +176,25 @@ try {
       await clearDevices();
     }
 
-    // Dialog izin ditolak saat Aktifkan: pesan dan tautan ke Profil.
+    // Dialog izin ditolak saat Aktifkan: gerbang berganti ke panduan buka blokir dengan Cek lagi.
     {
       const { ctx, page } = await open(width, { answer: "denied" });
       await page.goto(`${BASE}/timeline`);
-      expect(await shown(page), W, "ajakan muncul (akan ditolak)");
-      await prompt(page).getByRole("button", { name: "Aktifkan" }).click();
-      const alert = prompt(page).getByRole("alert");
-      await alert.waitFor({ timeout: 5000 }).catch(() => {});
-      expect((await alert.textContent())?.includes("Izin notifikasi diblokir di browser. Cara membukanya ada di Profil."), W, "pesan izin diblokir");
-      const c = await contrastOf(alert);
+      expect(await shown(page), W, "gerbang muncul (akan ditolak)");
+      await prompt(page).getByRole("button", { name: "Aktifkan notifikasi" }).click();
+      const h = prompt(page).getByRole("heading", { name: "Izin notifikasi diblokir" });
+      await h.waitFor({ timeout: 5000 }).catch(() => {});
+      expect(await h.isVisible(), W, "judul izin diblokir");
+      expect(await prompt(page).getByRole("button", { name: "Cek lagi" }).isVisible(), W, "tombol Cek lagi");
+      const c = await contrastOf(prompt(page).getByText("Browser ini memblokir notifikasi"));
       expect(c >= 4.5, W, `kontras pesan ${c}`);
-      await prompt(page).getByRole("link", { name: "Buka Profil" }).click();
-      await page.waitForURL(/\/profil$/);
-      expect(await absent(page), W, "ajakan hilang di Profil");
-      expect(await page.getByTestId("push-denied").isVisible(), W, "Profil menampilkan cara membuka blokir");
       expect((await sApi.call("GET", "/push/subscriptions")).body?.items?.length === 0, W, "tidak ada perangkat terdaftar");
+      // Izin dibuka di pengaturan browser lalu Cek lagi: kembali ke Aktifkan.
+      await page.evaluate(() => localStorage.setItem("e2e-perm", "default"));
+      await prompt(page).getByRole("button", { name: "Cek lagi" }).click();
+      const ask = prompt(page).getByRole("button", { name: "Aktifkan notifikasi" });
+      await ask.waitFor({ timeout: 5000 }).catch(() => {});
+      expect(await ask.isVisible(), W, "Cek lagi sesudah blokir dibuka menampilkan Aktifkan");
       await ctx.close();
     }
 
@@ -214,7 +204,7 @@ try {
       const { ctx, page } = await open(width, { initial: "granted" });
       await page.goto(`${BASE}/timeline`);
       expect(await registered(), W, "login ulang dengan izin granted tidak terdaftar otomatis");
-      expect(await absent(page), W, "ajakan muncul padahal terdaftar otomatis");
+      expect(await absent(page), W, "gerbang muncul padahal terdaftar otomatis");
       expect((await page.evaluate(() => localStorage.getItem("e2e-sub-calls"))) === "1", W, "subscribe baru dipanggil sekali");
       await page.goto(`${BASE}/profil`);
       await page.getByTestId("push-device").first().waitFor({ timeout: 8000 }).catch(() => {});
@@ -234,45 +224,49 @@ try {
       await ctx.close();
     }
 
-    // Penanda Matikan di browser ini: tidak didaftarkan ulang dan tanpa ajakan.
+    // Revisi 69: penanda Matikan lama (revisi 67) diabaikan; perangkat didaftarkan ulang otomatis tanpa gerbang.
     {
       await clearDevices();
       const { ctx, page } = await open(width, { initial: "granted", seed: { "nvm-push-mati": "1" } });
       await page.goto(`${BASE}/timeline`);
-      expect(await absent(page), W, "ajakan muncul setelah Matikan");
-      await page.reload();
-      expect(await absent(page), W, "ajakan muncul setelah Matikan dan muat ulang");
-      expect((await deviceCount()) === 0, W, "terdaftar ulang padahal sudah Matikan");
+      expect(await registered(), W, "penanda lama nvm-push-mati masih mencegah pendaftaran");
+      expect(await absent(page), W, "gerbang muncul padahal terdaftar otomatis (penanda lama)");
       await ctx.close();
     }
 
-    // Subscribe gagal: ajakan "Aktifkan lagi"; mengekliknya mendaftarkan perangkat dan menghapus penanda Matikan.
+    // Subscribe gagal walau izin granted: gerbang dengan panduan dan Coba lagi yang mendaftarkan perangkat.
     {
       await clearDevices();
       const { ctx, page } = await open(width, { initial: "granted", seed: { "e2e-sub-fail": "1" } });
       await page.goto(`${BASE}/timeline`);
-      expect(await shown(page), W, "ajakan Aktifkan lagi tidak muncul setelah gagal otomatis");
+      expect(await shown(page), W, "gerbang tidak muncul setelah gagal otomatis");
       const p = prompt(page);
-      expect(await p.getByText("Notifikasi task di perangkat ini berhenti setelah login ulang").isVisible(), W, "teks ajakan Aktifkan lagi");
-      const again = p.getByRole("button", { name: "Aktifkan lagi" });
-      expect(await again.isVisible(), W, "tombol Aktifkan lagi");
-      const c = await contrastOf(p.getByText("Notifikasi task di perangkat ini berhenti"));
-      expect(c >= 4.5, W, `kontras teks Aktifkan lagi ${c}`);
+      expect(await p.getByRole("heading", { name: "Notifikasi belum bisa diaktifkan" }).isVisible(), W, "judul gagal");
+      const again = p.getByRole("button", { name: "Coba lagi" });
+      expect(await again.isVisible(), W, "tombol Coba lagi");
+      const c = await contrastOf(p.getByText("Browser ini menolak mendaftarkan perangkat"));
+      expect(c >= 4.5, W, `kontras teks gagal ${c}`);
       const lay = await layout(page);
-      expect(!lay.overflow && lay.small.length === 0, W, `tata letak Aktifkan lagi ${JSON.stringify(lay)}`);
+      expect(!lay.overflow && lay.small.length === 0, W, `tata letak gagal ${JSON.stringify(lay)}`);
       await page.evaluate(() => localStorage.removeItem("e2e-sub-fail"));
       await again.click();
-      await p.waitFor({ state: "detached", timeout: 8000 }).catch(() => {});
-      expect((await p.count()) === 0, W, "ajakan hilang setelah Aktifkan lagi");
-      expect((await deviceCount()) === 1, W, "Aktifkan lagi tidak mendaftarkan perangkat");
-      expect((await page.evaluate(() => localStorage.getItem("nvm-push-mati"))) === null, W, "penanda Matikan masih ada setelah aktifkan manual");
+      expect(await absent(page), W, "gerbang hilang setelah Coba lagi");
+      expect((await deviceCount()) === 1, W, "Coba lagi tidak mendaftarkan perangkat");
       await ctx.close();
       await clearDevices();
     }
 
-    // Tidak muncul: izin denied, server tanpa VAPID, akun layanan.
+    // Izin denied sejak awal: langsung gerbang diblokir (revisi 69; dulu ajakan tidak muncul).
+    {
+      const { ctx, page } = await open(width, { initial: "denied" });
+      await page.goto(`${BASE}/timeline`);
+      expect(await shown(page), W, "gerbang untuk izin denied");
+      expect(await prompt(page).getByRole("heading", { name: "Izin notifikasi diblokir" }).isVisible(), W, "judul diblokir sejak awal");
+      await ctx.close();
+    }
+
+    // Tidak muncul: server tanpa VAPID, akun layanan.
     for (const [label, opts] of [
-      ["izin denied", { initial: "denied" }],
       ["server tanpa VAPID", { noVapid: true }],
       ["akun layanan", { service: true }],
     ]) {

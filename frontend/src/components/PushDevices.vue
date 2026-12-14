@@ -6,7 +6,7 @@ import { ApiError } from '../api/client'
 import { deletePushDevice, getPushKey, listPushDevices, type PushDevice } from '../api/push'
 import { useSessionStore } from '../stores/session'
 import { formatDateTime } from '../utils/format'
-import { enablePush, PushDenied, pushSupport, refreshPush, turnOffPushHere } from '../utils/pushDevice'
+import { enablePush, PushDenied, pushSupport, refreshPush } from '../utils/pushDevice'
 
 const session = useSessionStore()
 const support = pushSupport()
@@ -34,7 +34,12 @@ async function load() {
   try {
     serverOff.value = !(await getPushKey()).enabled
     // Gagal mendaftar ulang tidak menghalangi daftar perangkat; tombol aktifkan tetap tersedia.
-    if (support === 'ok' && !serverOff.value && !session.user?.is_service) {
+    if (
+      support === 'ok' &&
+      !serverOff.value &&
+      !session.user?.is_service &&
+      Notification.permission === 'granted'
+    ) {
       currentId.value = await refreshPush().catch(() => null)
     }
     devices.value = (await listPushDevices()).items
@@ -71,8 +76,10 @@ async function enable() {
   }
 }
 
-async function turnOff(d: PushDevice) {
-  if (busy.value) return
+// Revisi 69: notifikasi wajib, jadi perangkat yang sedang dipakai tidak bisa dimatikan. Perangkat lain (mis. PC yang
+// sudah tidak dipakai) tetap bisa dihapus; bila perangkat itu dibuka lagi, gerbang mendaftarkannya ulang.
+async function remove(d: PushDevice) {
+  if (busy.value || d.id === currentId.value) return
   busy.value = true
   actionError.value = null
   status.value = null
@@ -81,16 +88,12 @@ async function turnOff(d: PushDevice) {
       // Sudah terhapus (mis. layanan push menjawab 410): hasil akhirnya sama.
       if (!(err instanceof ApiError && err.status === 404)) throw err
     })
-    if (d.id === currentId.value) {
-      await turnOffPushHere()
-      currentId.value = null
-    }
     devices.value = devices.value.filter((x) => x.id !== d.id)
-    status.value = `Notifikasi di ${d.label} dimatikan.`
+    status.value = `${d.label} dihapus dari daftar notifikasi.`
     // Tombol yang diklik hilang bersama barisnya; focus dipindah ke judul bagian supaya tidak jatuh ke body.
     heading.value?.focus()
   } catch (err) {
-    actionError.value = err instanceof ApiError ? err.message : 'Perangkat tidak bisa dimatikan. Coba lagi.'
+    actionError.value = err instanceof ApiError ? err.message : 'Perangkat tidak bisa dihapus. Coba lagi.'
   } finally {
     busy.value = false
   }
@@ -106,8 +109,8 @@ defineExpose({ reload: load })
       Notifikasi perangkat
     </h2>
     <p class="mt-1 text-sm text-ink-muted">
-      Notifikasi task tampil di Notification Center Windows walaupun tab aplikasi tertutup, selama browser
-      masih berjalan.
+      Notifikasi task dan panggilan tim tampil di Notification Center walaupun tab aplikasi tertutup, selama
+      browser masih berjalan. Notifikasi wajib aktif, jadi perangkat yang sedang dipakai tidak bisa dimatikan.
     </p>
 
     <p v-if="support === 'insecure'" class="mt-4 rounded-card border border-line bg-surface p-3 text-sm">
@@ -180,13 +183,14 @@ defineExpose({ reload: load })
           <p class="text-sm text-ink-muted">Terakhir dibuka {{ formatDateTime(d.last_seen_at) }}</p>
         </div>
         <button
+          v-if="d.id !== currentId"
           type="button"
           :class="buttonSecondary"
           :disabled="busy"
-          :aria-label="`Matikan notifikasi di ${d.label}${d.id === currentId ? ' (perangkat ini)' : ''}`"
-          @click="turnOff(d)"
+          :aria-label="`Hapus ${d.label} dari daftar notifikasi`"
+          @click="remove(d)"
         >
-          Matikan
+          Hapus
         </button>
       </li>
     </ul>

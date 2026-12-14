@@ -43,6 +43,8 @@ import BaseDialog from '../components/BaseDialog.vue'
 import ProfileCard from '../components/ProfileCard.vue'
 import TodoCard from '../components/TodoCard.vue'
 import TodoPanel from '../components/TodoPanel.vue'
+import PanggilCard from '../components/PanggilCard.vue'
+import PanggilPanel from '../components/PanggilPanel.vue'
 import ProfileForm from '../components/ProfileForm.vue'
 import { getTaskCounts, type TaskCounts } from '../api/profile'
 import { readyBlock } from '../utils/subtaskGate'
@@ -538,6 +540,8 @@ const buttonSecondary =
           @retry="loadCounts"
         />
         <TodoCard fill />
+        <!-- Revisi 69: Panggil di bawah To Do. Akun layanan tidak bisa memanggil. -->
+        <PanggilCard v-if="!session.user?.is_service" class="shrink-0" />
       </aside>
       <div class="min-w-0">
         <PageHeader title="Papan Task">
@@ -557,6 +561,7 @@ const buttonSecondary =
              menu Lainnya, dan jumlah task per status sudah ada di tab status. -->
         <div class="mt-4 flex flex-wrap items-start gap-2 max-md:hidden @min-[90rem]/board:hidden">
           <TodoPanel />
+          <PanggilPanel v-if="!session.user?.is_service" />
           <ProfileCard
             class="min-w-0 flex-1"
             variant="bar"

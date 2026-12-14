@@ -1,32 +1,9 @@
-import { ref } from 'vue'
 import { getPushKey, savePushSubscription } from '../api/push'
 
 // Langganan Web Push di perangkat ini (revisi 64 N3, docs/notifikasi.md bagian 5).
-// Revisi 67: logout tetap menghapus pendaftaran, lalu login berikutnya di browser dengan izin granted mendaftar ulang
-// otomatis. OFF_KEY dipasang tombol Matikan per browser (bukan per akun) dan tidak ikut terhapus saat logout, supaya
-// perangkat yang sengaja dimatikan tidak menyala lagi. Aktifkan manual menghapusnya.
-const OFF_KEY = 'nvm-push-mati'
-
-// Pendaftaran ulang otomatis gagal: ajakan menampilkan "Aktifkan lagi" walaupun izin browser sudah granted.
-export const autoPushFailed = ref(false)
-
-// localStorage bisa dilarang (mode privat ketat); tanpa penanda, perangkat diperlakukan belum pernah dimatikan.
-function turnedOff(): boolean {
-  try {
-    return localStorage.getItem(OFF_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
-function setTurnedOff(off: boolean) {
-  try {
-    if (off) localStorage.setItem(OFF_KEY, '1')
-    else localStorage.removeItem(OFF_KEY)
-  } catch {
-    // Lihat turnedOff().
-  }
-}
+// Revisi 69: notifikasi wajib. Tidak ada lagi Matikan untuk perangkat yang sedang dipakai, jadi penanda
+// nvm-push-mati dari revisi 67 dihapus dari kode; nilai lama di localStorage dibiarkan dan tidak dibaca lagi.
+// Logout tetap mencabut pendaftaran, lalu login berikutnya mendaftar ulang otomatis bila izin sudah granted.
 
 export type PushSupport = 'ok' | 'unsupported' | 'insecure'
 
@@ -35,14 +12,38 @@ export type PushSupport = 'ok' | 'unsupported' | 'insecure'
 // sekali. iPadOS melapor sebagai Mac, jadi dikenali dari layar sentuhnya.
 export function iosNeedsInstall(): boolean {
   const ua = navigator.userAgent
-  const ios = /iP(hone|ad|od)/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)
-  if (!ios || (window as { PushManager?: unknown }).PushManager) return false
+  if (!isIOS() || (window as { PushManager?: unknown }).PushManager) return false
   const standalone =
     window.matchMedia('(display-mode: standalone)').matches ||
     (navigator as Navigator & { standalone?: boolean }).standalone === true
   if (standalone) return false
   const v = ua.match(/OS (\d+)_(\d+)/) ?? ua.match(/Version\/(\d+)\.(\d+)/)
   return !!v && (Number(v[1]) > 16 || (Number(v[1]) === 16 && Number(v[2]) >= 4))
+}
+
+function isIOS(): boolean {
+  const ua = navigator.userAgent
+  return /iP(hone|ad|od)/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)
+}
+
+// iosTooOld: iPhone atau iPad di bawah iOS 16.4, yang sama sekali tidak punya Web Push (revisi 69).
+export function iosTooOld(): boolean {
+  if (!isIOS() || (window as { PushManager?: unknown }).PushManager) return false
+  const v = navigator.userAgent.match(/OS (\d+)_(\d+)/) ?? navigator.userAgent.match(/Version\/(\d+)\.(\d+)/)
+  return !!v && (Number(v[1]) < 16 || (Number(v[1]) === 16 && Number(v[2]) < 4))
+}
+
+export type BrowserName = 'brave' | 'edge' | 'firefox' | 'chrome' | 'lain'
+
+// Panduan buka blokir izin berbeda per browser (revisi 69). Brave dikenali dari navigator.brave karena user agent-nya
+// sama dengan Chrome.
+export function browserName(): BrowserName {
+  if ((navigator as Navigator & { brave?: unknown }).brave) return 'brave'
+  const ua = navigator.userAgent
+  if (/Edg\//.test(ua)) return 'edge'
+  if (/Firefox\//.test(ua)) return 'firefox'
+  if (/Chrome\//.test(ua)) return 'chrome'
+  return 'lain'
 }
 
 export function pushSupport(): PushSupport {
@@ -86,40 +87,23 @@ export async function enablePush(): Promise<number> {
   await navigator.serviceWorker.register('/sw.js')
   const sub = await subscribe(await navigator.serviceWorker.ready)
   const { id } = await savePushSubscription(sub.toJSON())
-  setTurnedOff(false)
-  autoPushFailed.value = false
   return id
 }
 
-// refreshPush dipanggil setiap aplikasi dibuka dan setelah login: memperbarui last_seen_at dan endpoint yang mungkin
-// berganti, dan mendaftarkan ulang perangkat tanpa dialog bila izin browser sudah granted dan perangkat ini tidak
-// pernah dimatikan (revisi 67). Upsert server idempoten, jadi perangkat yang sudah terdaftar hanya diperbarui.
-// Mengembalikan id perangkat ini, atau null bila tidak berlaku.
-export async function refreshPush(): Promise<number | null> {
-  if (pushSupport() !== 'ok' || Notification.permission !== 'granted' || turnedOff()) return null
-  try {
-    if (!(await getPushKey()).enabled) return null
-    await navigator.serviceWorker.register('/sw.js')
-    const sub = await subscribe(await navigator.serviceWorker.ready)
-    const { id } = await savePushSubscription(sub.toJSON())
-    autoPushFailed.value = false
-    return id
-  } catch (err) {
-    autoPushFailed.value = true
-    throw err
-  }
+// refreshPush dipanggil gerbang setiap aplikasi dibuka dan setelah login: memperbarui last_seen_at dan endpoint
+// yang mungkin berganti, dan mendaftarkan ulang perangkat tanpa dialog bila izin browser sudah granted. Upsert
+// server idempoten, jadi perangkat yang sudah terdaftar hanya diperbarui. Mengembalikan id perangkat ini.
+export async function refreshPush(): Promise<number> {
+  if (pushSupport() !== 'ok' || Notification.permission !== 'granted') throw new PushDenied('belum granted')
+  await navigator.serviceWorker.register('/sw.js')
+  const sub = await subscribe(await navigator.serviceWorker.ready)
+  const { id } = await savePushSubscription(sub.toJSON())
+  return id
 }
 
-// turnOffPushHere dipanggil dari "Matikan" perangkat ini: pendaftaran otomatis tidak menyalakannya lagi.
-export async function turnOffPushHere(): Promise<void> {
-  setTurnedOff(true)
-  await forgetPushHere()
-}
-
-// forgetPushHere dipanggil saat keluar akun (dan dari turnOffPushHere). Baris server sudah dihapus pemanggilnya
-// atau oleh logout; ini mencabut langganan di browser. Penanda Matikan sengaja tidak disentuh.
+// forgetPushHere dipanggil saat keluar akun. Baris server sudah dihapus oleh logout; ini mencabut langganan di
+// browser.
 export async function forgetPushHere(): Promise<void> {
-  autoPushFailed.value = false
   if (pushSupport() !== 'ok') return
   try {
     const reg = await navigator.serviceWorker.getRegistration('/')

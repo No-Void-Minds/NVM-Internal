@@ -61,6 +61,10 @@ TO nvm_internal_app;
 -- menghapus baris task_assignees atau subtask_assignees, yang sudah ada di daftar. Daftar DELETE tetap lima belas
 -- tabel; jalankan berkas ini sesudah migrasi supaya SELECT, INSERT, dan UPDATE dari default privileges berlaku.
 
+-- calls (migrasi 000040, revisi 69) sengaja tanpa DELETE: panggilan adalah riwayat dan dasar batas kirim. Daftar
+-- DELETE tetap lima belas tabel; jalankan berkas ini sesudah migrasi supaya SELECT dan INSERT dari default privileges
+-- berlaku.
+
 -- Bukti untuk runbook: daftar tabel yang boleh dihapus app.
 SELECT table_name FROM information_schema.role_table_grants
 WHERE grantee = 'nvm_internal_app' AND privilege_type = 'DELETE'

@@ -42,7 +42,8 @@ const DESKTOPS = [
 
 const S = { manajer: await session(browser, BASE, "manajer"), staf: await session(browser, BASE, "staf") };
 const errors = [];
-// Ajakan push disembunyikan seperti sesudah "Nanti", supaya yang diuji kerangkanya (pola audit M0).
+// Ajakan push revisi 64 sudah diganti gerbang (revisi 69), yang di build dev dilewati browser otomasi; penanda ini
+// tidak dibaca lagi dan dibiarkan supaya uji tetap sama dengan versi sebelumnya.
 const quiet = () => {
   try {
     localStorage.setItem("nvm-push-ajakan", String(Date.now() + 7 * 864e5));
@@ -303,29 +304,38 @@ try {
     await ctx.close();
   }
 
-  // 5. Ajakan push di iPhone: Safari iOS 17 tanpa PushManager menampilkan langkah pasang; iOS 15 tidak.
-  for (const [ver, shown] of [
-    ["17_4", true],
-    ["15_6", false],
+  // 5. Notifikasi di iPhone (revisi 69: gerbang wajib menggantikan ajakan). Safari iOS 17 tanpa PushManager:
+  //    gerbang berisi langkah pasang ke Layar Utama, tanpa Aktifkan; Lanjut membuka aplikasi dengan banner permanen.
+  //    iOS 15: gerbang meminta pembaruan iOS (dulu ajakan tidak muncul sama sekali).
+  for (const [ver, heading, banner] of [
+    ["17_4", "Pasang NVM ke Layar Utama", "Pasang NVM ke Layar Utama, lalu buka dari ikonnya"],
+    ["15_6", "Perbarui iOS untuk notifikasi", "Perbarui ke iOS 16.4 atau lebih baru"],
   ]) {
     const ctx = await browser.newContext({ storageState: S.staf.state, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3, userAgent: IOS(ver), locale: "id-ID" });
-    await ctx.addInitScript(() => delete window.PushManager);
+    await ctx.addInitScript(() => {
+      delete window.PushManager;
+      // Di build dev browser otomasi melewati gerbang kecuali penanda ini dipasang (PushGate.vue).
+      localStorage.setItem("nvm-e2e-gerbang", "1");
+    });
     await ctx.route("**/api/push/key", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ enabled: true, key: "BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U" }) }));
     const p = await ctx.newPage();
     p.on("pageerror", (e) => errors.push(`iOS ${ver} ${e.message}`));
     await p.goto(BASE + "/timeline");
-    await p.locator("main h1").waitFor({ timeout: 15000 });
-    await p.waitForTimeout(800);
-    const prompt = p.getByTestId("push-prompt");
-    const count = await prompt.count();
-    expect((count === 1) === shown, `iOS ${ver} ajakan ${shown ? "tampil" : "tidak tampil"}`, `${count}`);
-    if (shown && count) {
-      expect(/Tambah ke Layar Utama/.test(await prompt.innerText()), "iOS ajakan berisi langkah pasang", await prompt.innerText());
-      expect((await prompt.getByRole("button", { name: "Aktifkan" }).count()) === 0, "iOS tanpa tombol Aktifkan", "ada");
+    const gate = p.locator("dialog[open][data-testid=push-gate]");
+    await gate.waitFor({ timeout: 15000 }).catch(() => {});
+    expect((await gate.count()) === 1, `iOS ${ver} gerbang tampil`, "tidak tampil");
+    if (await gate.count()) {
+      expect(await gate.getByRole("heading", { name: heading }).isVisible(), `iOS ${ver} judul gerbang`, await gate.innerText());
+      if (ver === "17_4") expect(/Tambah ke Layar Utama/.test(await gate.innerText()), "iOS gerbang berisi langkah pasang", await gate.innerText());
+      expect((await gate.getByRole("button", { name: /^Aktifkan/ }).count()) === 0, `iOS ${ver} tanpa tombol Aktifkan`, "ada");
       const l = await layout(p);
-      expect(!l.overflow && l.small.length === 0, "iOS ajakan tata letak", JSON.stringify(l));
-      await prompt.getByRole("button", { name: "Nanti" }).click();
-      expect((await p.getByTestId("push-prompt").count()) === 0, "iOS Nanti menutup ajakan", "masih tampil");
+      expect(!l.overflow && l.small.length === 0, `iOS ${ver} gerbang tata letak`, JSON.stringify(l));
+      await gate.getByRole("button", { name: "Lanjut ke NVM tanpa notifikasi" }).click();
+      await gate.waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
+      expect((await gate.count()) === 0, `iOS ${ver} Lanjut menutup gerbang`, "masih tampil");
+      const bar = p.getByTestId("push-banner");
+      expect(await bar.getByText(banner).isVisible(), `iOS ${ver} banner permanen`, await bar.innerText().catch(() => "tidak ada"));
+      expect((await bar.getByRole("button").count()) === 0, `iOS ${ver} banner tanpa tombol tutup`, "ada tombol");
     }
     await ctx.close();
   }

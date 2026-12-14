@@ -239,6 +239,15 @@ func accessMessage(id int64, kind, accessKind, division string, until time.Time)
 	return m
 }
 
+// callMessage: satu-satunya push yang memuat nama pelaku (revisi 69, keputusan di docs/notifikasi.md bagian 13):
+// panggilan tidak berguna tanpa tahu siapa yang memanggil.
+func callMessage(id int64, caller, msg string) Message {
+	if msg == "" {
+		msg = "Buka NVM untuk melihat panggilan ini."
+	}
+	return Message{Title: "Kamu dipanggil " + caller, Body: msg, URL: "/", Tag: "notif-" + strconv.FormatInt(id, 10), ID: id}
+}
+
 // Send mengirim satu notifikasi ke semua perangkat penerimanya. Galat hanya dicatat: tidak ada ulang kirim.
 func (s *Sender) Send(ctx context.Context, notificationID int64) {
 	q := sqlc.New(s.pool)
@@ -262,10 +271,12 @@ func (s *Sender) Send(ctx context.Context, notificationID int64) {
 		case t.Kind == "borrow_request":
 			// Revisi 68 P4, tanpa nama (e2): penyetuju membuka halaman Akses untuk memutus.
 			m.Title, m.Body, m.URL = "Permintaan PIC", "Anggota timmu diminta tim "+t.TaskDivision.String+" untuk "+t.TaskID.String, "/akses"
+		case t.Kind == "panggilan":
+			m = callMessage(notificationID, t.CallerName, t.CallMessage)
 		}
 		body, _ := json.Marshal(m)
 		urgency := webpush.UrgencyNormal
-		if t.Kind == "request_check" || t.Kind == "request_delete" {
+		if t.Kind == "request_check" || t.Kind == "request_delete" || t.Kind == "panggilan" {
 			urgency = webpush.UrgencyHigh
 		}
 		resp, err := webpush.SendNotificationWithContext(ctx, body, &webpush.Subscription{

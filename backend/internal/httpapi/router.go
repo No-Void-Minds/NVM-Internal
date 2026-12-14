@@ -15,6 +15,7 @@ import (
 	"nvm-internal/internal/auth"
 	"nvm-internal/internal/config"
 	"nvm-internal/internal/label"
+	"nvm-internal/internal/panggil"
 	"nvm-internal/internal/push"
 	"nvm-internal/internal/storage"
 	"nvm-internal/internal/task"
@@ -37,6 +38,7 @@ type Server struct {
 	todos        *todo.Service
 	timeline     *timeline.Service
 	akses        *akses.Service
+	panggil      *panggil.Service
 	whiteboard   *whiteboard.Service
 	hub          *whiteboard.Hub
 	// live menyiarkan perubahan task ke papan yang terbuka (revisi 47).
@@ -96,6 +98,7 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 		todos:        todo.NewService(pool),
 		timeline:     timeline.NewService(pool),
 		akses:        akses.NewService(pool),
+		panggil:      panggil.NewService(pool),
 		whiteboard:   whiteboard.NewService(pool),
 		wsRecheck:    wsRecheckEvery,
 		tasks:        task.NewService(pool),
@@ -185,6 +188,9 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 	app.GET("/tasks", s.listTasks)
 	// Revisi 64: lonceng notifikasi. Jumlah belum dibaca dikirim lewat /tasks/ws hanya ke penerimanya.
 	// Izin lihat divisi lain (revisi 68).
+	// Revisi 69: Panggil tim.
+	app.GET("/panggil/targets", s.panggilTargets)
+	app.POST("/panggil", s.sendPanggil)
 	app.GET("/akses", s.listAkses)
 	app.GET("/akses/divisions/:id", s.aksesTarget)
 	app.POST("/akses/requests", s.createAksesRequest)

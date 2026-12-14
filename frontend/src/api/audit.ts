@@ -1,7 +1,7 @@
 import { apiGet } from './client'
 
 export type AuditCategory =
-  'auth' | 'account' | 'division' | 'label' | 'task' | 'activity' | 'timeline' | 'whiteboard'
+  'auth' | 'account' | 'division' | 'label' | 'task' | 'activity' | 'timeline' | 'whiteboard' | 'panggilan'
 
 export type AuditEntry = {
   id: number

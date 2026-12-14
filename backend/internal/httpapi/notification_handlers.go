@@ -48,6 +48,8 @@ type notificationItem struct {
 	Access *notifAccess `json:"access"`
 	// Borrow: PIC pinjaman yang dirujuk notifikasi borrow_* (revisi 68 P4), keadaannya saat ini.
 	Borrow *notifBorrow `json:"borrow"`
+	// CallMessage: pesan panggilan (revisi 69); null untuk jenis lain, "" bila dipanggil tanpa pesan.
+	CallMessage *string `json:"call_message"`
 }
 
 type notifBorrow struct {
@@ -127,6 +129,7 @@ func (s *Server) listNotifications(c *gin.Context) {
 			ID: r.ID, Kind: r.Kind, TaskID: r.TaskID.String, TaskTitle: r.TaskTitle, TaskDeleted: r.TaskDeleted,
 			SubtaskTitle: textPtr(r.SubtaskTitle), ActorName: textPtr(r.ActorName),
 			CreatedAt: r.CreatedAt.Time, Read: r.ReadAt.Valid, TaskHidden: !r.TaskVisible,
+			CallMessage: textPtr(r.CallMessage),
 		}
 		if !r.TaskVisible {
 			items[i].TaskTitle, items[i].SubtaskTitle = "", nil

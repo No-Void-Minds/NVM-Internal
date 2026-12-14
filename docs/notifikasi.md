@@ -389,6 +389,41 @@ Pilihan bawaan ada di kurung. Rifky memilih semua pilihan bawaan (lihat Riwayat 
 8. **Peminta membatalkan permintaannya sendiri:** perlu? (Tidak di revisi ini. Permintaan tertutup sendiri lewat tindakan penanggap atau Completed.)
 9. **Masa simpan 90 hari** untuk notifikasi dan langganan yang tidak dilihat: cocok? (Ya.)
 
+## 13. Revisi 69: notifikasi wajib dan Panggil tim
+
+### Gerbang notifikasi
+
+Ajakan revisi 64 (bisa ditunda 7 hari) dan tombol Matikan untuk perangkat yang sedang dipakai (revisi 67) diganti gerbang. Setelah login, untuk akun manusia di server yang punya VAPID:
+
+| Keadaan perangkat | Yang tampil |
+|---|---|
+| Sudah terdaftar, atau izin granted (didaftarkan otomatis) | Tidak ada |
+| Izin default | Gerbang layar penuh dengan tombol Aktifkan notifikasi. Izin browser hanya diminta dari klik itu |
+| Izin denied | Gerbang dengan panduan buka blokir browser yang terdeteksi (Chrome, Edge, Brave termasuk layanan push Google, Firefox), panduan browser lain dilipat, tombol Cek lagi |
+| Browser menolak mendaftar walau izin granted (mis. Brave dengan layanan push Google mati) | Gerbang dengan panduan yang sama dan tombol Coba lagi |
+| iPhone atau iPad iOS 16.4 ke atas yang belum dipasang ke Layar Utama | Gerbang berisi langkah Tambah ke Layar Utama, lalu boleh masuk |
+| iOS di bawah 16.4, browser tanpa PushManager, atau layanan push browser yang ditolak server (400) | Gerbang berisi panduan, lalu boleh masuk |
+| Server push galat (5xx atau jaringan) | Tidak ada gerbang; banner peringatan dan pendaftaran dicoba lagi tiap menit |
+
+- Gerbang memakai `<dialog>` modal native: isi aplikasi di belakangnya inert, jadi fokus terkunci; Escape dicegat; tanpa animasi.
+- Perangkat tanpa dukungan yang sudah membaca panduan masuk dengan banner yang tidak bisa ditutup. Panduannya dibaca sekali per tab (`sessionStorage` `nvm-push-panduan`).
+- Gerbang tidak tampil untuk akun layanan dan selama akun masih wajib mengganti password.
+- Banner tidak tampil di kanvas Whiteboard, karena tinggi kanvas dihitung dari layar (alasan yang sama dengan ajakan revisi 64). Gerbang layar penuh tetap berlaku di sana.
+- Profil: perangkat yang sedang dipakai tidak punya tombol. Perangkat lain bisa dihapus dari daftar (tombol Hapus); bila perangkat itu dibuka lagi, gerbang mendaftarkannya ulang. Logout tetap mencabut pendaftaran seperti revisi 64.
+- Penanda `nvm-push-mati` (revisi 67) tidak dibaca lagi. Nilai lama di browser dibiarkan; perangkat yang dulu dimatikan didaftarkan ulang otomatis bila izinnya granted.
+
+### Panggil tim
+
+- Panel Panggil di bawah To Do: kartu di kolom kiri papan Task (layar lebar), tombol di bar papan (768 px ke atas), dan item Panggil di menu Lainnya yang membuka lembar (ponsel).
+- Pilih orang (centang dengan pencarian) atau Semua anggota divisi, plus pesan opsional paling banyak 200 karakter.
+- Sasaran: anggota aktif divisi pemanggil (Staf, SPV, Manajer), tanpa akun layanan, akun nonaktif atau terhapus, dan pemanggil sendiri. Direksi dan Admin memilih divisi dulu, lalu memanggil anggotanya. Direksi dan Admin tidak berdivisi, jadi tidak muncul sebagai sasaran.
+- Akun layanan (cocom) tidak bisa memanggil (403) dan tidak melihat panelnya.
+- Batas per pemanggil, dihitung di database sehingga tetap berlaku setelah restart: orang yang sama sekali per menit, termasuk yang dipanggil lewat Semua; Semua sekali per 5 menit. Kena batas: 429 dengan `Retry-After` dan pesan yang menyebut nama dan sisa waktunya. Dua permintaan bersamaan dari orang yang sama antre lewat advisory lock.
+- Penerima mendapat lonceng "Kamu dipanggil <nama>" dengan pesannya (atau "Tanpa pesan."), dan push dengan judul yang sama, badan berisi pesan, `Urgency: high`, membuka `/`.
+- Jenis `panggilan` selalu aktif: tidak ada di pengaturan Profil, server menolak jenis itu di `push_muted_kinds`, dan saringan push mengabaikannya bila sempat tersimpan.
+- Setiap panggilan diaudit sebagai `call_sent` (kategori Panggilan, entitas divisi sasaran) berisi id penerima, Semua atau tidak, dan pesannya. Manajer melihatnya lewat cakupan divisi audit log revisi 68.
+- Migrasi 000040: tabel `calls` (tanpa DELETE di grants), kolom `notifications.call_id`, jenis `panggilan` di CHECK, dan `notifications_subject` yang mewajibkan `call_id` dan melarang `task_id` untuk panggilan.
+
 ## Riwayat keputusan
 
 - 2026-12-09, N0: rancangan ditulis dan disetujui Rifky.
@@ -428,3 +463,12 @@ Pilihan bawaan ada di kurung. Rifky memilih semua pilihan bawaan (lihat Riwayat 
 - 2026-12-09, sesudah N5: syarat tampil: server punya VAPID (`GET /push/key` menjawab `enabled: true`, dicek sekali per muat halaman), browser mendukung push di konteks aman, `Notification.permission` masih "default", perangkat ini belum punya langganan, dan bukan akun layanan. Izin "denied" tidak memunculkan ajakan; cara membuka blokir ada di Profil. Bila dialog izin ditolak dari ajakan, strip menampilkan pesan dan tautan "Buka Profil".
 - 2026-12-09, sesudah N5: ajakan tidak tampil di Profil (sudah ada bagian Notifikasi perangkat) dan di Whiteboard (tinggi kanvas dihitung dari layar, jadi strip tambahan akan memotong kanvas). Setelah Aktifkan, Nanti, atau tutup, focus dipindah ke konten supaya tidak jatuh ke body, dan "Notifikasi aktif di perangkat ini." diumumkan lewat live region.
 - 2026-12-09, gerbang O6 (ditemukan uji-wss, permintaan Rifky): `GET /api/push/key` tanpa VAPID semula menjawab 404. Klien menanganinya, tetapi browser tetap mencatat "Failed to load resource" di console pada setiap muat halaman sejak ajakan ada, sehingga uji-wss gagal di Chrome dan Edge. Sekarang jawabannya 200 `{"enabled": false}`, dan klien membaca `enabled`. `PUT /api/push/subscriptions` tetap 404 tanpa VAPID, karena hanya dipanggil setelah push aktif.
+- 2026-12-14, revisi 69: notifikasi wajib lewat gerbang dan Panggil tim (bagian 13). Keputusan pelaksanaan:
+  - Pengecualian pertanyaan 4: push panggilan memuat nama pemanggil, karena panggilan tidak berguna tanpa tahu siapa yang memanggil. Push jenis lain tetap tanpa nama.
+  - Batas per orang juga menghitung panggilan lewat Semua, supaya orang yang baru dipanggil lewat Semua tidak langsung dipanggil lagi satu per satu. Batas Semua berdiri sendiri.
+  - Browser yang izinnya granted tetapi menolak mendaftar (pesan `AbortError`, umumnya Brave dengan layanan push Google mati) tetap digerbang dengan panduan, karena masalahnya bisa dibereskan pengguna. Layanan push yang ditolak server (400, host di luar daftar) dianggap tidak didukung dan boleh masuk dengan banner.
+  - Banner tidak tampil di kanvas Whiteboard; gerbang tetap berlaku.
+  - Uji E2E: browser otomasi tidak punya layanan push, jadi di build dev Vite (`import.meta.env.DEV`) gerbang dilewati bila `navigator.webdriver` true. Uji gerbang (`uji-r64-ajakan`, `uji-r69-gerbang`, bagian iPhone `uji-r65-m1`) menyalakannya lagi lewat `localStorage` `nvm-e2e-gerbang`. Build produksi membuang cabang ini (dicek: string itu tidak ada di `dist`), jadi `uji-r64-csp` menguji gerbang sungguhan.
+  - Uji push tiruan (`uji-r64-n3`, `uji-r69-panggil`) tidak boleh berjalan bersamaan dengan backend dev lain di database yang sama: backend tanpa `PUSH_TEST_HOSTS` ikut mendengar kanal `notifications` dan menghapus langganan tiruan sebagai endpoint di luar daftar.
+- 2026-12-14, gerbang revisi 69 lolos: `check.sh`, `pra-deploy` PASS 359 FAIL 0 (DB uji versi 40, termasuk `TestPanggil` dan `TestTurunNaik000040`), DB dev naik, turun, naik ke 40 oleh Rifky. E2E di 8082/5175, semua gagal 0: `uji-r69-gerbang` 95, `uji-r69-panggil` 68, `uji-r64-ajakan` 94, `uji-r64-csp` 41, `uji-r64-n1` 74, `uji-r64-n2` 67, `uji-r64-n3` 69, `uji-r64-n4` 25, `uji-r65-m1` 431, `uji-r68-p2` 39, `p3` 18, `p4` 40, `p5` 45, `uji-lebar` 326 (360, 768, 1024, 1280). Belum: uji13 semua mode (butuh DEV_* asli, dijalankan Rifky).
+- 2026-12-14, uji13 revisi 69 oleh Rifky: `activityfiles` gagal 2 karena uji menempel gambar ke `main textarea` pertama, yang sejak revisi 69 adalah Pesan kartu Panggil di kolom samping papan (tersembunyi di bawah 90rem tetapi ada di DOM). Aplikasi tidak salah; uji kini menyasar textarea berlabel Aktivitas. `activity` di 1920 menghitung textarea terlihat (17 dengan kartu Panggil), kini hanya isian jam. Keduanya dibuktikan di 5173 tanpa mengubah data. Crash `activity` di 360 bukan dari revisi 69: Output sel Staf masih berisi tautan Drive dari uji Manajer hari yang sama, dan chip tautan itu (sengaja di atas tombol sel) menutup titik tengah sel ponsel sehingga klik habis waktu. Sel kini dibuka lewat keyboard, seperti uji Manajer. Run berikutnya gagal 2 di 360: hitungan isian memakai aria-label yang hanya ada di tabel (kartu ponsel memakai label sr-only), kini lewat nama isian; dan teks dari papan tidak terlihat karena baris orang di /aktivitas ponsel hanya terbuka sendiri bila cuma satu orang, sedangkan Staf sementara uji petunjuk (dihapus) dari run sebelumnya ikut tampil. Dibuktikan: isian 360 tersimpan (API memuatnya) dan muncul setelah baris dibuka. Aplikasi tidak salah.

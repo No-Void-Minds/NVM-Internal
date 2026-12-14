@@ -5,13 +5,13 @@ import UserAvatar from './UserAvatar.vue'
 import ThemeToggle from './ThemeToggle.vue'
 import BrandLogo from './BrandLogo.vue'
 import NotificationBell from './NotificationBell.vue'
-import PushPrompt from './PushPrompt.vue'
+import PushGate from './PushGate.vue'
 import AccessRequestDialog from './AccessRequestDialog.vue'
 import TodoPanel from './TodoPanel.vue'
+import PanggilPanel from './PanggilPanel.vue'
 import { useSessionStore } from '../stores/session'
 import { useLogout } from '../composables/useLogout'
 import { roleLabel, type Role } from '../utils/roles'
-import { refreshPush } from '../utils/pushDevice'
 
 type NavItem = {
   to: string
@@ -93,16 +93,6 @@ const navItems: NavItem[] = [
 ]
 
 const session = useSessionStore()
-// Revisi 64 N3: sekali per akun yang login di tab ini. Memperbarui last_seen_at perangkat dan mendaftarkannya ulang
-// setelah sesi berakhir di server (revisi 67: juga setelah logout di perangkat ini). Gagal mendaftar memunculkan
-// ajakan "Aktifkan lagi" lewat autoPushFailed. Akun layanan tidak pernah menerima push.
-watch(
-  () => session.user?.id,
-  (id) => {
-    if (id && !session.user?.is_service) refreshPush().catch(() => {})
-  },
-  { immediate: true },
-)
 const route = useRoute()
 const { logout, loggingOut, logoutError } = useLogout()
 
@@ -148,6 +138,13 @@ const todo = ref<InstanceType<typeof TodoPanel> | null>(null)
 function openTodo() {
   closeMore(false)
   void todo.value?.openSheet()
+}
+
+// Revisi 69: Panggil di ponsel juga lewat menu Lainnya, sama dengan To Do.
+const panggil = ref<InstanceType<typeof PanggilPanel> | null>(null)
+function openPanggil() {
+  closeMore(false)
+  void panggil.value?.openSheet()
 }
 
 function closeMore(returnFocus: boolean) {
@@ -280,7 +277,7 @@ const contentWidth = computed(() =>
       </p>
     </header>
 
-    <PushPrompt :inner="[gutter, contentWidth]" />
+    <PushGate :inner="[gutter, contentWidth]" />
     <AccessRequestDialog v-if="session.user?.can_ask_access" />
 
     <!-- Padding bawah di mobile memberi ruang untuk bottom nav dan area aman layar. -->
@@ -401,6 +398,28 @@ const contentWidth = computed(() =>
                 </svg>
                 To Do
               </button>
+              <button
+                v-if="session.user && !session.user.is_service"
+                type="button"
+                class="flex min-h-11 w-full items-center gap-3 px-4 text-left text-ink hover:bg-canvas md:hidden"
+                @click="openPanggil"
+              >
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  class="size-5 shrink-0 text-ink-muted"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0M2 4l2 2M22 4l-2 2"
+                  />
+                </svg>
+                Panggil
+              </button>
               <a
                 v-if="dashboardUrl"
                 :href="dashboardUrl"
@@ -453,5 +472,12 @@ const contentWidth = computed(() =>
       </ul>
     </nav>
     <TodoPanel v-if="session.user" ref="todo" menu class="md:hidden" @closed="moreToggle?.focus()" />
+    <PanggilPanel
+      v-if="session.user && !session.user.is_service"
+      ref="panggil"
+      menu
+      class="md:hidden"
+      @closed="moreToggle?.focus()"
+    />
   </div>
 </template>

@@ -318,6 +318,15 @@ type AuditLog struct {
 	OccurredAt pgtype.Timestamptz
 }
 
+type Call struct {
+	ID         int64
+	CallerID   int64
+	DivisionID int64
+	Everyone   bool
+	Message    string
+	CreatedAt  pgtype.Timestamptz
+}
+
 type DailyActivity struct {
 	ID                int64
 	UserID            int64
@@ -391,6 +400,7 @@ type Notification struct {
 	ReadAt          pgtype.Timestamptz
 	AccessRequestID pgtype.Int8
 	BorrowID        pgtype.Int8
+	CallID          pgtype.Int8
 }
 
 type NotificationSetting struct {

@@ -55,6 +55,7 @@ const categories: { value: AuditCategory; label: string }[] = [
   { value: 'activity', label: 'Aktivitas' },
   { value: 'timeline', label: 'Timeline' },
   { value: 'whiteboard', label: 'Whiteboard' },
+  { value: 'panggilan', label: 'Panggilan' },
 ]
 
 const monthFilter = ref('')

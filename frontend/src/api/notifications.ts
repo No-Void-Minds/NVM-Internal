@@ -21,6 +21,7 @@ export type NotificationKind =
   | 'borrow_request'
   | 'borrow_approved'
   | 'borrow_rejected'
+  | 'panggilan'
 
 export type NotificationItem = {
   id: number
@@ -63,6 +64,8 @@ export type NotificationItem = {
     reject_note: string | null
     can_decide: boolean
   } | null
+  // Revisi 69: pesan panggilan; null untuk jenis lain, '' bila dipanggil tanpa pesan.
+  call_message: string | null
 }
 
 export type NotificationPage = { items: NotificationItem[]; unread: number; next_before: number | null }

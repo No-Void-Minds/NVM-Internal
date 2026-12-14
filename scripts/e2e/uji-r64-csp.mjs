@@ -4,8 +4,10 @@
 // "Refused to" di konsol) dihitung gagal:
 //   - lonceng: WebSocket /api/tasks/ws, panel, tandai semua dibaca;
 //   - detail task: bagian permintaan dan dialog "Minta dicek";
-//   - Profil: pendaftaran service worker /sw.js sungguhan, aktifkan dan matikan perangkat (PushManager tiruan),
+//   - Profil: pendaftaran service worker /sw.js sungguhan, perangkat ini, hapus perangkat lain (PushManager tiruan),
 //     simpan pengaturan notifikasi.
+// Revisi 69: build produksi memasang gerbang notifikasi wajib, jadi tab mulai dari izin default tiruan dan perangkat
+// diaktifkan lewat gerbang di bawah CSP.
 // Revisi 65 M1 menambah: manifest PWA (manifest-src), ikon, service worker yang terdaftar saat muat tanpa membuka
 // Profil, dan halaman cadangan offline dari cache SW (gayanya harus berkas, bukan inline).
 //
@@ -124,15 +126,10 @@ try {
     made.push(id);
 
     const ctx = await browser.newContext({ storageState: staf.state, viewport: { width, height: 900 } });
-    await ctx.grantPermissions(["notifications"], { origin: BASE });
     await ctx.addInitScript(fakePush, { endpoint: `https://127.0.0.1:9443/push/csp-${stamp}-${width}`, ...keys });
-    // Revisi 67: izin granted tanpa penanda Matikan langsung mendaftar otomatis, jadi tab ini mulai dari perangkat
-    // yang pernah dimatikan supaya Aktifkan manual di Profil tetap diuji. Dipasang sekali per tab.
     await ctx.addInitScript(() => {
-      if (!sessionStorage.getItem("e2e-seeded")) {
-        localStorage.setItem("nvm-push-mati", "1");
-        sessionStorage.setItem("e2e-seeded", "1");
-      }
+      Object.defineProperty(Notification, "permission", { get: () => localStorage.getItem("e2e-perm") || "default" });
+      Notification.requestPermission = async () => (localStorage.setItem("e2e-perm", "granted"), "granted");
     });
     await ctx.addInitScript(() => {
       window.__csp = [];
@@ -159,6 +156,20 @@ try {
     });
     expect(caught, W, "pendeteksi pelanggaran CSP tidak menangkap script inline");
     violations.length = 0;
+
+    // Revisi 69: gerbang notifikasi di build produksi; Aktifkan mendaftarkan perangkat lewat SW sungguhan.
+    const pushOn = (await sApi.call("GET", "/push/key")).body?.enabled === true;
+    if (pushOn) {
+      const gate = page.locator("dialog[open][data-testid=push-gate]");
+      await gate.waitFor({ timeout: 10000 }).catch(() => {});
+      expect((await gate.count()) === 1, W, "gerbang notifikasi tidak muncul di build produksi");
+      await gate.getByRole("button", { name: "Aktifkan notifikasi" }).click().catch(() => {});
+      await gate.waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
+      expect((await gate.count()) === 0, W, "gerbang tetap ada setelah Aktifkan di bawah CSP");
+      const lay0 = await layout(page);
+      expect(!lay0.overflow, W, `tata letak sesudah gerbang ${JSON.stringify(lay0)}`);
+    }
+    await collect();
 
     // PWA: manifest diambil browser lewat manifest-src, ikon lewat img-src, SW terdaftar saat muat.
     const cdp = await ctx.newCDPSession(page);
@@ -203,23 +214,26 @@ try {
 
     // Profil: service worker sungguhan, aktifkan, pengaturan, matikan. Butuh backend dengan VAPID; tanpa itu bagian
     // perangkat tidak tampil, jadi dilewati dan dicetak supaya jumlah pemeriksaan yang turun terlihat.
-    const pushOn = (await sApi.call("GET", "/push/key")).body?.enabled === true;
     if (!pushOn) console.log(`LEWATI ${W} Profil push: backend uji tanpa VAPID`);
     else {
     await page.goto(`${BASE}/profil`);
     const push = page.getByTestId("push-devices");
-    await push.getByRole("button", { name: "Aktifkan notifikasi di perangkat ini" }).click();
     await push.getByTestId("push-device").first().waitFor({ timeout: 8000 }).catch(() => {});
     const sw = await page.evaluate(async () => (await navigator.serviceWorker.getRegistration("/"))?.active?.scriptURL ?? null);
     expect(sw === `${BASE}/sw.js`, W, `service worker di bawah CSP: ${sw}`);
     expect((await push.getByTestId("push-device").count()) === 1, W, "perangkat terdaftar");
-    expect((await page.evaluate(() => localStorage.getItem("nvm-push-mati"))) === null, W, "Aktifkan tidak menghapus penanda Matikan");
+    expect(((await push.getByTestId("push-device").first().textContent()) ?? "").includes("Perangkat ini"), W, "Perangkat ini di Profil");
     const settings = page.getByTestId("notif-settings");
     await settings.getByRole("button", { name: "Simpan pengaturan notifikasi" }).click();
     await settings.getByRole("status").filter({ hasText: "Pengaturan notifikasi disimpan." }).waitFor({ timeout: 5000 }).catch(() => {});
     expect(await settings.getByText("Pengaturan notifikasi disimpan.").isVisible(), W, "simpan pengaturan lewat CSP");
-    await push.getByRole("button", { name: /Matikan notifikasi di .*\(perangkat ini\)/ }).click();
-    await push.getByText("Belum ada perangkat yang menerima notifikasi.").waitFor({ timeout: 5000 }).catch(() => {});
+    // Hapus perangkat lain (revisi 69, pengganti Matikan) di bawah CSP.
+    await sApi.call("PUT", "/push/subscriptions", { endpoint: `https://127.0.0.1:9443/push/csp-${stamp}-${width}-lain`, keys });
+    await page.reload();
+    await push.getByTestId("push-device").nth(1).waitFor({ timeout: 8000 }).catch(() => {});
+    await push.getByRole("button", { name: /^Hapus .* dari daftar notifikasi$/ }).click();
+    await push.getByRole("status").filter({ hasText: "dihapus dari daftar notifikasi" }).waitFor({ timeout: 5000 }).catch(() => {});
+    expect((await push.getByTestId("push-device").count()) === 1, W, "perangkat lain terhapus lewat CSP");
     const lay = await layout(page);
     expect(!lay.overflow && lay.small.length === 0, W, `tata letak Profil build produksi ${JSON.stringify(lay)}`);
     await collect();
