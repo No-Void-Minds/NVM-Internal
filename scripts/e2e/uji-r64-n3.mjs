@@ -10,6 +10,8 @@
 //     perangkat itu berhenti sementara perangkat ini tetap menerima.
 //   - Keluar akun mencabut langganan di browser (logout dicegat supaya sesi tersimpan Staf tetap sah).
 //   - Revisi 67: izin granted tanpa pendaftaran (keadaan sesudah login ulang) terdaftar otomatis dan menerima push.
+//   - Revisi 70: isi push PIC dijalankan di service worker: notifikasi tampil seperti dulu (tanpa requireInteraction),
+//     baik tab terlihat maupun tersembunyi, dan tidak ada toast panggilan.
 //
 // Backend uji harus dijalankan dengan VAPID_* dan PUSH_TEST_HOSTS=127.0.0.1:9443. Sertifikat tiruan:
 //   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=127.0.0.1 \
@@ -22,6 +24,7 @@ import https from "node:https";
 import path from "node:path";
 import { chromium } from "playwright-core";
 import { api, contrastOf, layout, realLogins, session } from "./sesi.mjs";
+import { swClear, swPush } from "./sw-push.mjs";
 
 const BASE = process.env.E2E_BASE || "http://localhost:5173";
 const MOCK = "127.0.0.1:9443";
@@ -217,6 +220,15 @@ try {
       if (msg) {
         expect(msg.title.startsWith(`${id} E2E r64 N3`) && msg.body === "Kamu jadi PIC task ini" && msg.url === `/task/${id}`, W, `isi push ${JSON.stringify(msg)}`);
         expect(!JSON.stringify(msg).includes(mgr.user.name), W, "isi push memuat nama pelaku");
+        expect(msg.kind === undefined, W, `isi push PIC membawa kind ${msg.kind}`);
+        for (const hidden of [false, true]) {
+          const H = `${W} sw ${hidden ? "tersembunyi" : "terlihat"}`;
+          const run = await swPush(page, BASE, { ...msg, tag: `${msg.tag}-${hidden}` }, { hidden });
+          expect(run.visibility.every((v) => v === (hidden ? "hidden" : "visible")), H, `keadaan tab ${JSON.stringify(run.visibility)}`);
+          expect(run.shown.length === 1 && !run.shown[0].requireInteraction && run.shown[0].title === msg.title, H, `notifikasi ${JSON.stringify(run.shown)}`);
+          expect((await page.getByTestId("panggil-toast").count()) === 0, H, "toast panggilan muncul untuk PIC");
+          await swClear(run.sw);
+        }
       }
     }
 

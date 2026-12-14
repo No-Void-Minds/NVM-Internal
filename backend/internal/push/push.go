@@ -187,6 +187,8 @@ type Message struct {
 	URL   string `json:"url"`
 	Tag   string `json:"tag"`
 	ID    int64  `json:"id"`
+	// Kind hanya diisi untuk panggilan (revisi 70): sw.js menahannya di layar dan meneruskannya ke tab yang terlihat.
+	Kind string `json:"kind,omitempty"`
 }
 
 var kindText = map[string]string{
@@ -243,9 +245,9 @@ func accessMessage(id int64, kind, accessKind, division string, until time.Time)
 // panggilan tidak berguna tanpa tahu siapa yang memanggil.
 func callMessage(id int64, caller, msg string) Message {
 	if msg == "" {
-		msg = "Buka NVM untuk melihat panggilan ini."
+		msg = "Tanpa pesan." // sama dengan lonceng; teks ini juga tampil di toast dalam aplikasi (revisi 70)
 	}
-	return Message{Title: "Kamu dipanggil " + caller, Body: msg, URL: "/", Tag: "notif-" + strconv.FormatInt(id, 10), ID: id}
+	return Message{Title: "Kamu dipanggil " + caller, Body: msg, URL: "/", Tag: "notif-" + strconv.FormatInt(id, 10), ID: id, Kind: "panggilan"}
 }
 
 // Send mengirim satu notifikasi ke semua perangkat penerimanya. Galat hanya dicatat: tidak ada ulang kirim.

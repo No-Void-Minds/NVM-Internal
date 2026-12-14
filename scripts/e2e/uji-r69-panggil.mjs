@@ -4,7 +4,10 @@
 //   ditolak; cocom tidak bisa memanggil atau dipanggil; Direksi memilih divisi; jenis panggilan tidak bisa dimatikan
 //   di pengaturan; audit call_sent.
 // - Lonceng penerima: "Kamu dipanggil <nama>" dengan pesannya. Push tiruan (bila PUSH_MOCK_DIR diisi): judul memuat
-//   nama pemanggil, badan berisi pesan, Urgency high.
+//   nama pemanggil, badan berisi pesan, Urgency high, kind panggilan.
+// - Revisi 70, isi push tiruan dijalankan di service worker B: notifikasi selalu tampil dengan requireInteraction,
+//   baik tab terlihat maupun tersembunyi; toast "Kamu dipanggil" (role alert, bisa ditutup) hanya saat tab terlihat;
+//   klik notifikasi tidak memindahkan halaman yang terbuka. Di 1280 dan 360.
 // - Browser: tombol Panggil di bar papan (1280), kartu di bawah To Do (1920), menu Lainnya membuka lembar (360);
 //   state memuat, kosong, galat; pesan 429 di UI; tata letak, tap target, kontras, keyboard; akun layanan tanpa Panggil.
 //
@@ -18,6 +21,7 @@ import https from "node:https";
 import path from "node:path";
 import { chromium } from "playwright-core";
 import { api, contrastOf, layout, realLogins, session } from "./sesi.mjs";
+import { swClear, swClick, swPush } from "./sw-push.mjs";
 
 const BASE = process.env.E2E_BASE || "http://localhost:5173";
 const MOCK = "127.0.0.1:9443";
@@ -183,13 +187,15 @@ try {
   expect(r.status === 201 && r.body?.sent === 1 && r.body.names?.[0] === b.name, "panggil B", `${r.status} ${text(r)}`);
   const nb = await calls(b);
   expect(nb.length === 1 && nb[0].actor_name === caller.name && nb[0].call_message === "Rapat di ruang 2", "lonceng B", JSON.stringify(nb));
+  let msgCall = null;
   if (mock) {
     const hit = await waitPush(device, 8000);
     expect(!!hit, "push panggilan sampai", "tidak sampai");
     if (hit) {
       expect(hit.headers.urgency === "high", "push panggilan urgency high", hit.headers.urgency);
       const msg = decrypt(hit.body);
-      expect(msg.title === `Kamu dipanggil ${caller.name}` && msg.body === "Rapat di ruang 2" && msg.url === "/", "isi push panggilan", JSON.stringify(msg));
+      expect(msg.title === `Kamu dipanggil ${caller.name}` && msg.body === "Rapat di ruang 2" && msg.url === "/" && msg.kind === "panggilan", "isi push panggilan", JSON.stringify(msg));
+      msgCall = msg;
     }
   }
   r = await caller.call("POST", "/panggil", { user_ids: [b.id, c.id], everyone: false, message: "" });
@@ -219,6 +225,49 @@ try {
   r = await A.direksi.call("GET", "/audit-logs?category=panggilan");
   const mine = (r.body?.entries ?? []).filter((e) => e.target?.id === String(divId));
   expect(r.status === 200 && mine.length === 4, "audit call_sent per panggilan", `${r.status} ${mine.length}`);
+
+  // 5b. Revisi 70: isi push panggilan di service worker B, tab terlihat lalu tersembunyi.
+  if (msgCall) {
+    for (const width of [1280, 360]) {
+      const W = `sw ${width}`;
+      const { ctx, p } = await pageOf(b, width, 800);
+      await p.goto(`${BASE}/task`);
+      await p.waitForLoadState("networkidle");
+      const toast = p.getByTestId("panggil-toast");
+      const lihat = await swPush(p, BASE, msgCall);
+      expect(lihat.visibility.includes("visible"), `${W} tab terlihat`, JSON.stringify(lihat.visibility));
+      expect(lihat.shown.length === 1 && lihat.shown[0].requireInteraction && lihat.shown[0].title === msgCall.title, `${W} notifikasi tampil walau tab terlihat`, JSON.stringify(lihat.shown));
+      const item = toast.getByRole("alert");
+      await item.first().waitFor({ timeout: 3000 }).catch(() => {});
+      const isi = (await item.first().textContent().catch(() => "")) ?? "";
+      expect((await item.count()) === 1 && isi.includes(msgCall.title) && isi.includes("Rapat di ruang 2"), `${W} toast di tab terlihat`, isi || "tidak ada");
+      const lay = await layout(p);
+      expect(!lay.overflow && lay.small.length === 0, `${W} tata letak toast`, JSON.stringify(lay));
+      if (width < 768) {
+        const [t, bar] = await Promise.all([toast.boundingBox(), p.locator("nav.bar-bawah").boundingBox()]);
+        expect(!!t && !!bar && t.y + t.height <= bar.y, `${W} toast di atas bar bawah`, JSON.stringify({ t, bar }));
+      }
+      expect((await contrastOf(item.first().locator("p").nth(1))) >= 4.5, `${W} kontras pesan toast`, "di bawah 4.5");
+      // Tag sama tidak menumpuk: push yang sama lagi tetap satu notifikasi dan satu toast.
+      const ulang = await swPush(p, BASE, msgCall);
+      expect(ulang.shown.length === 1 && (await item.count()) === 1, `${W} tag yang sama tidak dobel`, `${ulang.shown.length} notifikasi, ${await item.count()} toast`);
+      const before = p.url();
+      await swClick(p, lihat.sw, msgCall.tag);
+      expect(p.url() === before, `${W} klik notifikasi tidak memindahkan halaman`, `${before} ke ${p.url()}`);
+      const tutup = toast.getByRole("button", { name: `Tutup ${msgCall.title}` });
+      await tutup.focus();
+      await p.keyboard.press("Enter");
+      expect((await toast.count()) === 0, `${W} toast ditutup lewat keyboard`, "masih ada");
+      await swClear(lihat.sw);
+      const sembunyi = await swPush(p, BASE, { ...msgCall, tag: `${msgCall.tag}-h`, id: msgCall.id + 1e6 }, { hidden: true });
+      expect(sembunyi.visibility.every((v) => v === "hidden"), `${W} tab tersembunyi`, JSON.stringify(sembunyi.visibility));
+      expect(sembunyi.shown.length === 1 && sembunyi.shown[0].requireInteraction, `${W} notifikasi tampil saat tab tersembunyi`, JSON.stringify(sembunyi.shown));
+      await p.waitForTimeout(300);
+      expect((await toast.count()) === 0, `${W} tanpa toast saat tab tersembunyi`, "toast muncul");
+      await swClear(sembunyi.sw);
+      await ctx.close();
+    }
+  }
 
   // 6. Browser: Staf A di 1280, tombol Panggil di bar papan; state memuat; 429 tampil.
   {

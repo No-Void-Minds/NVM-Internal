@@ -6,6 +6,7 @@ import ThemeToggle from './ThemeToggle.vue'
 import BrandLogo from './BrandLogo.vue'
 import NotificationBell from './NotificationBell.vue'
 import PushGate from './PushGate.vue'
+import CallToast from './CallToast.vue'
 import AccessRequestDialog from './AccessRequestDialog.vue'
 import TodoPanel from './TodoPanel.vue'
 import PanggilPanel from './PanggilPanel.vue'
@@ -278,6 +279,7 @@ const contentWidth = computed(() =>
     </header>
 
     <PushGate :inner="[gutter, contentWidth]" />
+    <CallToast />
     <AccessRequestDialog v-if="session.user?.can_ask_access" />
 
     <!-- Padding bawah di mobile memberi ruang untuk bottom nav dan area aman layar. -->

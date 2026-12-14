@@ -46,20 +46,33 @@ self.addEventListener('push', (event) => {
   } catch {
     // Isi yang tidak terbaca tetap ditampilkan sebagai notifikasi umum: userVisibleOnly mewajibkan ada notifikasi.
   }
+  const call = data.kind === 'panggilan'
   event.waitUntil(
-    self.registration.showNotification(data.title || 'NVM Internal', {
-      body: data.body || 'Ada notifikasi baru.',
-      icon: '/apple-touch-icon.png',
-      badge: '/favicon-32.png',
-      tag: data.tag,
-      data: { url: data.url, id: data.id },
-    }),
+    (async () => {
+      // Revisi 70: panggilan menetap sampai diklik atau ditutup. Tab yang sedang terlihat juga diberi tahu supaya
+      // aplikasi menampilkan toast, karena sistem operasi bisa tidak memunculkan notifikasi saat browser di depan.
+      if (call) {
+        const tabs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+        for (const tab of tabs) {
+          if (tab.visibilityState === 'visible')
+            tab.postMessage({ type: 'panggilan', title: data.title, body: data.body, id: data.id })
+        }
+      }
+      await self.registration.showNotification(data.title || 'NVM Internal', {
+        body: data.body || 'Ada notifikasi baru.',
+        icon: '/apple-touch-icon.png',
+        badge: '/favicon-32.png',
+        tag: data.tag,
+        requireInteraction: call,
+        data: { url: data.url, id: data.id, call },
+      })
+    })(),
   )
 })
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
-  const { url, id } = event.notification.data || {}
+  const { url, id, call } = event.notification.data || {}
   // Hanya path di origin sendiri yang dibuka, walaupun isi push sudah terenkripsi dan bertanda tangan VAPID.
   let target = new URL('/', self.location.origin)
   try {
@@ -78,6 +91,8 @@ self.addEventListener('notificationclick', (event) => {
       }
       const tabs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
       const tab = tabs.find((c) => new URL(c.url).origin === self.location.origin)
+      // Panggilan tidak membawa halaman tujuan: tab yang sudah terbuka cukup difokuskan, pekerjaannya tidak dipindah.
+      if (call && tab) return tab.focus()
       // navigate hanya bisa untuk tab yang dikendalikan service worker ini; tab lain diganti tab baru.
       const moved = tab ? await tab.navigate(target.href).catch(() => null) : null
       if (moved) return moved.focus()
