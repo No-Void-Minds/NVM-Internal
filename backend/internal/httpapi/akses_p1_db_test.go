@@ -417,13 +417,25 @@ func TestAksesP1Whiteboard(t *testing.T) {
 	}
 	var opts struct {
 		Boards []struct {
-			ID string `json:"id"`
+			ID       string  `json:"id"`
+			ParentID *string `json:"parent_id"`
 		} `json:"boards"`
 	}
 	tm.sendJSON(t, tm.stafA, http.MethodGet, "/api/whiteboard/boards", "", &opts)
+	seen := map[string]bool{}
+	for _, o := range opts.Boards {
+		seen[o.ID] = true
+	}
 	for _, o := range opts.Boards {
 		if o.ID == homeB {
 			t.Error("daftar Pindahkan ke papan memuat papan B")
+		}
+		// Induk yang tidak terlihat (Hub) harus null, kalau tidak pohon dialog Pindahkan kosong.
+		if o.ParentID != nil && !seen[*o.ParentID] {
+			t.Errorf("papan %s menunjuk induk tak terlihat %s", o.ID, *o.ParentID)
+		}
+		if o.ID == homeA && o.ParentID != nil {
+			t.Errorf("papan divisi A harus akar pohon, induk %s", *o.ParentID)
 		}
 	}
 

@@ -311,7 +311,7 @@ async function checkActionBar(page, where) {
   });
   checks++;
   // Panel hanya baca (tidak ada aksi untuk peran ini) memang tidak punya bar aksi.
-  if (res.missing) return info.push(where);
+  if (res.missing) return info.push(`${where}: panel hanya baca, tanpa bar aksi`);
   for (const o of res.out)
     if (Math.abs(o.gap) > 1)
       fail(where, `bar aksi tidak di dasar (${o.pos}, selisih ${o.gap}px)`);
@@ -1334,32 +1334,54 @@ async function checkActivity(width) {
       nama,
     );
   let labelLain = await cariLain();
-  // Revisi 63 O2: bawaan halaman hanya divisi sendiri, jadi isian orang divisi lain dicari lewat "Semua divisi".
-  if (!labelLain) {
-    const url = new URL(page.url());
-    url.searchParams.set("divisi", "semua");
-    await page.goto(url.toString());
-    await page.waitForSelector(width >= 768 ? SEL_JAM : "[data-hari]", { timeout: 8000 });
-    await bukaBaris(page);
-    labelLain = await cariLain();
+  // Revisi 68: Staf tidak lagi melihat divisi lain lewat "Semua divisi". Bila divisinya hanya punya satu Staf, dibuat
+  // Staf sementara di divisi yang sama dan Manajer mengisi satu jamnya, supaya cek ini tidak terlewat diam-diam.
+  let tamu = null;
+  const adm = await apiAs("admin");
+  const mgr = await apiAs("manajer");
+  try {
+    if (!labelLain) {
+      const username = `uji.u13lain.${Date.now() % 1000000}`;
+      const r = await adm.call("POST", "/users", {
+        name: `Uji Lain ${width}`, username, role: "staff", division_id: mgr.me.division_id, password: `Uji-${Date.now()}-x9`,
+      });
+      expect(r.status === 201, "petunjuk", `Staf sementara gagal dibuat: ${r.status} ${JSON.stringify(r.body)}`);
+      tamu = r.body?.user ?? r.body;
+      if (tamu?.id) {
+        tamu.username = username;
+        const hari = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
+        const isi = await mgr.call("PUT", "/activities", { user_id: tamu.id, date: hari, slot: 1, activity: "Isian orang lain", output: "" });
+        expect(isi.status === 200, "petunjuk", `isian Staf sementara gagal: ${isi.status} ${JSON.stringify(isi.body)}`);
+        await page.reload();
+        await page.waitForSelector(width >= 768 ? SEL_JAM : "[data-hari]", { timeout: 8000 });
+        await bukaBaris(page);
+        labelLain = await cariLain();
+      }
+    }
+    expect(!!labelLain, "petunjuk", "tidak ada isian orang lain untuk diuji");
+    if (labelLain) {
+      await page.locator(`button[aria-label="${labelLain}"]`).click();
+      await page.waitForSelector("dialog[open]");
+      const lainPetunjuk = await page
+        .locator("dialog[open]")
+        .getByText(petunjuk)
+        .count();
+      expect(
+        lainPetunjuk === 0,
+        "petunjuk",
+        "petunjuk muncul di isian orang lain",
+      );
+      await tutupDialog();
+    }
+  } finally {
+    if (tamu?.id) {
+      await adm.call("POST", `/users/${tamu.id}/deactivate`);
+      const d = await adm.call("POST", `/users/${tamu.id}/delete`, { confirm: tamu.username });
+      if (d.status !== 204) info.push(`aktivitas petunjuk: Staf sementara ${tamu.username} belum terhapus (${d.status})`);
+    }
+    await adm.ctx.close();
+    await mgr.ctx.close();
   }
-  if (labelLain) {
-    await page.locator(`button[aria-label="${labelLain}"]`).click();
-    await page.waitForSelector("dialog[open]");
-    const lainPetunjuk = await page
-      .locator("dialog[open]")
-      .getByText(petunjuk)
-      .count();
-    expect(
-      lainPetunjuk === 0,
-      "petunjuk",
-      "petunjuk muncul di isian orang lain",
-    );
-    await tutupDialog();
-  } else
-    info.push(
-      "aktivitas petunjuk: hanya satu Staf tampil, isian orang lain tidak diuji",
-    );
 
   // Mode Hari: segmented berganti, tombol hari menyala, dan hanya satu kepala hari yang tersisa.
   await page.getByRole("button", { name: "Hari", exact: true }).click();
@@ -3834,8 +3856,9 @@ async function checkBeranda(width) {
       const lain = (
         await page.locator("#menu-lainnya a").allTextContents()
       ).map((t) => t.trim());
+      // Revisi 68: Akses sesudah Whiteboard (docs/akses.md bagian 11), jadi di Lainnya mendahului Arsip.
       expect(
-        lain[0] === "Arsip" && lain.includes("Profil"),
+        lain[0] === "Akses" && lain[1] === "Arsip" && lain.includes("Profil"),
         "Lainnya",
         `menu Lainnya ${JSON.stringify(lain)}`,
       );
@@ -3994,7 +4017,8 @@ async function wbSetup(role, title) {
 }
 
 async function wbCleanup(api, card) {
-  await api.call("POST", `/whiteboard/boards/${wbParents.get(card) ?? "root"}/cards/delete`, { ids: [card] });
+  // Kartu yang dibuat lewat UI tidak tercatat di wbParents; induknya papan divisi pelaku (revisi 68).
+  await api.call("POST", `/whiteboard/boards/${wbParents.get(card) ?? (await wbHomeOf(api))}/cards/delete`, { ids: [card] });
 }
 
 async function wbCard(api, board, kind, x, y, content, extra = {}) {
@@ -4112,7 +4136,7 @@ async function checkWbDasar(width) {
       expect(i > 0 && bar[i - 1] === "Aktivitas", "navbar", `bar bawah: ${bar.join(", ")}`);
       await page.getByRole("button", { name: /Lainnya/ }).first().click();
       const links = (await page.locator("#menu-lainnya a").allTextContents()).map((t) => t.trim());
-      expect(links[0] === "Arsip" && !links.includes("Whiteboard"), "navbar", `menu Lainnya: ${links.join(", ")}`);
+      expect(links[0] === "Akses" && links[1] === "Arsip" && !links.includes("Whiteboard"), "navbar", `menu Lainnya: ${links.join(", ")}`);
       await page.keyboard.press("Escape");
     }
     expect((await page.getByRole("heading", { level: 1 }).textContent())?.trim().length > 0, "akar", "judul papan akar kosong");
@@ -4258,7 +4282,8 @@ async function checkWbDasar(width) {
     // Kembali ke papan akar lewat breadcrumb atau tombol kembali; kartu papan menampilkan judul baru dan ringkasan.
     if (width >= 768) await page.getByRole("navigation", { name: "Lokasi papan" }).getByRole("link").first().click();
     else await page.getByRole("link", { name: /^Kembali ke / }).click();
-    await page.waitForURL(/\/whiteboard$/);
+    // Revisi 68: papan akar Staf adalah papan divisinya, bukan Hub.
+    await page.waitForURL(new RegExp(`/whiteboard/${await wbHomeOf(api)}$`));
     const cardText = await page.locator(`[data-card="${boardCard.id}"]`).textContent();
     // Catatan dan checklist, ditambah judul yang diseret dari sidebar mulai 768 px. Ringkasan dibaca dari label kartu:
     // papan akar dev penuh kartu, jadi pas ke layar bisa di bawah zoom 40% dan level of detail (W4) hanya
@@ -6390,14 +6415,9 @@ if (ONLY === "wb5") for (const w of [360, 1280]) await checkWb5(w);
 
 await browser.close();
 console.log(
-  `pemeriksaan: ${checks}, gagal: ${fails.length}, panel tanpa bar aksi (hanya baca): ${info.length}, login sungguhan: ${realLogins}`,
+  `pemeriksaan: ${checks}, gagal: ${fails.length}, catatan: ${info.length}, login sungguhan: ${realLogins}`,
 );
-if (info.length)
-  console.log(
-    "  tanpa bar: " +
-      [...new Set(info.map((i) => i.split(" ").slice(1, 3).join(" ")))].join(
-        ", ",
-      ),
-  );
+// Catatan memuat panel hanya baca (tanpa bar aksi) dan cek yang sengaja dilewati beserta alasannya.
+for (const i of [...new Set(info)]) console.log("  catatan: " + i);
 for (const f of fails) console.log("FAIL " + f);
 process.exitCode = fails.length ? 1 : 0;

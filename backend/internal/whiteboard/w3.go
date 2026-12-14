@@ -1264,8 +1264,18 @@ func (s *Service) Boards(ctx context.Context, actor Actor) ([]BoardOption, error
 		return nil, err
 	}
 	out := make([]BoardOption, 0, len(rows))
+	seen := make(map[string]bool, len(rows))
 	for _, r := range rows {
-		out = append(out, BoardOption{ID: idString(r.ID), Title: r.Title, ParentID: optID(r.ParentID), IsRoot: r.IsRoot,
+		seen[idString(r.ID)] = true
+	}
+	for _, r := range rows {
+		parent := optID(r.ParentID)
+		// Induk yang tidak terlihat (Hub bagi yang bukan Direksi, revisi 68) dikirim null: papan divisi jadi akar
+		// pohon di dialog Pindahkan, dan id Hub tidak bocor.
+		if parent != nil && !seen[*parent] {
+			parent = nil
+		}
+		out = append(out, BoardOption{ID: idString(r.ID), Title: r.Title, ParentID: parent, IsRoot: r.IsRoot,
 			CanWrite: access.CanModify(actor.Sub, divisionOf(r.DivisionID))})
 	}
 	return out, nil
