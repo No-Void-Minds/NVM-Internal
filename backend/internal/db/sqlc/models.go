@@ -504,6 +504,14 @@ type TaskAttachment struct {
 	SubtaskID    pgtype.Int8
 }
 
+type TaskDeliverableLink struct {
+	ID        int64
+	TaskID    string
+	Url       string
+	CreatedBy pgtype.Int8
+	CreatedAt pgtype.Timestamptz
+}
+
 type TaskLabel struct {
 	TaskID  string
 	LabelID int64

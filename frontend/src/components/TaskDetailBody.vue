@@ -20,7 +20,8 @@ import {
   deleteSubtask,
   updateSubtask,
   setSubtaskDone,
-  setTaskDeliverable,
+  addDeliverableLink,
+  removeDeliverableLink,
   setTaskLabels,
   createTaskRequest,
   rejectTaskRequest,
@@ -534,18 +535,70 @@ async function saveLabels() {
   if (ok) editingLabels.value = false
 }
 
-const deliverable = ref('')
-watch(task, (t) => (deliverable.value = t?.deliverable_url ?? ''))
+// Revisi 72: Deliverable berisi daftar tautan. Galatnya tampil di dekat isian, bukan di galat aksi bagian atas.
+const newLink = ref('')
+const linkError = ref('')
+const linkBusy = ref(false)
+const linkInput = ref<HTMLInputElement | null>(null)
+const removedLink = ref('')
+let removedTimer: ReturnType<typeof setTimeout> | null = null
 
-function saveDeliverable() {
+function clearRemoved() {
+  if (removedTimer) clearTimeout(removedTimer)
+  removedTimer = null
+  removedLink.value = ''
+}
+
+async function linkAction(action: (id: string, version: number) => Promise<unknown>, success: string) {
   const t = task.value
-  if (!t) return
-  const url = deliverable.value.trim()
-  if (url && !/^https?:\/\//i.test(url)) {
-    actionError.value = 'Tautan deliverable harus diawali http:// atau https://.'
+  if (!t || linkBusy.value) return false
+  linkBusy.value = true
+  linkError.value = ''
+  try {
+    await action(t.id, t.version)
+    emit('changed', success)
+    // Muat ulang diam-diam: tanpa skeleton, isian tetap ada dan fokus tidak jatuh ke awal halaman.
+    await load(true)
+    return true
+  } catch (err) {
+    linkError.value = messageOf(err)
+    if (err instanceof ApiError && (err.status === 409 || err.status === 404)) await load(true)
+    return false
+  } finally {
+    linkBusy.value = false
+  }
+}
+
+async function addLink(url = newLink.value.trim()) {
+  if (!url) {
+    linkError.value = 'Isi tautan deliverable dulu.'
     return
   }
-  void run(() => setTaskDeliverable(t.id, t.version, url), `Tautan deliverable ${t.id} disimpan.`)
+  if (!/^https?:\/\//i.test(url)) {
+    linkError.value = 'Tautan deliverable harus diawali http:// atau https://.'
+    return
+  }
+  const fromInput = url === newLink.value.trim()
+  const ok = await linkAction((id, v) => addDeliverableLink(id, v, url), 'Tautan deliverable ditambahkan.')
+  if (ok && fromInput) newLink.value = ''
+}
+
+async function removeLink(linkId: number, url: string) {
+  const ok = await linkAction((id, v) => removeDeliverableLink(id, v, linkId), 'Tautan deliverable dihapus.')
+  if (!ok) return
+  // Hapus tanpa konfirmasi, sama dengan To Do: bisa diurungkan selama enam detik.
+  if (removedTimer) clearTimeout(removedTimer)
+  removedLink.value = url
+  removedTimer = setTimeout(clearRemoved, 6000)
+  // Tombol yang ditekan sudah hilang dari daftar, jadi fokus pindah ke isian supaya tidak jatuh ke awal halaman.
+  await nextTick()
+  linkInput.value?.focus()
+}
+
+function undoRemove() {
+  const url = removedLink.value
+  clearRemoved()
+  if (url) void addLink(url)
 }
 
 const deleteOpen = ref(false)
@@ -1328,34 +1381,82 @@ const buttonSecondary =
           @files="(f) => dropTargets.deliverable?.add(f)"
         >
           <component :is="sectionTag" class="font-semibold">Deliverable</component>
+          <ul v-if="task.deliverable_links.length" class="mt-2 space-y-1" aria-label="Tautan deliverable">
+            <li v-for="l in task.deliverable_links" :key="l.id" class="flex min-w-0 items-center gap-1">
+              <a
+                :href="l.url"
+                target="_blank"
+                rel="noopener noreferrer"
+                :title="l.url"
+                class="flex min-h-11 min-w-0 flex-1 items-center text-sm text-mark underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mark"
+              >
+                <span class="truncate">{{ l.url }}</span>
+              </a>
+              <button
+                v-if="task.can.edit_deliverable"
+                type="button"
+                class="inline-flex size-11 shrink-0 items-center justify-center rounded-card text-danger hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mark md:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60"
+                :aria-label="`Hapus tautan ${l.url}`"
+                :disabled="linkBusy"
+                @click="removeLink(l.id, l.url)"
+              >
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  class="size-5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12h10l1-12M9 7V4h6v3" />
+                </svg>
+              </button>
+            </li>
+          </ul>
+          <p v-else class="mt-2 text-sm text-ink-muted">Belum ada tautan.</p>
+          <div
+            v-if="removedLink"
+            role="status"
+            class="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-card border border-line px-1 text-sm"
+          >
+            <span class="px-2">Tautan dihapus.</span>
+            <span class="flex gap-1">
+              <button type="button" :class="buttonSecondary" :disabled="linkBusy" @click="undoRemove">
+                Urungkan
+              </button>
+              <button type="button" :class="buttonSecondary" aria-label="Tutup pesan" @click="clearRemoved">
+                Tutup
+              </button>
+            </span>
+          </div>
           <form
             v-if="task.can.edit_deliverable"
             class="mt-2 flex flex-col gap-2 sm:flex-row"
             novalidate
-            @submit.prevent="saveDeliverable"
+            @submit.prevent="addLink()"
           >
-            <label for="detail-deliverable" class="sr-only">Tautan deliverable</label>
+            <label for="detail-deliverable" class="sr-only">Tautan deliverable baru</label>
             <input
               id="detail-deliverable"
-              v-model="deliverable"
+              ref="linkInput"
+              v-model="newLink"
               type="url"
               inputmode="url"
               placeholder="https://"
+              :aria-invalid="linkError ? 'true' : undefined"
+              :aria-describedby="linkError ? 'detail-deliverable-galat' : undefined"
               class="min-h-11 min-w-0 flex-1 rounded-card border border-line bg-surface px-3"
+              @input="linkError = ''"
             />
-            <button type="submit" :class="buttonSecondary" :disabled="busy">Simpan tautan</button>
+            <button type="submit" :class="buttonSecondary" :disabled="linkBusy" :aria-busy="linkBusy">
+              {{ linkBusy ? 'Menyimpan...' : 'Tambah tautan' }}
+            </button>
           </form>
-          <p v-if="task.deliverable_url" class="mt-2 text-sm break-all">
-            <a
-              :href="task.deliverable_url"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="text-mark underline"
-            >
-              {{ task.deliverable_url }}
-            </a>
+          <p v-if="linkError" id="detail-deliverable-galat" role="alert" class="mt-1 text-sm text-danger">
+            {{ linkError }}
           </p>
-          <p v-else-if="!task.can.edit_deliverable" class="mt-2 text-sm text-ink-muted">Belum ada tautan.</p>
           <AttachmentSection
             :ref="(el) => setDropTarget('deliverable', el)"
             :task-id="task.id"

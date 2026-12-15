@@ -125,7 +125,8 @@ export type TaskDetail = TaskSummary & {
   description: string
   requested_by: { id: number; name: string }
   request_date: string
-  deliverable_url: string
+  // Revisi 72: Deliverable berisi daftar tautan, urut sesuai waktu ditambah.
+  deliverable_links: DeliverableLink[]
   is_migrated: boolean
   series: SeriesInfo | null
   can: TaskCan
@@ -182,7 +183,8 @@ export type TaskFields = {
   subtasks: SubtaskInput[]
   start_date: string
   due_date: string
-  deliverable_url: string
+  // Hanya dipakai saat membuat task, sebagai tautan Deliverable pertama (revisi 72). Ubah task tidak membawanya.
+  deliverable_url?: string
 }
 
 export async function listTasks(scope: 'mine' | 'all'): Promise<TaskSummary[]> {
@@ -215,8 +217,14 @@ export function setTaskLabels(id: string, version: number, labelIds: number[]) {
   return apiPut<{ version: number }>(`/tasks/${id}/labels`, { version, label_ids: labelIds })
 }
 
-export function setTaskDeliverable(id: string, version: number, url: string) {
-  return apiPut<{ version: number }>(`/tasks/${id}/deliverable`, { version, deliverable_url: url })
+export type DeliverableLink = { id: number; url: string }
+
+export function addDeliverableLink(id: string, version: number, url: string) {
+  return apiPost<{ version: number; id: number }>(`/tasks/${id}/deliverable-links`, { version, url })
+}
+
+export function removeDeliverableLink(id: string, version: number, linkId: number) {
+  return request<{ version: number }>('DELETE', `/tasks/${id}/deliverable-links/${linkId}?version=${version}`)
 }
 
 // subtaskIds hanya untuk PIC sub task yang mengembalikan Ready ke On Progress (revisi 22).

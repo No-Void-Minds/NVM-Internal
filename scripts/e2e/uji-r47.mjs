@@ -37,11 +37,11 @@ async function makeTask(title) {
   return r.body.id;
 }
 const taskOf = async (id) => (await mApi.call("GET", `/tasks/${id}`)).body?.task;
-// Perubahan nyata (versi naik): deliverable dengan URL unik.
+// Perubahan nyata (versi naik): tautan deliverable dengan URL unik (revisi 72: daftar tautan).
 let touches = 0;
 async function touch(id) {
   const t = await taskOf(id);
-  return mApi.call("PUT", `/tasks/${id}/deliverable`, { version: t.version, deliverable_url: `https://contoh.test/r47-${++touches}` });
+  return mApi.call("POST", `/tasks/${id}/deliverable-links`, { version: t.version, url: `https://contoh.test/r47-${++touches}` });
 }
 async function moveByApi(id, to) {
   const t = await taskOf(id);
@@ -111,7 +111,7 @@ try {
     const typed = (await box.count()) > 0;
     if (typed) await box.fill("https://contoh.test/draf-r47");
     const upd = await touch(id);
-    expect(upd.status === 200 || upd.status === 204, tag, `Manajer mengubah deliverable: ${upd.status}`);
+    expect(upd.status === 201, tag, `Manajer mengubah deliverable: ${upd.status}`);
     const note = panel.getByTestId("live-notice");
     expect(await note.waitFor({ timeout: 5000 }).then(() => true, () => false), tag, "detail tidak menampilkan penanda perubahan");
     if (await note.count()) {
@@ -129,7 +129,7 @@ try {
     const sd = B.page.getByRole("dialog", { name: `Pindahkan ${id}` });
     await sd.waitFor({ timeout: 5000 });
     const mv = await touch(id);
-    expect(mv.status === 200 || mv.status === 204, tag, `Manajer mengubah deliverable: ${mv.status}`);
+    expect(mv.status === 201, tag, `Manajer mengubah deliverable: ${mv.status}`);
     const sn = sd.getByTestId("live-notice");
     expect(await sn.waitFor({ timeout: 5000 }).then(() => true, () => false), tag, "dialog Pindahkan tidak menampilkan penanda");
     if (await sn.count()) {

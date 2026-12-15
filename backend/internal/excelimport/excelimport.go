@@ -422,6 +422,13 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, tasks []Task) error {
 			if err != nil {
 				return fmt.Errorf("%s (%s baris %d): %w", t.ID, t.Sheet, t.Line, err)
 			}
+			// Sejak revisi 72 daftar tautan Deliverable dibaca dari tabelnya; kolom lama hanya salinan tautan pertama.
+			if t.Deliverable != nil {
+				if _, err := tx.Exec(ctx, `INSERT INTO task_deliverable_links (task_id, url) VALUES ($1, $2)`,
+					t.ID, *t.Deliverable); err != nil {
+					return fmt.Errorf("%s (%s baris %d): %w", t.ID, t.Sheet, t.Line, err)
+				}
+			}
 			detail, _ := json.Marshal(map[string]any{"source": "excel", "sheet": t.Sheet, "line": t.Line})
 			// Pelaku kosong: Audit Log menampilkannya sebagai "Sistem".
 			if _, err := tx.Exec(ctx, `

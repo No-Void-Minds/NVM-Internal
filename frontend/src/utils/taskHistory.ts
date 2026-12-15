@@ -41,6 +41,10 @@ export function describeTaskHistory(h: TaskHistoryItem): string {
       return 'mengubah label'
     case 'task_deliverable_changed':
       return after.deliverable_url ? 'mengisi tautan deliverable' : 'menghapus tautan deliverable'
+    case 'task_deliverable_link_added':
+      return `menambah tautan deliverable ${String(after.url ?? '')}`
+    case 'task_deliverable_link_removed':
+      return `menghapus tautan deliverable ${String(h.old_value?.url ?? '')}`
     case 'task_deleted':
       return 'menghapus task'
     case 'attachment_added':

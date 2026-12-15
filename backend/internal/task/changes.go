@@ -3,6 +3,7 @@ package task
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/jackc/pgx/v5"
@@ -24,15 +25,14 @@ const msgLabelOtherDivision = "Label ini milik divisi lain. Pasang label divisi 
 const MsgLabelOtherDivision = msgLabelOtherDivision
 
 type UpdateInput struct {
-	Version        int32
-	Title          string
-	Description    string
-	Urgency        string
-	PICIDs         []int64
-	Subtasks       []SubtaskInput
-	StartDate      string
-	DueDate        string
-	DeliverableURL string
+	Version     int32
+	Title       string
+	Description string
+	Urgency     string
+	PICIDs      []int64
+	Subtasks    []SubtaskInput
+	StartDate   string
+	DueDate     string
 	// Schedule nil berarti klien tidak mengirim bagian Jadwal: seri tidak disentuh (revisi 19).
 	Schedule *ScheduleInput
 }
@@ -86,7 +86,7 @@ func (s *Service) Update(ctx context.Context, actor Actor, id string, in UpdateI
 	if actor.Role != RoleManager && actor.Role != RoleStaff {
 		return 0, errUpdateForbidden
 	}
-	f, err := cleanFields(in.Title, in.Description, in.Urgency, in.StartDate, in.DueDate, in.DeliverableURL)
+	f, err := cleanFields(in.Title, in.Description, in.Urgency, in.StartDate, in.DueDate, "")
 	if err != nil {
 		return 0, err
 	}
@@ -181,21 +181,19 @@ func (s *Service) Update(ctx context.Context, actor Actor, id string, in UpdateI
 			diff("urgency", string(cur.Urgency), string(f.urgency))
 			diff("start_date", dateOf(cur.StartDate), dateOf(f.startDate))
 			diff("due_date", dateOf(cur.DueDate), dateOf(f.dueDate))
-			diff("deliverable_url", cur.DeliverableUrl.String, f.deliverableURL.String)
 
 			if len(after) == 0 && !subChanged && !picChanged {
 				return nil
 			}
 
 			version, err = q.UpdateTaskFields(ctx, sqlc.UpdateTaskFieldsParams{
-				ID:             id,
-				Title:          f.title,
-				Description:    f.description,
-				Urgency:        f.urgency,
-				DivisionID:     cur.DivisionID,
-				StartDate:      f.startDate,
-				DueDate:        f.dueDate,
-				DeliverableUrl: f.deliverableURL,
+				ID:          id,
+				Title:       f.title,
+				Description: f.description,
+				Urgency:     f.urgency,
+				DivisionID:  cur.DivisionID,
+				StartDate:   f.startDate,
+				DueDate:     f.dueDate,
 			})
 			if err != nil {
 				return err
@@ -321,17 +319,27 @@ func (s *Service) SetLabels(ctx context.Context, actor Actor, id string, version
 	return next, err
 }
 
-// SetDeliverable mengisi tautan hasil kerja. Boleh oleh Manajer atau Staf yang menjadi PIC (BR-02).
-func (s *Service) SetDeliverable(ctx context.Context, actor Actor, id string, version int32, link string) (int32, error) {
+// maxDeliverableLinks: batas tautan Deliverable per task (revisi 72).
+const maxDeliverableLinks = 20
+
+// ErrDeliverableLinkNotFound: tautan sudah dihapus orang lain, atau id-nya milik task lain.
+var ErrDeliverableLinkNotFound = errors.New("tautan deliverable tidak ditemukan")
+
+// AddDeliverableLink menambah satu tautan Deliverable. Hak sama dengan mengubah Deliverable: pemimpin divisi task
+// atau PIC task (BR-02). Duplikat di task yang sama dan tautan ke-21 ditolak (revisi 72).
+func (s *Service) AddDeliverableLink(ctx context.Context, actor Actor, id string, version int32, link string) (int64, int32, error) {
 	u, err := cleanURL(link)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
+	if !u.Valid {
+		return 0, 0, apperr.Invalid("Isi tautan deliverable dulu.")
+	}
+	var linkID int64
 	next := version
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
-		cur, err := lockTask(ctx, q, id, version)
-		if err != nil {
+		if _, err := lockTask(ctx, q, id, version); err != nil {
 			return err
 		}
 		ok, err := canContribute(ctx, q, actor, id)
@@ -341,14 +349,59 @@ func (s *Service) SetDeliverable(ctx context.Context, actor Actor, id string, ve
 		if !ok {
 			return errDeliverableForbidden
 		}
-		if cur.DeliverableUrl.String == u.String {
-			return nil
-		}
-		if next, err = q.SetTaskDeliverable(ctx, sqlc.SetTaskDeliverableParams{ID: id, DeliverableUrl: u}); err != nil {
+		// Baris task sudah dikunci, jadi hitungan dan cek duplikat ini tidak bisa disalip permintaan lain.
+		links, err := q.ListDeliverableLinks(ctx, id)
+		if err != nil {
 			return err
 		}
-		return audit.Change(ctx, q, actor.auditActor(), "task_deliverable_changed", "task", id,
-			map[string]any{"deliverable_url": cur.DeliverableUrl.String}, map[string]any{"deliverable_url": u.String})
+		for _, l := range links {
+			if l.Url == u.String {
+				return apperr.Invalid("Tautan ini sudah ada di Deliverable task ini.")
+			}
+		}
+		if len(links) >= maxDeliverableLinks {
+			return apperr.Invalid(fmt.Sprintf("Satu task paling banyak punya %d tautan deliverable. Hapus salah satu dulu.", maxDeliverableLinks))
+		}
+		if linkID, err = q.AddDeliverableLink(ctx, sqlc.AddDeliverableLinkParams{TaskID: id, Url: u.String, CreatedBy: pgtype.Int8{Int64: actor.ID, Valid: true}}); err != nil {
+			return err
+		}
+		if next, err = q.SyncTaskDeliverable(ctx, id); err != nil {
+			return err
+		}
+		return audit.Change(ctx, q, actor.auditActor(), "task_deliverable_link_added", "task", id,
+			nil, map[string]any{"url": u.String})
+	})
+	return linkID, next, err
+}
+
+// RemoveDeliverableLink menghapus satu tautan Deliverable dengan hak yang sama seperti menambah. Barisnya hilang
+// permanen; alamatnya tetap tercatat di audit log.
+func (s *Service) RemoveDeliverableLink(ctx context.Context, actor Actor, id string, version int32, linkID int64) (int32, error) {
+	next := version
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		q := sqlc.New(tx)
+		if _, err := lockTask(ctx, q, id, version); err != nil {
+			return err
+		}
+		ok, err := canContribute(ctx, q, actor, id)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errDeliverableForbidden
+		}
+		removed, err := q.DeleteDeliverableLink(ctx, sqlc.DeleteDeliverableLinkParams{ID: linkID, TaskID: id})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrDeliverableLinkNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if next, err = q.SyncTaskDeliverable(ctx, id); err != nil {
+			return err
+		}
+		return audit.Change(ctx, q, actor.auditActor(), "task_deliverable_link_removed", "task", id,
+			map[string]any{"url": removed}, nil)
 	})
 	return next, err
 }

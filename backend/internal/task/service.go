@@ -157,6 +157,13 @@ func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (stri
 		if err != nil {
 			return err
 		}
+		// Tautan dari form buat task menjadi item pertama daftar Deliverable (revisi 72).
+		if f.deliverableURL.Valid {
+			if _, err := q.AddDeliverableLink(ctx, sqlc.AddDeliverableLinkParams{TaskID: id, Url: f.deliverableURL.String,
+				CreatedBy: pgtype.Int8{Int64: actor.ID, Valid: true}}); err != nil {
+				return err
+			}
+		}
 		active, err := placeTaskPICs(ctx, q, actor, id, division, picIDs, pics)
 		if err != nil {
 			return err
@@ -205,6 +212,8 @@ type Detail struct {
 	LatestOccurrence bool
 	// Borrows: PIC dari divisi lain yang masih menunggu persetujuan Manajer divisinya (revisi 68 P4).
 	Borrows []sqlc.PendingBorrowsOfTaskRow
+	// DeliverableLinks: tautan Deliverable task, urut sesuai waktu ditambah (revisi 72).
+	DeliverableLinks []sqlc.ListDeliverableLinksRow
 }
 
 // TemplateSubtask adalah satu sub task di templat seri, siap ditampilkan.
@@ -266,6 +275,9 @@ func (s *Service) Get(ctx context.Context, id string) (Detail, error) {
 		return Detail{}, err
 	}
 	if d.Labels, err = q.ListTaskLabels(ctx, ids); err != nil {
+		return Detail{}, err
+	}
+	if d.DeliverableLinks, err = q.ListDeliverableLinks(ctx, id); err != nil {
 		return Detail{}, err
 	}
 	if d.History, err = q.ListTaskHistory(ctx, id); err != nil {

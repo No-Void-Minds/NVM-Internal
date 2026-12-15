@@ -96,14 +96,19 @@ type historyItem struct {
 	NewValue   json.RawMessage `json:"new_value"`
 }
 
+type deliverableLink struct {
+	ID  int64  `json:"id"`
+	URL string `json:"url"`
+}
+
 type taskDetail struct {
 	taskSummary
-	Description    string    `json:"description"`
-	RequestedBy    idName    `json:"requested_by"`
-	RequestDate    time.Time `json:"request_date"`
-	DeliverableURL string    `json:"deliverable_url"`
-	IsMigrated     bool      `json:"is_migrated"`
-	Can            task.Can  `json:"can"`
+	Description      string            `json:"description"`
+	RequestedBy      idName            `json:"requested_by"`
+	RequestDate      time.Time         `json:"request_date"`
+	DeliverableLinks []deliverableLink `json:"deliverable_links"`
+	IsMigrated       bool              `json:"is_migrated"`
+	Can              task.Can          `json:"can"`
 	// RevisionSubtasks: sama dengan di papan, untuk jalur revisi PIC sub task (revisi 22).
 	RevisionSubtasks []task.SubtaskRef `json:"revision_subtasks"`
 	// RevisionNoteRequired: catatan revisi wajib dan pilihan sub task opsional (PIC task dan Manajer, revisi 34);
@@ -209,14 +214,17 @@ func (s *Server) getTask(c *gin.Context) {
 			SeriesFreq:     detailSeriesFreq(d),
 			OccurrenceDate: dateString(t.OccurrenceDate),
 		},
-		Description:    t.Description.String,
-		RequestedBy:    idName{ID: t.RequestedBy, Name: t.RequestedByName},
-		RequestDate:    t.RequestDate.Time,
-		DeliverableURL: t.DeliverableUrl.String,
-		IsMigrated:     t.IsMigrated,
-		Series:         seriesOf(d, time.Now()),
-		History:        make([]historyItem, 0, len(d.History)),
-		Borrows:        make([]borrowItem, 0, len(d.Borrows)),
+		Description:      t.Description.String,
+		RequestedBy:      idName{ID: t.RequestedBy, Name: t.RequestedByName},
+		RequestDate:      t.RequestDate.Time,
+		DeliverableLinks: make([]deliverableLink, 0, len(d.DeliverableLinks)),
+		IsMigrated:       t.IsMigrated,
+		Series:           seriesOf(d, time.Now()),
+		History:          make([]historyItem, 0, len(d.History)),
+		Borrows:          make([]borrowItem, 0, len(d.Borrows)),
+	}
+	for _, l := range d.DeliverableLinks {
+		out.DeliverableLinks = append(out.DeliverableLinks, deliverableLink{ID: l.ID, URL: l.Url})
 	}
 	for _, b := range d.Borrows {
 		item := borrowItem{ID: b.ID, User: taskPerson{ID: b.UserID, Name: b.Name, AvatarID: avatarID(b.AvatarID)},
@@ -369,6 +377,8 @@ func (s *Server) writeTaskError(c *gin.Context, err error) {
 		writeError(c, http.StatusConflict, CodeConflict, "Task ini sudah Completed, jadi tidak menerima permintaan lagi.")
 	case errors.Is(err, task.ErrNotFound):
 		writeError(c, http.StatusNotFound, CodeNotFound, "Task tidak ditemukan.")
+	case errors.Is(err, task.ErrDeliverableLinkNotFound):
+		writeError(c, http.StatusNotFound, CodeNotFound, "Tautan ini sudah dihapus. Muat ulang halaman.")
 	case errors.Is(err, pgx.ErrNoRows):
 		// Jaring pengaman: query :one yang tidak menemukan baris berarti task atau datanya sudah hilang, bukan
 		// galat server. Dicatat supaya akar masalahnya tetap terlihat di log.

@@ -126,7 +126,7 @@ func (q *Queries) GetLabelsByIDs(ctx context.Context, ids []int64) ([]GetLabelsB
 const getTaskDetail = `-- name: GetTaskDetail :one
 SELECT t.id, t.title, t.description, t.status, t.urgency, t.division_id, d.name AS division_name,
        t.requested_by, r.name AS requested_by_name, t.request_date, t.start_date, t.due_date,
-       t.solved_date, t.deliverable_url, t.is_migrated, t.version, t.series_id, t.occurrence_date
+       t.solved_date, t.is_migrated, t.version, t.series_id, t.occurrence_date
 FROM tasks t
 JOIN divisions d ON d.id = t.division_id
 JOIN users r ON r.id = t.requested_by
@@ -147,7 +147,6 @@ type GetTaskDetailRow struct {
 	StartDate       pgtype.Date
 	DueDate         pgtype.Date
 	SolvedDate      pgtype.Timestamptz
-	DeliverableUrl  pgtype.Text
 	IsMigrated      bool
 	Version         int32
 	SeriesID        pgtype.Int8
@@ -171,7 +170,6 @@ func (q *Queries) GetTaskDetail(ctx context.Context, id string) (GetTaskDetailRo
 		&i.StartDate,
 		&i.DueDate,
 		&i.SolvedDate,
-		&i.DeliverableUrl,
 		&i.IsMigrated,
 		&i.Version,
 		&i.SeriesID,
@@ -272,7 +270,8 @@ WHERE NOT t.is_deleted AND t.status = 'completed'
         t.id ILIKE $14::text
         OR t.title ILIKE $14::text
         OR t.description ILIKE $14::text
-        OR t.deliverable_url ILIKE $14::text
+        OR EXISTS (SELECT 1 FROM task_deliverable_links dl
+                   WHERE dl.task_id = t.id AND dl.url ILIKE $14::text)
         OR EXISTS (SELECT 1 FROM users r WHERE r.id = t.requested_by AND r.name ILIKE $14::text)
         OR EXISTS (SELECT 1 FROM task_subtasks st
                    WHERE st.task_id = t.id AND st.title ILIKE $14::text)
@@ -439,7 +438,8 @@ WHERE NOT t.is_deleted
         t.id ILIKE $15::text
         OR t.title ILIKE $15::text
         OR t.description ILIKE $15::text
-        OR t.deliverable_url ILIKE $15::text
+        OR EXISTS (SELECT 1 FROM task_deliverable_links dl
+                   WHERE dl.task_id = t.id AND dl.url ILIKE $15::text)
         OR EXISTS (SELECT 1 FROM users r WHERE r.id = t.requested_by AND r.name ILIKE $15::text)
         OR EXISTS (SELECT 1 FROM task_subtasks st
                    WHERE st.task_id = t.id AND st.title ILIKE $15::text)

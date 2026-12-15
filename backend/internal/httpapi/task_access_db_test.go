@@ -121,7 +121,7 @@ func TestTaskActionsRejectedByRole(t *testing.T) {
 	create := fmt.Sprintf(`{"title":"Coba","urgency":"low","pic_ids":[%d]}`, tm.picID)
 	update := fmt.Sprintf(`{"version":1,"title":"Diubah","urgency":"low","pic_ids":[%d]}`, tm.picID)
 	labels := `{"version":1,"label_ids":[]}`
-	deliverable := `{"version":1,"deliverable_url":"https://contoh.test/hasil"}`
+	deliverable := `{"version":1,"url":"https://contoh.test/hasil"}`
 	start := `{"version":1,"to":"on_progress"}`
 
 	calls := []struct {
@@ -132,12 +132,13 @@ func TestTaskActionsRejectedByRole(t *testing.T) {
 		{"Staf PIC", tm.pic, http.MethodPut, path, update},
 		{"Staf PIC", tm.pic, http.MethodDelete, path + "?version=1", ""},
 		{"Staf lain", tm.other, http.MethodPut, path + "/labels", labels},
-		{"Staf lain", tm.other, http.MethodPut, path + "/deliverable", deliverable},
+		{"Staf lain", tm.other, http.MethodPost, path + "/deliverable-links", deliverable},
 		{"Staf lain", tm.other, http.MethodPost, path + "/move", start},
 		{"Admin", tm.admin, http.MethodPost, "/api/tasks", create},
 		{"Admin", tm.admin, http.MethodPut, path, update},
 		{"Admin", tm.admin, http.MethodDelete, path + "?version=1", ""},
 		{"Admin", tm.admin, http.MethodPut, path + "/labels", labels},
+		{"Admin", tm.admin, http.MethodPost, path + "/deliverable-links", deliverable},
 		{"Admin", tm.admin, http.MethodPost, path + "/move", start},
 	}
 	for _, c := range calls {

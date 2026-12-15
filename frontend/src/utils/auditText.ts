@@ -154,6 +154,10 @@ export function describeAudit(e: AuditEntry, divisionName: (id: number) => strin
       return `Mengubah label task ${e.target?.id ?? ''}`
     case 'task_deliverable_changed':
       return `Mengubah tautan deliverable ${e.target?.id ?? ''}`
+    case 'task_deliverable_link_added':
+      return `Menambah tautan deliverable ${str(after.url)} ke ${e.target?.id ?? ''}`
+    case 'task_deliverable_link_removed':
+      return `Menghapus tautan deliverable ${str(before.url)} dari ${e.target?.id ?? ''}`
     case 'task_status_changed': {
       // Revisi 22: kalimat yang sama dengan riwayat task, ditambah ID task.
       const reopened = subtaskRevisionText(after)

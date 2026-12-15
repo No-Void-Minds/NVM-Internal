@@ -3,6 +3,8 @@ package task
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"nvm-internal/internal/apperr"
@@ -131,21 +133,110 @@ func TestInactiveLabelStaysButCannotBeAdded(t *testing.T) {
 	}
 }
 
-func TestDeliverableByPIC(t *testing.T) {
+// Revisi 72: Deliverable berisi daftar tautan. Hak tambah dan hapus sama dengan hak ubah Deliverable (BR-02).
+func TestDeliverableLinks(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
 	id := f.newTask(t, f.stafA.ID)
-
-	v, err := f.svc.SetDeliverable(ctx, f.stafA, id, 1, "https://drive.google.com/folder/abc")
-	if err != nil || v != 2 {
-		t.Fatalf("PIC mengisi deliverable: versi %d err %v", v, err)
-	}
 	var ve *apperr.Validation
-	if _, err := f.svc.SetDeliverable(ctx, f.stafA, id, v, "javascript:alert(1)"); !errors.As(err, &ve) {
-		t.Fatalf("tautan javascript: err %v, mau Validation", err)
+
+	first, v, err := f.svc.AddDeliverableLink(ctx, f.stafA, id, 1, "  https://drive.google.com/folder/abc  ")
+	if err != nil || v != 2 {
+		t.Fatalf("PIC menambah tautan: versi %d err %v", v, err)
 	}
-	if _, err := f.svc.SetDeliverable(ctx, f.stafC, id, v, "https://contoh.id"); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("Staf bukan PIC: err %v, mau ErrForbidden", err)
+	if _, v, err = f.svc.AddDeliverableLink(ctx, f.manager, id, v, "http://contoh.id/b"); err != nil {
+		t.Fatalf("Manajer menambah tautan kedua: %v", err)
+	}
+	for name, link := range map[string]string{
+		"javascript": "javascript:alert(1)", "kosong": "   ", "tanpa host": "https://",
+		"duplikat": "https://drive.google.com/folder/abc", "terlalu panjang": "https://contoh.id/" + strings.Repeat("a", 2000),
+	} {
+		if _, _, err := f.svc.AddDeliverableLink(ctx, f.stafA, id, v, link); !errors.As(err, &ve) {
+			t.Errorf("%s: err %v, mau Validation", name, err)
+		}
+	}
+	for name, who := range map[string]Actor{"Staf bukan PIC": f.stafC, "Admin": f.admin} {
+		if _, _, err := f.svc.AddDeliverableLink(ctx, who, id, v, "https://contoh.id/c"); !errors.Is(err, ErrForbidden) {
+			t.Errorf("%s menambah: err %v, mau ErrForbidden", name, err)
+		}
+		if _, err := f.svc.RemoveDeliverableLink(ctx, who, id, v, first); !errors.Is(err, ErrForbidden) {
+			t.Errorf("%s menghapus: err %v, mau ErrForbidden", name, err)
+		}
+	}
+	if _, _, err := f.svc.AddDeliverableLink(ctx, f.stafA, id, 1, "https://contoh.id/basi"); !errors.Is(err, ErrVersionConflict) {
+		t.Fatalf("versi basi: err %v, mau ErrVersionConflict", err)
+	}
+
+	// Kolom lama mengikuti tautan pertama, untuk image :sebelum saat kembali darurat.
+	firstURL := func() (u *string) {
+		t.Helper()
+		if err := f.pool.QueryRow(ctx, `SELECT deliverable_url FROM tasks WHERE id = $1`, id).Scan(&u); err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	if u := firstURL(); u == nil || *u != "https://drive.google.com/folder/abc" {
+		t.Fatalf("kolom lama %v, mau tautan pertama", u)
+	}
+	if v, err = f.svc.RemoveDeliverableLink(ctx, f.stafA, id, v, first); err != nil {
+		t.Fatalf("PIC menghapus tautan: %v", err)
+	}
+	if u := firstURL(); u == nil || *u != "http://contoh.id/b" {
+		t.Fatalf("kolom lama sesudah hapus %v, mau tautan kedua", u)
+	}
+	if _, err := f.svc.RemoveDeliverableLink(ctx, f.stafA, id, v, first); !errors.Is(err, ErrDeliverableLinkNotFound) {
+		t.Fatalf("hapus dua kali: err %v, mau ErrDeliverableLinkNotFound", err)
+	}
+	// Tautan yang dihapus boleh ditambah lagi (Urungkan).
+	if _, v, err = f.svc.AddDeliverableLink(ctx, f.stafA, id, v, "https://drive.google.com/folder/abc"); err != nil {
+		t.Fatalf("menambah ulang tautan yang dihapus: %v", err)
+	}
+	var added, removed int
+	if err := f.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE action = 'task_deliverable_link_added'),
+		count(*) FILTER (WHERE action = 'task_deliverable_link_removed') FROM audit_logs WHERE entity_id = $1`, id).Scan(&added, &removed); err != nil {
+		t.Fatal(err)
+	}
+	if added != 3 || removed != 1 {
+		t.Fatalf("audit tambah %d hapus %d, mau 3 dan 1", added, removed)
+	}
+	// Alamat tautan yang dihapus tersimpan di audit, karena barisnya hilang permanen.
+	var gone string
+	if err := f.pool.QueryRow(ctx, `SELECT old_value->>'url' FROM audit_logs
+		WHERE entity_id = $1 AND action = 'task_deliverable_link_removed'`, id).Scan(&gone); err != nil || gone != "https://drive.google.com/folder/abc" {
+		t.Fatalf("audit hapus menyimpan %q err %v", gone, err)
+	}
+
+	// Batas 20 per task; tautan dari task lain tidak bisa dihapus lewat task ini.
+	for i := 3; i <= maxDeliverableLinks; i++ {
+		if _, v, err = f.svc.AddDeliverableLink(ctx, f.manager, id, v, fmt.Sprintf("https://contoh.id/%d", i)); err != nil {
+			t.Fatalf("tautan ke-%d: %v", i, err)
+		}
+	}
+	if _, _, err := f.svc.AddDeliverableLink(ctx, f.manager, id, v, "https://contoh.id/21"); !errors.As(err, &ve) {
+		t.Fatalf("tautan ke-21: err %v, mau Validation", err)
+	}
+	other := f.newTask(t, f.stafA.ID)
+	d, err := f.svc.Get(ctx, id)
+	if err != nil || len(d.DeliverableLinks) != maxDeliverableLinks || d.DeliverableLinks[0].Url != "http://contoh.id/b" {
+		t.Fatalf("detail: %d tautan, err %v", len(d.DeliverableLinks), err)
+	}
+	if _, err := f.svc.RemoveDeliverableLink(ctx, f.stafA, other, 1, d.DeliverableLinks[0].ID); !errors.Is(err, ErrDeliverableLinkNotFound) {
+		t.Fatalf("hapus tautan task lain: err %v, mau ErrDeliverableLinkNotFound", err)
+	}
+}
+
+// Tautan di form buat task menjadi item pertama daftar Deliverable (revisi 72).
+func TestCreateWithDeliverableLink(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	id, err := f.svc.Create(ctx, f.manager, CreateInput{Title: "Poster", Urgency: "low", PICIDs: []int64{f.stafA.ID},
+		DeliverableURL: "https://contoh.id/hasil"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := f.svc.Get(ctx, id)
+	if err != nil || len(d.DeliverableLinks) != 1 || d.DeliverableLinks[0].Url != "https://contoh.id/hasil" {
+		t.Fatalf("tautan dari form buat: %v err %v", d.DeliverableLinks, err)
 	}
 }
 

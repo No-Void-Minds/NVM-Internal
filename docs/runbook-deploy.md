@@ -107,7 +107,7 @@ docker exec "$PG_CONTAINER" psql -U nvm_internal_migrator -d nvm_internal_prod -
 docker exec "$PG_CONTAINER" rm /tmp/10-grants.sql
 ```
 
-Hasil query terakhir di `10-grants.sql` harus tepat lima belas tabel: `activity_attachments`, `audit_logs`, `notifications` dan `push_subscriptions` (sejak migrasi 000036, revisi 64), `subtask_assignees`, `task_assignees`, `task_labels`, `task_subtasks`, `user_sessions`, `user_todos`, `wb_boards`, `wb_cards` (sejak migrasi 000023, Whiteboard W1), `wb_connectors`, `wb_files`, `wb_link_previews` (sejak migrasi 000024, Whiteboard W3).
+Hasil query terakhir di `10-grants.sql` harus tepat enam belas tabel: `activity_attachments`, `audit_logs`, `notifications` dan `push_subscriptions` (sejak migrasi 000036, revisi 64), `subtask_assignees`, `task_assignees`, `task_deliverable_links` (sejak migrasi 000041, revisi 72), `task_labels`, `task_subtasks`, `user_sessions`, `user_todos`, `wb_boards`, `wb_cards` (sejak migrasi 000023, Whiteboard W1), `wb_connectors`, `wb_files`, `wb_link_previews` (sejak migrasi 000024, Whiteboard W3).
 
 Cek bahwa role aplikasi tidak bisa mengubah skema (harus `permission denied`):
 
@@ -598,7 +598,7 @@ Urutan `rilis.sh` tanpa opsi:
 5. `./deploy/backup.sh`; baris terakhir `backup.log` harus `OK`.
 6. Tag `nvm-internal-backend` dan `nvm-internal-frontend` `:latest` menjadi `:sebelum`.
 7. `git merge --ff-only <commit target>`. Bukan `git pull`, supaya yang naik tepat commit yang CI-nya sudah dicek.
-8. Bila ada migrasi baru: `migrate up` (image `migrate/migrate:v4.18.3` di `PG_NETWORK` dengan `MIGRATOR_URL`), lalu versi harus sama dengan migrasi terbaru dan tidak dirty. Bila ada migrasi baru atau `deploy/sql` berubah: `10-grants.sql` dijalankan sebagai `nvm_internal_migrator`. Berkas itu aman diulang, dan migrasi yang menambah tabel selalu butuh grants ulang walaupun `deploy/sql` tidak berubah. Cek keluarannya sama dengan daftar DELETE di langkah 3 (lima belas tabel sejak migrasi 000036).
+8. Bila ada migrasi baru: `migrate up` (image `migrate/migrate:v4.18.3` di `PG_NETWORK` dengan `MIGRATOR_URL`), lalu versi harus sama dengan migrasi terbaru dan tidak dirty. Bila ada migrasi baru atau `deploy/sql` berubah: `10-grants.sql` dijalankan sebagai `nvm_internal_migrator`. Berkas itu aman diulang, dan migrasi yang menambah tabel selalu butuh grants ulang walaupun `deploy/sql` tidak berubah. Cek keluarannya sama dengan daftar DELETE di langkah 3 (enam belas tabel sejak migrasi 000041).
 9. `docker compose up -d --build`.
 10. Health check `http://127.0.0.1:8094/api/health` berulang sampai 60 detik.
 11. Bila build atau health gagal:

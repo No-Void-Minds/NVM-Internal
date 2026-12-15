@@ -20,7 +20,7 @@ INSERT INTO task_labels (task_id, label_id) VALUES (@task_id, @label_id);
 -- name: GetTaskDetail :one
 SELECT t.id, t.title, t.description, t.status, t.urgency, t.division_id, d.name AS division_name,
        t.requested_by, r.name AS requested_by_name, t.request_date, t.start_date, t.due_date,
-       t.solved_date, t.deliverable_url, t.is_migrated, t.version, t.series_id, t.occurrence_date
+       t.solved_date, t.is_migrated, t.version, t.series_id, t.occurrence_date
 FROM tasks t
 JOIN divisions d ON d.id = t.division_id
 JOIN users r ON r.id = t.requested_by
@@ -137,7 +137,8 @@ WHERE NOT t.is_deleted
         t.id ILIKE sqlc.narg(pattern)::text
         OR t.title ILIKE sqlc.narg(pattern)::text
         OR t.description ILIKE sqlc.narg(pattern)::text
-        OR t.deliverable_url ILIKE sqlc.narg(pattern)::text
+        OR EXISTS (SELECT 1 FROM task_deliverable_links dl
+                   WHERE dl.task_id = t.id AND dl.url ILIKE sqlc.narg(pattern)::text)
         OR EXISTS (SELECT 1 FROM users r WHERE r.id = t.requested_by AND r.name ILIKE sqlc.narg(pattern)::text)
         OR EXISTS (SELECT 1 FROM task_subtasks st
                    WHERE st.task_id = t.id AND st.title ILIKE sqlc.narg(pattern)::text)
@@ -209,7 +210,8 @@ WHERE NOT t.is_deleted AND t.status = 'completed'
         t.id ILIKE sqlc.narg(pattern)::text
         OR t.title ILIKE sqlc.narg(pattern)::text
         OR t.description ILIKE sqlc.narg(pattern)::text
-        OR t.deliverable_url ILIKE sqlc.narg(pattern)::text
+        OR EXISTS (SELECT 1 FROM task_deliverable_links dl
+                   WHERE dl.task_id = t.id AND dl.url ILIKE sqlc.narg(pattern)::text)
         OR EXISTS (SELECT 1 FROM users r WHERE r.id = t.requested_by AND r.name ILIKE sqlc.narg(pattern)::text)
         OR EXISTS (SELECT 1 FROM task_subtasks st
                    WHERE st.task_id = t.id AND st.title ILIKE sqlc.narg(pattern)::text)

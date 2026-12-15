@@ -11,6 +11,24 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const addDeliverableLink = `-- name: AddDeliverableLink :one
+INSERT INTO task_deliverable_links (task_id, url, created_by) VALUES ($1, $2, $3)
+RETURNING id
+`
+
+type AddDeliverableLinkParams struct {
+	TaskID    string
+	Url       string
+	CreatedBy pgtype.Int8
+}
+
+func (q *Queries) AddDeliverableLink(ctx context.Context, arg AddDeliverableLinkParams) (int64, error) {
+	row := q.db.QueryRow(ctx, addDeliverableLink, arg.TaskID, arg.Url, arg.CreatedBy)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const addTaskAssignee = `-- name: AddTaskAssignee :exec
 INSERT INTO task_assignees (task_id, user_id, assigned_by, assigned_at)
 VALUES ($1, $2, $3, clock_timestamp())
@@ -37,6 +55,22 @@ func (q *Queries) BumpTaskVersion(ctx context.Context, id string) (int32, error)
 	var version int32
 	err := row.Scan(&version)
 	return version, err
+}
+
+const deleteDeliverableLink = `-- name: DeleteDeliverableLink :one
+DELETE FROM task_deliverable_links WHERE id = $1 AND task_id = $2 RETURNING url
+`
+
+type DeleteDeliverableLinkParams struct {
+	ID     int64
+	TaskID string
+}
+
+func (q *Queries) DeleteDeliverableLink(ctx context.Context, arg DeleteDeliverableLinkParams) (string, error) {
+	row := q.db.QueryRow(ctx, deleteDeliverableLink, arg.ID, arg.TaskID)
+	var url string
+	err := row.Scan(&url)
+	return url, err
 }
 
 const deleteTaskLabels = `-- name: DeleteTaskLabels :exec
@@ -131,6 +165,35 @@ func (q *Queries) ListAssigneeIDs(ctx context.Context, taskID string) ([]int64, 
 	return items, nil
 }
 
+const listDeliverableLinks = `-- name: ListDeliverableLinks :many
+SELECT id, url FROM task_deliverable_links WHERE task_id = $1 ORDER BY id
+`
+
+type ListDeliverableLinksRow struct {
+	ID  int64
+	Url string
+}
+
+func (q *Queries) ListDeliverableLinks(ctx context.Context, taskID string) ([]ListDeliverableLinksRow, error) {
+	rows, err := q.db.Query(ctx, listDeliverableLinks, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDeliverableLinksRow{}
+	for rows.Next() {
+		var i ListDeliverableLinksRow
+		if err := rows.Scan(&i.ID, &i.Url); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTaskLabelScopes = `-- name: ListTaskLabelScopes :many
 SELECT tl.label_id, l.division_id
 FROM task_labels tl
@@ -177,24 +240,6 @@ func (q *Queries) RemoveTaskAssignees(ctx context.Context, arg RemoveTaskAssigne
 	return err
 }
 
-const setTaskDeliverable = `-- name: SetTaskDeliverable :one
-UPDATE tasks SET deliverable_url = $1, version = version + 1
-WHERE id = $2
-RETURNING version
-`
-
-type SetTaskDeliverableParams struct {
-	DeliverableUrl pgtype.Text
-	ID             string
-}
-
-func (q *Queries) SetTaskDeliverable(ctx context.Context, arg SetTaskDeliverableParams) (int32, error) {
-	row := q.db.QueryRow(ctx, setTaskDeliverable, arg.DeliverableUrl, arg.ID)
-	var version int32
-	err := row.Scan(&version)
-	return version, err
-}
-
 const softDeleteTask = `-- name: SoftDeleteTask :exec
 UPDATE tasks SET is_deleted = true, version = version + 1 WHERE id = $1
 `
@@ -202,6 +247,21 @@ UPDATE tasks SET is_deleted = true, version = version + 1 WHERE id = $1
 func (q *Queries) SoftDeleteTask(ctx context.Context, id string) error {
 	_, err := q.db.Exec(ctx, softDeleteTask, id)
 	return err
+}
+
+const syncTaskDeliverable = `-- name: SyncTaskDeliverable :one
+UPDATE tasks SET deliverable_url = (
+  SELECT l.url FROM task_deliverable_links l WHERE l.task_id = $1 ORDER BY l.id LIMIT 1), version = version + 1
+WHERE id = $1
+RETURNING version
+`
+
+// Kolom lama selalu berisi tautan pertama (revisi 72), untuk image :sebelum saat kembali darurat tanpa migrate down.
+func (q *Queries) SyncTaskDeliverable(ctx context.Context, id string) (int32, error) {
+	row := q.db.QueryRow(ctx, syncTaskDeliverable, id)
+	var version int32
+	err := row.Scan(&version)
+	return version, err
 }
 
 const updateTaskFields = `-- name: UpdateTaskFields :one
@@ -212,21 +272,19 @@ SET title           = $1,
     division_id     = $4,
     start_date      = $5,
     due_date        = $6,
-    deliverable_url = $7,
     version         = version + 1
-WHERE id = $8
+WHERE id = $7
 RETURNING version
 `
 
 type UpdateTaskFieldsParams struct {
-	Title          string
-	Description    pgtype.Text
-	Urgency        TaskUrgency
-	DivisionID     int64
-	StartDate      pgtype.Date
-	DueDate        pgtype.Date
-	DeliverableUrl pgtype.Text
-	ID             string
+	Title       string
+	Description pgtype.Text
+	Urgency     TaskUrgency
+	DivisionID  int64
+	StartDate   pgtype.Date
+	DueDate     pgtype.Date
+	ID          string
 }
 
 func (q *Queries) UpdateTaskFields(ctx context.Context, arg UpdateTaskFieldsParams) (int32, error) {
@@ -237,7 +295,6 @@ func (q *Queries) UpdateTaskFields(ctx context.Context, arg UpdateTaskFieldsPara
 		arg.DivisionID,
 		arg.StartDate,
 		arg.DueDate,
-		arg.DeliverableUrl,
 		arg.ID,
 	)
 	var version int32

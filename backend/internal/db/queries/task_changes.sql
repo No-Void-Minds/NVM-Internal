@@ -38,13 +38,24 @@ SET title           = @title,
     division_id     = @division_id,
     start_date      = sqlc.narg(start_date),
     due_date        = sqlc.narg(due_date),
-    deliverable_url = sqlc.narg(deliverable_url),
     version         = version + 1
 WHERE id = @id
 RETURNING version;
 
--- name: SetTaskDeliverable :one
-UPDATE tasks SET deliverable_url = sqlc.narg(deliverable_url), version = version + 1
+-- name: ListDeliverableLinks :many
+SELECT id, url FROM task_deliverable_links WHERE task_id = @task_id ORDER BY id;
+
+-- name: AddDeliverableLink :one
+INSERT INTO task_deliverable_links (task_id, url, created_by) VALUES (@task_id, @url, @created_by)
+RETURNING id;
+
+-- name: DeleteDeliverableLink :one
+DELETE FROM task_deliverable_links WHERE id = @id AND task_id = @task_id RETURNING url;
+
+-- name: SyncTaskDeliverable :one
+-- Kolom lama selalu berisi tautan pertama (revisi 72), untuk image :sebelum saat kembali darurat tanpa migrate down.
+UPDATE tasks SET deliverable_url = (
+  SELECT l.url FROM task_deliverable_links l WHERE l.task_id = @id ORDER BY l.id LIMIT 1), version = version + 1
 WHERE id = @id
 RETURNING version;
 

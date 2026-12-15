@@ -229,7 +229,8 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 	// Stop seri: Manajer divisi task dan pembuat (revisi 58, 63 O2); haknya dicek di service.
 	tk.POST("/stop-series", ubah, s.stopSeries)
 	tk.PUT("/labels", ubah, s.setTaskLabels)
-	tk.PUT("/deliverable", ubah, s.setTaskDeliverable)
+	tk.POST("/deliverable-links", ubah, s.addDeliverableLink)
+	tk.DELETE("/deliverable-links/:linkId", ubah, s.removeDeliverableLink)
 	tk.POST("/move", pindah, s.moveTask)
 	// Revisi 64: permintaan dari PIC ke pembuat task. Siaran ubah membuat detail yang terbuka memuat ulang.
 	tk.POST("/requests", ubah, s.createTaskRequest)

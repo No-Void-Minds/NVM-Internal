@@ -170,7 +170,7 @@ watch(
     description.value = t?.description ?? ''
     startDate.value = t?.start_date ?? ''
     dueDate.value = t?.due_date ?? ''
-    deliverableUrl.value = t?.deliverable_url ?? ''
+    deliverableUrl.value = ''
     const sr = t?.series
     schedule.value = sr
       ? {
@@ -293,7 +293,7 @@ function validate(): string | null {
   if (startDate.value && dueDate.value && dueDate.value < startDate.value) {
     return 'Deadline tidak boleh lebih awal dari tanggal mulai.'
   }
-  const url = deliverableUrl.value.trim()
+  const url = isEdit.value ? '' : deliverableUrl.value.trim()
   if (url && !/^https?:\/\//i.test(url)) return 'Tautan deliverable harus diawali http:// atau https://.'
   const sc = schedule.value
   if (sc.freq === 'weekly' && sc.weekdays.length === 0)
@@ -342,7 +342,6 @@ async function submit() {
     pic_ids: picIds.value,
     start_date: startDate.value,
     due_date: dueDate.value,
-    deliverable_url: deliverableUrl.value.trim(),
   }
   submitting.value = true
   try {
@@ -369,6 +368,7 @@ async function submit() {
     } else {
       const created = await createTask({
         ...fields,
+        deliverable_url: deliverableUrl.value.trim(),
         label_ids: labelIds.value,
         subtasks: toCreatePayload(subtasks.value),
         schedule: schedule.value.freq === 'none' ? undefined : scheduleBody(),
@@ -593,7 +593,8 @@ const optionClass =
           />
         </div>
 
-        <div>
+        <!-- Saat mengubah task, tautan Deliverable diatur di detail task sebagai daftar (revisi 72). -->
+        <div v-if="!isEdit">
           <label for="task-link" class="block text-sm font-medium">Tautan deliverable</label>
           <input
             id="task-link"
