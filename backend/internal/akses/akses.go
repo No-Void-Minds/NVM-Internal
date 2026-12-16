@@ -124,10 +124,17 @@ func cleanNote(v string, label string, required bool) (pgtype.Text, error) {
 	return pgtype.Text{String: v, Valid: true}, nil
 }
 
+// errDireksiTarget: divisi Direksi tidak menerima permintaan akses (revisi 73 jawaban a).
+var errDireksiTarget = apperr.Invalid("Divisi Direksi tidak menerima permintaan akses.")
+
 // Request menulis satu permintaan per jenis dalam satu transaksi dan memberi tahu penyetuju divisi tujuan.
 func (s *Service) Request(ctx context.Context, a Actor, in RequestInput) ([]int64, error) {
 	if !access.CanAskAccess(a.Sub) {
-		return nil, &ForbiddenError{Message: "Akunmu sudah melihat semua divisi, jadi tidak perlu meminta akses."}
+		msg := "Akunmu sudah melihat semua divisi, jadi tidak perlu meminta akses."
+		if access.IsDireksi(a.Sub) {
+			msg = "Direksi tidak meminta akses. Task dan Timeline semua divisi sudah terbuka untukmu."
+		}
+		return nil, &ForbiddenError{Message: msg}
 	}
 	if *a.Sub.Division == in.Division {
 		return nil, apperr.Invalid("Itu divisimu sendiri.")
@@ -161,6 +168,13 @@ func (s *Service) Request(ctx context.Context, a Actor, in RequestInput) ([]int6
 		}
 		if err != nil {
 			return err
+		}
+		// Revisi 73 jawaban a: isi divisi Direksi tidak dibuka lewat izin. Yang perlu diketahui semua divisi
+		// diterbitkan Direksi sebagai jadwal Seluruh divisi.
+		if direksi, err := q.DivisionIsDireksi(ctx, in.Division); err != nil {
+			return err
+		} else if direksi {
+			return errDireksiTarget
 		}
 		local := s.now().In(officeTZ)
 		since := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, officeTZ)
@@ -397,8 +411,8 @@ type Lists struct {
 func (s *Service) List(ctx context.Context, a Actor) (Lists, error) {
 	out := Lists{Mine: []View{}, Incoming: []View{}}
 	p := sqlc.ListAccessRequestsParams{RequesterID: opt(a.Sub.ID)}
-	approver := !a.Sub.Service && (a.Sub.Role == access.RoleDireksi || a.Sub.Role == access.RoleManager)
-	if approver && a.Sub.Role == access.RoleDireksi {
+	approver := !a.Sub.Service && (a.Sub.Role == access.RoleAdmin || a.Sub.Role == access.RoleManager)
+	if approver && a.Sub.Role == access.RoleAdmin {
 		p.AllIncoming = true
 	} else if approver && a.Sub.Division != nil {
 		p.DivisionID = opt(*a.Sub.Division)
@@ -455,6 +469,11 @@ func (s *Service) Target(ctx context.Context, a Actor, division int64) (Target, 
 	if err != nil {
 		return Target{}, err
 	}
+	if direksi, err := q.DivisionIsDireksi(ctx, division); err != nil {
+		return Target{}, err
+	} else if direksi {
+		return Target{}, errDireksiTarget
+	}
 	out := Target{Division: idName{division, name}, Approvers: []string{}, Requests: []TargetStatus{}, MaxDays: MaxDays}
 	names, err := q.AccessApproverNames(ctx, division)
 	if err != nil {
@@ -462,7 +481,7 @@ func (s *Service) Target(ctx context.Context, a Actor, division int64) (Target, 
 	}
 	for _, n := range names {
 		out.Approvers = append(out.Approvers, n.Name)
-		out.Fallback = out.Fallback || n.Role == string(access.RoleDireksi)
+		out.Fallback = out.Fallback || n.Role == string(access.RoleAdmin)
 	}
 	rows, err := q.AccessRequestsForDivision(ctx, sqlc.AccessRequestsForDivisionParams{UserID: a.Sub.ID, DivisionID: division})
 	if err != nil {

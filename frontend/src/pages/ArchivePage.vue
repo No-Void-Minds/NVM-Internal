@@ -16,7 +16,7 @@ import type { TaskDetail } from '../api/tasks'
 import { listLabels, type LabelItem } from '../api/labels'
 import { listDivisions, type DivisionItem } from '../api/divisions'
 import { listUsers, type UserItem } from '../api/users'
-import { canSeeDivision, useSessionStore } from '../stores/session'
+import { canSeeDivision, useSessionStore, choosableDivisions } from '../stores/session'
 import { accessVersion, guardDivision, lockedDivision } from '../utils/akses'
 import AccessLocked from '../components/AccessLocked.vue'
 import AccessBanner from '../components/AccessBanner.vue'
@@ -352,7 +352,7 @@ const buttonSecondary =
           @change="pickDivisionFilter($event)"
         >
           <option :value="allDivisionsValue(ownDivision)">Semua divisi</option>
-          <option v-for="d in divisions" :key="d.id" :value="d.id">
+          <option v-for="d in choosableDivisions(session.user, 'arsip', divisions)" :key="d.id" :value="d.id">
             {{ d.name }}{{ d.is_active ? '' : ' (nonaktif)'
             }}{{ canSeeDivision(session.user, 'arsip', d.id) ? '' : ' (perlu izin)' }}
           </option>

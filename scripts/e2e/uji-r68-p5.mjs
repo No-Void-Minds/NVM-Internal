@@ -1,10 +1,10 @@
 // Uji revisi 68 P5 (Whiteboard tanpa Hub) di browser 1280 dan 360 px.
 // - API dan WebSocket: Staf dan Manajer ditolak di Hub (403 no_access berisi papan divisinya) dan di papan divisi
 //   lain tanpa izin; pencarian tidak menemukan Hub; daftar pemilih papan divisi lain tanpa id papan yang belum
-//   diizinkan. Direksi dan Admin tetap membuka Hub.
+//   diizinkan. Admin membuka dan menulis di Hub; Direksi dialihkan ke Papan Direksi (revisi 73).
 // - Browser Staf: /whiteboard diganti ke papan divisinya tanpa menambah riwayat, breadcrumb tanpa Hub, pemilih
 //   "Papan divisi lain" (tombol di desktop, menu Opsi papan di ponsel) membuka popup minta akses untuk divisi tanpa
-//   izin, papan divisi lain lewat URL langsung menampilkan keadaan terkunci. Direksi tetap melihat Hub tanpa pemilih.
+//   izin, papan divisi lain lewat URL langsung menampilkan keadaan terkunci. Admin melihat Hub tanpa pemilih.
 // - 360 px: tanpa gulir horizontal dan tap target 44 px.
 // Membuka papan dengan izin dari pemilih diuji di test Go (TestAksesP1Whiteboard, /whiteboard/homes).
 //
@@ -34,11 +34,12 @@ for (const r of Object.keys(S)) A[r] = await api(browser, BASE, S[r].state);
 
 try {
   // 1. API.
-  let r = await A.direksi.call("GET", "/whiteboard/boards/root");
-  expect(r.status === 200 && r.body.board.is_root, "Direksi membuka Hub", `${r.status}`);
+  // Revisi 73: Hub milik Admin; Direksi dialihkan ke Papan Direksi.
+  let r = await A.admin.call("GET", "/whiteboard/boards/root");
+  expect(r.status === 200 && r.body.board.is_root && r.body.can_write === true, "Admin membuka dan menulis di Hub", `${r.status} ${r.body.can_write}`);
   const ROOT = r.body.board.id;
-  r = await A.admin.call("GET", "/whiteboard/boards/root");
-  expect(r.status === 200 && r.body.can_write === false, "Admin melihat Hub tanpa menulis", `${r.status} ${r.body.can_write}`);
+  r = await A.direksi.call("GET", "/whiteboard/boards/root");
+  expect(r.status === 403 && r.body.error?.code === "no_access" && !!r.body.error?.home, "Direksi Hub 403 dengan Papan Direksi", `${r.status} ${text(r)}`);
 
   const homes = {};
   for (const who of ["staf", "manajer"]) {
@@ -56,7 +57,7 @@ try {
   expect(list.find((h) => h.division_id === me.division_id)?.board_id === STAF_HOME, "pemilih: papan sendiri", JSON.stringify(list));
   const other = list.find((h) => h.division_id !== me.division_id && h.board_id === null);
   if (!other) throw new Error("butuh divisi lain yang belum diizinkan untuk Staf uji");
-  const OTH = (await A.direksi.call("GET", "/whiteboard/homes")).body.homes.find((h) => h.division_id === other.division_id).board_id;
+  const OTH = (await A.admin.call("GET", "/whiteboard/homes")).body.homes.find((h) => h.division_id === other.division_id).board_id;
   r = await A.staf.call("GET", `/whiteboard/boards/${OTH}`);
   expect(r.status === 403 && r.body.error?.division?.id === other.division_id, "Staf papan divisi lain 403", `${r.status} ${text(r)}`);
 
@@ -153,14 +154,14 @@ try {
     expect(new URL(p.url()).pathname === `/whiteboard/${STAF_HOME}`, `${W} kembali ke papan divisi`, p.url());
     await ctx.close();
 
-    // Direksi: Hub tetap, tanpa pemilih.
-    const dctx = await browser.newContext({ storageState: S.direksi.state, viewport: { width: W, height: 800 } });
+    // Admin: Hub, tanpa pemilih (Direksi dan Papan Direksi diuji di uji-r73.mjs).
+    const dctx = await browser.newContext({ storageState: S.admin.state, viewport: { width: W, height: 800 } });
     const dp = await dctx.newPage();
-    dp.on("pageerror", (e) => errors.push(`${W} direksi ${e}`));
+    dp.on("pageerror", (e) => errors.push(`${W} admin ${e}`));
     await dp.goto(BASE + "/whiteboard");
     await dp.waitForLoadState("networkidle");
-    expect((await dp.locator("h1").first().textContent())?.trim() === "Hub NVM", `${W} Direksi di Hub`, await dp.locator("h1").first().textContent());
-    expect((await dp.getByTestId("wb-division-open").count()) === 0, `${W} Direksi tanpa pemilih`, "tampil");
+    expect((await dp.locator("h1").first().textContent())?.trim() === "Hub NVM", `${W} Admin di Hub`, await dp.locator("h1").first().textContent());
+    expect((await dp.getByTestId("wb-division-open").count()) === 0, `${W} Admin tanpa pemilih`, "tampil");
     await dctx.close();
   }
   expect(errors.length === 0, "galat halaman", errors.join(" | "));

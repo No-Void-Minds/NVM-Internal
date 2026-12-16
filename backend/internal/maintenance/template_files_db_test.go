@@ -22,7 +22,7 @@ func TestTemplateBerkasBertahanSetelahTemplateDihapusPermanen(t *testing.T) {
 	div := testdb.Division(t, pool, "Marketing", true)
 	// Uji ini soal berkas di Hub, yang sejak revisi 68 hanya ditulis Direksi.
 	actorID := testdb.User(t, pool, "rina", "staff", div, true)
-	actor := whiteboard.Actor{ID: actorID, Sub: access.Subject{ID: actorID, Role: access.RoleDireksi}}
+	actor := whiteboard.Actor{ID: actorID, Sub: access.Subject{ID: actorID, Role: access.RoleAdmin}}
 	store, err := storage.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +133,7 @@ func TestTemplateBerkasBertahanSetelahTemplateDihapusPermanen(t *testing.T) {
 		}
 	}
 	for _, thumb := range []bool{false, true} {
-		_, f, err := svc.OpenFile(ctx, whiteboard.Actor{Sub: access.Subject{Role: access.RoleDireksi}}, fileID, thumb)
+		_, f, err := svc.OpenFile(ctx, whiteboard.Actor{Sub: access.Subject{Role: access.RoleAdmin}}, fileID, thumb)
 		if err != nil {
 			t.Fatalf("buka berkas (thumbnail %v) setelah template dihapus permanen: %v", thumb, err)
 		}

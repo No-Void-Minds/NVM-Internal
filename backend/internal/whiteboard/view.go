@@ -12,8 +12,9 @@ import (
 	"nvm-internal/internal/db/sqlc"
 )
 
-// Aturan lihat revisi 68 (docs/akses.md bagian 9): papan divisi terlihat oleh anggotanya dan pemegang izin
-// Whiteboard; Hub NVM dan papan bersama (division_id NULL) hanya oleh Direksi, Admin, dan akun layanan.
+// Aturan lihat revisi 68 (docs/akses.md bagian 9) dan 73: papan divisi terlihat oleh anggotanya dan pemegang izin
+// Whiteboard; Hub NVM dan papan bersama (division_id NULL) hanya oleh Admin dan akun layanan. Direksi hanya
+// melihat papan divisinya, yaitu Papan Direksi.
 
 // NoAccessError: papan yang tidak boleh dilihat. Home terisi saat yang ditolak adalah Hub, supaya pelaku langsung
 // diarahkan ke papan divisinya.
@@ -39,7 +40,7 @@ func (a Actor) CanSeeBoard(division *int64) bool {
 
 // mayView dipanggil boardID, jadi semua baca dan tulis per papan (REST dan hub) melewatinya.
 func (s *Service) mayView(ctx context.Context, a Actor, id pgtype.UUID) error {
-	if access.SeesAll(a.Sub) {
+	if access.SeesAll(a.Sub, access.KindWhiteboard) {
 		return nil
 	}
 	q := sqlc.New(s.pool)
@@ -70,10 +71,10 @@ func (s *Service) mayView(ctx context.Context, a Actor, id pgtype.UUID) error {
 	return out
 }
 
-// visibleCrumbs membuang bagian breadcrumb yang tidak terlihat (Hub untuk non-Direksi), jadi jalurnya mulai dari
+// visibleCrumbs membuang bagian breadcrumb yang tidak terlihat (Hub untuk yang bukan Admin), jadi jalurnya mulai dari
 // papan divisi dan tidak menautkan ke Hub.
 func (s *Service) visibleCrumbs(ctx context.Context, a Actor, crumbs []Crumb) ([]Crumb, error) {
-	if access.SeesAll(a.Sub) || len(crumbs) == 0 {
+	if access.SeesAll(a.Sub, access.KindWhiteboard) || len(crumbs) == 0 {
 		return crumbs, nil
 	}
 	ids := make([]pgtype.UUID, 0, len(crumbs))
@@ -137,6 +138,10 @@ func (s *Service) Homes(ctx context.Context, a Actor) ([]HomeOption, error) {
 	}
 	out := make([]HomeOption, 0, len(rows))
 	for _, r := range rows {
+		// Direksi tidak meminta akses (revisi 73), jadi papan divisi lain tidak ditawarkan sama sekali.
+		if access.IsDireksi(a.Sub) && !a.CanSeeBoard(&r.DivisionID) {
+			continue
+		}
 		o := HomeOption{DivisionID: r.DivisionID, Name: r.Name}
 		if a.CanSeeBoard(&r.DivisionID) {
 			id := idString(r.BoardID)

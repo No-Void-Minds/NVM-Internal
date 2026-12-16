@@ -6,6 +6,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"nvm-internal/internal/access"
 )
 
 func TestEditableDays(t *testing.T) {
@@ -24,7 +26,7 @@ func TestEditableDays(t *testing.T) {
 }
 
 // Revisi 37 dengan jam Senin 23 November 10.00 WIB: Staf mengisi hari ini, Jumat, dan Kamis, termasuk lampiran
-// dan rantai jam; Rabu pekan lalu dan besok ditolak; Manajer bebas; Admin ditolak.
+// dan rantai jam; Rabu pekan lalu dan besok ditolak; Manajer dan Admin bebas; Direksi ditolak.
 func TestStafMengisiDuaHariKerjaKeBelakang(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
@@ -52,8 +54,14 @@ func TestStafMengisiDuaHariKerjaKeBelakang(t *testing.T) {
 	if err := f.svc.Save(ctx, f.manajer, SaveInput{UserID: f.dina.ID, Date: "2026-10-01", Slot: 1, Activity: "Manajer"}); err != nil {
 		t.Fatalf("Manajer mengisi tanggal lama: %v", err)
 	}
-	if err := f.svc.Save(ctx, f.admin, SaveInput{UserID: f.dina.ID, Date: "2026-11-23", Slot: 2, Activity: "x"}); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("Admin: err %v, mau ErrForbidden", err)
+	// Revisi 73 jawaban c2: Admin mengubah isian orang lain seperti pemimpin divisi; Direksi tidak punya Aktivitas.
+	if err := f.svc.Save(ctx, f.admin, SaveInput{UserID: f.dina.ID, Date: "2026-11-23", Slot: 2, Activity: "x"}); err != nil {
+		t.Fatalf("Admin: err %v, mau boleh", err)
+	}
+	dir := int64(999)
+	asDireksi := Actor{ID: f.admin.ID, Role: access.RoleDireksi, Division: &dir}
+	if err := f.svc.Save(ctx, asDireksi, SaveInput{UserID: f.dina.ID, Date: "2026-11-23", Slot: 2, Activity: "y"}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("Direksi: err %v, mau ErrForbidden", err)
 	}
 
 	// Rantai jam di Jumat: jam 2 kosong disambung ke jam 1, lalu dilepas.

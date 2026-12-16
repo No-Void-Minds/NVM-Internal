@@ -79,7 +79,9 @@ type Filter struct {
 	NoDivision bool
 	// Scope: batas lihat Manajer (revisi 68, jawaban e5); nil untuk Direksi, Admin, dan akun layanan.
 	Scope *int64
-	Page  int // dimulai dari 1
+	// Exclude: aksi yang tidak boleh terlihat pelaku (Direksi tanpa kategori Aktivitas, revisi 73).
+	Exclude []string
+	Page    int // dimulai dari 1
 }
 
 // List mengambil satu halaman audit log, terbaru di atas. Satu baris lebih diminta dari ukuran
@@ -96,10 +98,11 @@ func List(ctx context.Context, q *sqlc.Queries, f Filter) ([]sqlc.ListAuditLogsR
 	page := max(f.Page, 1)
 
 	p := sqlc.ListAuditLogsParams{
-		Actions:    actions,
-		RowLimit:   PageSize + 1,
-		RowOffset:  int32((page - 1) * PageSize),
-		NoDivision: f.NoDivision,
+		Actions:        actions,
+		ExcludeActions: append([]string{}, f.Exclude...),
+		RowLimit:       PageSize + 1,
+		RowOffset:      int32((page - 1) * PageSize),
+		NoDivision:     f.NoDivision,
 	}
 	if f.Division != nil {
 		p.DivisionID = pgtype.Int8{Int64: *f.Division, Valid: true}

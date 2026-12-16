@@ -68,19 +68,25 @@ func (q *Queries) CreateDivision(ctx context.Context, name string) (int64, error
 }
 
 const getDivisionForUpdate = `-- name: GetDivisionForUpdate :one
-SELECT id, name, is_active FROM divisions WHERE id = $1 AND deleted_at IS NULL FOR UPDATE
+SELECT id, name, is_active, is_direksi FROM divisions WHERE id = $1 AND deleted_at IS NULL FOR UPDATE
 `
 
 type GetDivisionForUpdateRow struct {
-	ID       int64
-	Name     string
-	IsActive bool
+	ID        int64
+	Name      string
+	IsActive  bool
+	IsDireksi bool
 }
 
 func (q *Queries) GetDivisionForUpdate(ctx context.Context, id int64) (GetDivisionForUpdateRow, error) {
 	row := q.db.QueryRow(ctx, getDivisionForUpdate, id)
 	var i GetDivisionForUpdateRow
-	err := row.Scan(&i.ID, &i.Name, &i.IsActive)
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.IsActive,
+		&i.IsDireksi,
+	)
 	return i, err
 }
 
@@ -96,7 +102,7 @@ func (q *Queries) GetDivisionName(ctx context.Context, id int64) (string, error)
 }
 
 const listDivisions = `-- name: ListDivisions :many
-SELECT d.id, d.name, d.is_active, (d.deleted_at IS NOT NULL)::bool AS deleted,
+SELECT d.id, d.name, d.is_active, (d.deleted_at IS NOT NULL)::bool AS deleted, d.is_direksi,
        count(u.id) FILTER (WHERE u.is_active)::int AS active_users
 FROM divisions d
 LEFT JOIN users u ON u.division_id = d.id
@@ -109,6 +115,7 @@ type ListDivisionsRow struct {
 	Name        string
 	IsActive    bool
 	Deleted     bool
+	IsDireksi   bool
 	ActiveUsers int32
 }
 
@@ -128,6 +135,7 @@ func (q *Queries) ListDivisions(ctx context.Context) ([]ListDivisionsRow, error)
 			&i.Name,
 			&i.IsActive,
 			&i.Deleted,
+			&i.IsDireksi,
 			&i.ActiveUsers,
 		); err != nil {
 			return nil, err

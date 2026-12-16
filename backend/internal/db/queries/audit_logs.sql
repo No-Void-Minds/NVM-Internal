@@ -15,6 +15,8 @@ WHERE (sqlc.narg(from_time)::timestamptz IS NULL OR a.occurred_at >= sqlc.narg(f
   AND (sqlc.narg(to_time)::timestamptz IS NULL OR a.occurred_at < sqlc.narg(to_time)::timestamptz)
   AND (sqlc.narg(actor_id)::bigint IS NULL OR a.user_id = sqlc.narg(actor_id)::bigint)
   AND (cardinality(@actions::text[]) = 0 OR a.action = ANY(@actions::text[]))
+  -- Revisi 73 (jawaban c5): Direksi tanpa kategori Aktivitas, supaya larangan Aktivitas tidak bocor lewat audit.
+  AND NOT a.action = ANY(@exclude_actions::text[])
   -- Divisi pelaku saat ini (O5); "Tanpa divisi" juga mencakup baris tanpa pelaku (Sistem, login gagal).
   AND (sqlc.narg(division_id)::bigint IS NULL OR actor.division_id = sqlc.narg(division_id)::bigint)
   AND (NOT @no_division::boolean OR actor.division_id IS NULL)

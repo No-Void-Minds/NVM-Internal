@@ -32,9 +32,9 @@ func (s liveServer) rawSend(t *testing.T, c *http.Client, method, path, body str
 	return res.StatusCode, string(b)
 }
 
-// Whiteboard: Staf dan Manajer menulis, Admin hanya membaca di setiap rute tulis. can_write mengikuti aturan yang
-// sama.
-func TestWhiteboardAdminHanyaMembaca(t *testing.T) {
+// Whiteboard: Staf, Manajer, dan Admin (revisi 73) menulis; akun layanan hanya membaca di setiap rute tulis.
+// can_write mengikuti aturan yang sama.
+func TestWhiteboardLayananHanyaMembaca(t *testing.T) {
 	tm := newTaskTeam(t)
 	home := tm.wbHome(t, tm.pic)
 	var boardCard struct {
@@ -60,7 +60,7 @@ func TestWhiteboardAdminHanyaMembaca(t *testing.T) {
 	for _, c := range []struct {
 		client *http.Client
 		write  bool
-	}{{tm.admin, false}, {tm.pic, true}, {tm.manager, true}} {
+	}{{tm.service, false}, {tm.admin, true}, {tm.pic, true}, {tm.manager, true}} {
 		var got struct {
 			CanWrite bool `json:"can_write"`
 		}
@@ -94,12 +94,12 @@ func TestWhiteboardAdminHanyaMembaca(t *testing.T) {
 		{http.MethodPost, "/api/whiteboard/boards/" + home + "/from-template", `{"template_id":"` + board + `","x":0,"y":0,"w":200,"h":120}`},
 	}
 	for _, w := range writes {
-		code, body := tm.rawSend(t, tm.admin, w.method, w.path, w.body)
-		if code != http.StatusForbidden || !strings.Contains(body, "Admin hanya bisa melihat Whiteboard") {
-			t.Fatalf("Admin %s %s: %d %s", w.method, w.path, code, body)
+		code, body := tm.rawSend(t, tm.service, w.method, w.path, w.body)
+		if code != http.StatusForbidden || !strings.Contains(body, "Akun AI hanya bisa melihat") {
+			t.Fatalf("akun layanan %s %s: %d %s", w.method, w.path, code, body)
 		}
 	}
-	// Tulisan Admin yang ditolak tidak mengubah apa pun.
+	// Tulisan akun layanan yang ditolak tidak mengubah apa pun.
 	var view struct {
 		Board struct {
 			Title string `json:"title"`
@@ -110,7 +110,7 @@ func TestWhiteboardAdminHanyaMembaca(t *testing.T) {
 	}
 	if code := tm.sendJSON(t, tm.other, http.MethodGet, "/api/whiteboard/boards/"+board, "", &view); code != http.StatusOK ||
 		view.Board.Title != "Moodboard" || len(view.Board.Cards) != 1 || view.Board.Cards[0].X != 0 {
-		t.Fatalf("papan setelah percobaan Admin: %d %+v", code, view)
+		t.Fatalf("papan setelah percobaan akun layanan: %d %+v", code, view)
 	}
 }
 

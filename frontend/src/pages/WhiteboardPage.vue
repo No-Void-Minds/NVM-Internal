@@ -347,7 +347,7 @@ async function load(keepView = false) {
     void jumpToQueryCard()
   } catch (e) {
     if (ctrl.signal.aborted) return
-    // Hub untuk yang bukan Direksi: ganti URL ke papan divisinya tanpa menambah riwayat.
+    // Hub untuk yang tidak membukanya: ganti URL ke papan divisinya tanpa menambah riwayat.
     const home = e instanceof ApiError ? e.noAccess?.home : undefined
     if (home) {
       void router.replace({ name: 'whiteboard-board', params: { id: home } })
@@ -376,7 +376,10 @@ const readOnlyNote = computed(() =>
     : '',
 )
 const parentCrumb = computed(() => crumbs.value.at(-2) ?? null)
-// Revisi 68: breadcrumb yang bukan Direksi, Admin, atau akun layanan berawal dari papan divisi, bukan Hub.
+// Pemilih "Papan divisi lain": hanya untuk yang tidak membuka Hub dan bisa meminta izin. Direksi hanya memakai Papan
+// Direksi (revisi 73), jadi tidak mendapatkannya.
+const otherBoards = computed(() => !session.user?.can_see_hub && !!session.user?.can_ask_access)
+// Revisi 68: breadcrumb yang tidak membuka Hub (selain Admin dan akun layanan) berawal dari papan divisi.
 function crumbLink(i: number) {
   return i === 0 && session.user?.can_see_hub
     ? { name: 'whiteboard' }
@@ -6397,9 +6400,7 @@ const toolBtn =
             label: listMode ? 'Tampilkan kanvas' : 'Tampilkan daftar',
             action: () => (listMode = !listMode),
           },
-          ...(session.user?.can_see_hub
-            ? []
-            : [{ label: 'Papan divisi lain', action: () => (divisionPicker = true) }]),
+          ...(otherBoards ? [{ label: 'Papan divisi lain', action: () => (divisionPicker = true) }] : []),
         ]"
       />
       <template v-else>
@@ -6415,7 +6416,7 @@ const toolBtn =
           Daftar
         </button>
         <button
-          v-if="!session.user?.can_see_hub"
+          v-if="otherBoards"
           type="button"
           :class="btn"
           data-testid="wb-division-open"

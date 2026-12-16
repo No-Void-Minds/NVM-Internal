@@ -73,18 +73,36 @@ func Division(t *testing.T, pool *pgxpool.Pool, name string, active bool) int64 
 	return id
 }
 
+// DireksiDivision: divisi khusus Direksi (revisi 73), dibuat bila belum ada karena Pool mengosongkan divisions.
+func DireksiDivision(t *testing.T, pool *pgxpool.Pool) int64 {
+	t.Helper()
+	var id int64
+	if err := pool.QueryRow(context.Background(), `
+		WITH ins AS (
+			INSERT INTO divisions (raw_name, is_direksi) SELECT 'Direksi', true
+			WHERE NOT EXISTS (SELECT 1 FROM divisions WHERE is_direksi) RETURNING id)
+		SELECT id FROM ins UNION ALL SELECT id FROM divisions WHERE is_direksi`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
 // User membuat akun dengan Password. bcrypt.MinCost dipakai supaya test cepat; kekuatan hash tidak diuji di sini.
-// Direksi dan Admin disimpan tanpa divisi (revisi 63, CHECK users_division_by_role); divisionID diabaikan.
+// Admin disimpan tanpa divisi dan Direksi di divisi Direksi (revisi 73, CHECK users_division_by_role dan trigger
+// users_direksi_division); divisionID diabaikan untuk keduanya.
 func User(t *testing.T, pool *pgxpool.Pool, username, role string, divisionID int64, active bool) int64 {
 	t.Helper()
 	hash, err := bcrypt.GenerateFromPassword([]byte(Password), bcrypt.MinCost)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if role == "direksi" {
+		divisionID = DireksiDivision(t, pool)
+	}
 	var id int64
 	if err := pool.QueryRow(context.Background(), `
 		INSERT INTO users (raw_name, username, password_hash, role, division_id, is_active, must_change_password)
-		VALUES ($1, $1, $2, $3::varchar, CASE WHEN $3::varchar IN ('direksi', 'admin') THEN NULL ELSE $4::bigint END, $5, false)
+		VALUES ($1, $1, $2, $3::varchar, CASE WHEN $3::varchar = 'admin' THEN NULL ELSE $4::bigint END, $5, false)
 		RETURNING id`, username, string(hash), role, divisionID, active,
 	).Scan(&id); err != nil {
 		t.Fatal(err)

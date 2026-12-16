@@ -61,8 +61,8 @@ const filtered = computed(() => {
       (!statusFilter.value || u.status === statusFilter.value),
   )
 })
-// O5: kelompok per divisi (urutan dari /divisions: aktif dulu, lalu nama), "Tanpa divisi" untuk Direksi, Admin,
-// dan akun layanan di akhir. Jumlah anggota dihitung dari semua akun, supaya filter terlihat memotong kelompoknya.
+// O5: kelompok per divisi (urutan dari /divisions: aktif dulu, lalu nama), "Tanpa divisi" untuk Admin di akhir
+// (revisi 73: Direksi dan akun layanan punya divisi). Jumlah anggota dihitung dari semua akun, supaya filter terlihat memotong kelompoknya.
 type Group = { key: string; name: string; inactive: boolean; users: UserItem[]; total: number }
 const groups = computed<Group[]>(() => {
   const byKey = new Map<string, Group>()
@@ -310,7 +310,8 @@ const serviceOffDivision = ref<number | null>(null)
 const serviceOffError = ref<string | null>(null)
 const serviceOffSaving = ref(false)
 const offRoles = computed(() => roles.filter((r) => session.user?.assignable_roles.includes(r)))
-const activeDivisions = computed(() => divisions.value.filter((d) => d.is_active))
+// Divisi Direksi hanya untuk akun Direksi, yang tidak memilih divisi (revisi 73).
+const activeDivisions = computed(() => divisions.value.filter((d) => d.is_active && !d.is_direksi))
 
 function openServiceOff(u: UserItem) {
   serviceOffTarget.value = u

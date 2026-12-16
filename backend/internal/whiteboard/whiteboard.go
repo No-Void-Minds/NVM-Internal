@@ -328,7 +328,7 @@ type BoardView struct {
 	DivisionID     *int64 `json:"division_id"`
 	DivisionName   string `json:"division_name"`
 	IsDivisionHome bool   `json:"is_division_home"`
-	// CanRename: Hub NVM hanya Direksi, papan divisi tidak pernah (judulnya nama divisi), papan lain ikut hak tulis.
+	// CanRename: Hub NVM hanya Admin, papan divisi tidak pernah (judulnya nama divisi), papan lain ikut hak tulis.
 	CanRename bool `json:"can_rename"`
 }
 
@@ -378,7 +378,7 @@ func (s *Service) Board(ctx context.Context, actor Actor, idText string) (BoardV
 	return BoardView{ID: idString(n.ID), Title: n.Title, IsRoot: n.IsRoot, IsTemplate: n.IsTemplate, Version: n.Version, Seq: n.Seq, Crumbs: crumbs,
 		Cards: cards, Connectors: connectors, DivisionID: divisionOf(sc.DivisionID), DivisionName: sc.DivisionName,
 		IsDivisionHome: sc.IsDivisionHome,
-		CanRename: !sc.IsDivisionHome && (!n.IsRoot || actor.Sub.Role == access.RoleDireksi) &&
+		CanRename: !sc.IsDivisionHome && (!n.IsRoot || actor.Sub.Role == access.RoleAdmin) &&
 			access.CanModify(actor.Sub, divisionOf(sc.DivisionID))}, nil
 }
 
@@ -401,13 +401,13 @@ func (s *Service) RenameBoard(ctx context.Context, actor Actor, idText, title st
 	if err != nil {
 		return BoardTitle{}, err
 	}
-	// Hub NVM hanya diganti Direksi; judul papan divisi mengikuti nama divisinya (revisi 63 O4).
+	// Hub NVM hanya diganti Admin (revisi 73); judul papan divisi mengikuti nama divisinya (revisi 63 O4).
 	sc, err := sqlc.New(s.pool).GetWbBoardScope(ctx, id)
 	if err != nil {
 		return BoardTitle{}, notFound(err)
 	}
-	if sc.IsRoot && actor.Sub.Role != access.RoleDireksi {
-		return BoardTitle{}, &ForbiddenError{Message: "Hanya Direksi yang bisa mengganti nama Hub NVM."}
+	if sc.IsRoot && actor.Sub.Role != access.RoleAdmin {
+		return BoardTitle{}, &ForbiddenError{Message: "Hanya Admin yang bisa mengganti nama Hub NVM."}
 	}
 	if sc.IsDivisionHome {
 		return BoardTitle{}, ErrHomeFixed

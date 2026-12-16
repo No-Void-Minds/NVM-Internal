@@ -185,12 +185,12 @@ func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (int6
 		return 0, err
 	}
 
-	division := divisionFor(in.Role, false, in.Division)
 	access := in.Access.forRole(in.Role)
 	var id int64
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
-		if err := requireDivision(ctx, q, in.Role, false, division); err != nil {
+		division, err := resolveDivision(ctx, q, in.Role, false, in.Division, nil)
+		if err != nil {
 			return err
 		}
 		id, err = q.CreateUser(ctx, sqlc.CreateUserParams{
@@ -276,13 +276,10 @@ func (s *Service) Update(ctx context.Context, actor Actor, id int64, in UpdateIn
 		if err := ensureKeeperRemains(u, in.Role, u.IsService, u.IsActive, keepers); err != nil {
 			return err
 		}
-		division := divisionFor(in.Role, u.IsService, in.Division)
 		old := ptrOf(u.DivisionID)
-		// Divisi lama yang sudah nonaktif boleh tetap dipakai; hanya pindah ke divisi lain yang harus aktif.
-		if !sameID(division, old) {
-			if err := requireDivision(ctx, q, in.Role, u.IsService, division); err != nil {
-				return err
-			}
+		division, err := resolveDivision(ctx, q, in.Role, u.IsService, in.Division, old)
+		if err != nil {
+			return err
 		}
 
 		before, after := map[string]any{}, map[string]any{}
@@ -441,7 +438,7 @@ type ServiceOff struct {
 }
 
 // SetService menyalakan atau mematikan penanda akun layanan (revisi 60, 61, dan 63). Menyalakan menjadikan akun
-// Manajer tanpa divisi dan tanpa akses tambahan tersimpan.
+// Manajer di divisi Commerce (revisi 73) tanpa akses tambahan tersimpan.
 func (s *Service) SetService(ctx context.Context, actor Actor, id int64, on bool, off ServiceOff) error {
 	if actor.Service {
 		return ErrServiceNoSet
@@ -466,12 +463,12 @@ func (s *Service) SetService(ctx context.Context, actor Actor, id int64, on bool
 		if u.IsService == on {
 			return nil
 		}
-		role, division := access.RoleManager, (*int64)(nil)
+		role, division, inDivision := access.RoleManager, (*int64)(nil), (*int64)(nil)
 		if !on {
-			role, division = off.Role, divisionFor(off.Role, false, off.Division)
-			if err := requireDivision(ctx, q, role, false, division); err != nil {
-				return err
-			}
+			role, inDivision = off.Role, off.Division
+		}
+		if division, err = resolveDivision(ctx, q, role, on, inDivision, nil); err != nil {
+			return err
 		}
 		if err := ensureKeeperRemains(u, role, on, u.IsActive, keepers); err != nil {
 			return err
@@ -508,27 +505,38 @@ func ensureKeeperRemains(u sqlc.GetUserForUpdateRow, nextRole access.Role, nextS
 	return nil
 }
 
-// divisionFor: divisi yang disimpan untuk peran itu. Direksi, Admin, dan akun layanan tidak berdivisi, jadi isian
-// divisi dari form diabaikan untuk mereka.
-func divisionFor(role access.Role, service bool, in *int64) *int64 {
-	if service || !role.HasDivision() {
-		return nil
+// resolveDivision: divisi yang disimpan untuk peran itu (revisi 73). Akun layanan selalu di Commerce dan Direksi
+// selalu di divisi Direksi, jadi isian divisi dari form diabaikan untuk keduanya; Admin tanpa divisi. Peran lain wajib
+// memilih divisi aktif selain divisi Direksi. Divisi lama yang sudah nonaktif (old) boleh tetap dipakai.
+func resolveDivision(ctx context.Context, q *sqlc.Queries, role access.Role, service bool, in, old *int64) (*int64, error) {
+	switch {
+	case service:
+		id, err := q.GetCommerceDivision(ctx)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, invalid("Divisi Commerce tidak ditemukan. Akun AI selalu tercatat di Commerce, jadi buat atau pulihkan divisi itu dulu.")
+		}
+		return &id, err
+	case role == access.RoleDireksi:
+		id, err := q.GetDireksiDivision(ctx)
+		return &id, err
+	case !role.HasDivision():
+		return nil, nil
+	case in == nil:
+		return nil, withField(invalid("Pilih divisi untuk Manajer, SPV, dan Staf."), "division_id")
+	case sameID(in, old):
+		return in, nil
 	}
-	return in
-}
-
-func requireDivision(ctx context.Context, q *sqlc.Queries, role access.Role, service bool, division *int64) error {
-	if service || !role.HasDivision() {
-		return nil
-	}
-	if division == nil {
-		return withField(invalid("Pilih divisi untuk Manajer, SPV, dan Staf."), "division_id")
-	}
-	_, err := q.GetActiveDivision(ctx, *division)
+	d, err := q.GetActiveDivision(ctx, *in)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return withField(invalid("Divisi tidak ditemukan atau sudah nonaktif."), "division_id")
+		return nil, withField(invalid("Divisi tidak ditemukan atau sudah nonaktif."), "division_id")
 	}
-	return err
+	if err != nil {
+		return nil, err
+	}
+	if d.IsDireksi {
+		return nil, withField(invalid("Divisi Direksi hanya untuk akun Direksi."), "division_id")
+	}
+	return in, nil
 }
 
 func int8Of(v *int64) pgtype.Int8 {

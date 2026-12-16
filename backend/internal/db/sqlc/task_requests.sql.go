@@ -188,18 +188,20 @@ creator AS (
   SELECT u.id FROM users u, t WHERE u.id = t.requested_by AND u.is_active AND u.division_id = t.division_id
 ),
 leaders AS (
-  SELECT u.id FROM users u, t WHERE u.division_id = t.division_id AND u.is_active AND u.role IN ('manager', 'spv')
+  SELECT u.id FROM users u, t WHERE u.division_id = t.division_id AND u.is_active AND NOT u.is_service
+    AND u.role IN ('manager', 'spv', 'direksi')
 )
 SELECT creator.id FROM creator
 UNION ALL
 SELECT leaders.id FROM leaders WHERE NOT EXISTS (SELECT 1 FROM creator)
 UNION ALL
 SELECT u.id FROM users u
-WHERE u.role = 'direksi' AND u.is_active AND NOT EXISTS (SELECT 1 FROM creator) AND NOT EXISTS (SELECT 1 FROM leaders)
+WHERE u.role = 'admin' AND u.is_active AND NOT u.is_service AND NOT EXISTS (SELECT 1 FROM creator) AND NOT EXISTS (SELECT 1 FROM leaders)
 `
 
 // Penanggap permintaan (revisi 64, docs/notifikasi.md bagian 3): pembuat bila aktif dan masih di divisi task; bila
-// tidak, Manajer dan SPV aktif divisi task; bila divisi itu tanpa pemimpin, Direksi aktif.
+// tidak, pemimpin aktif divisi task (Manajer dan SPV; Direksi untuk task divisi Direksi, revisi 73); bila divisi itu
+// tanpa pemimpin, Admin aktif (jawaban c7). Akun layanan bukan pemimpin walau berperan Manajer di Commerce.
 func (q *Queries) RequestResponders(ctx context.Context, taskID string) ([]int64, error) {
 	rows, err := q.db.Query(ctx, requestResponders, taskID)
 	if err != nil {

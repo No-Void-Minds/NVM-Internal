@@ -73,13 +73,14 @@ func TestAksesTambahanPerPengguna(t *testing.T) {
 		t.Fatalf("audit pencabutan: sebelum %v sesudah %v err %v", before, after, err)
 	}
 
-	// Admin tetap ditolak menulis; Manajer tidak lagi mengubah akun Admin (revisi 63) dan CHECK
-	// users_access_staff_only menolak akses tersimpan pada Admin. Manajer selalu boleh.
+	// Admin menulis lewat perannya (revisi 73) tanpa akses tersimpan: tanpa pilihan divisi ditolak 400, bukan 403.
+	// Manajer tidak lagi mengubah akun Admin (revisi 63) dan CHECK users_access_staff_only menolak akses tersimpan
+	// pada Admin. Manajer selalu boleh.
 	if _, err := tm.pool.Exec(ctx, `UPDATE users SET can_manage_timeline = true WHERE id = $1`, adminID); err == nil {
 		t.Fatal("CHECK harus menolak akses tambahan pada Admin")
 	}
-	if ev, nt := write(tm.admin); ev != http.StatusForbidden || nt != http.StatusForbidden {
-		t.Fatalf("Admin: event %d catatan %d, mau 403", ev, nt)
+	if ev, nt := write(tm.admin); ev != http.StatusBadRequest || nt != http.StatusBadRequest {
+		t.Fatalf("Admin tanpa divisi: event %d catatan %d, mau 400", ev, nt)
 	}
 	if ev, nt := write(tm.manager); ev != http.StatusCreated || nt != http.StatusCreated {
 		t.Fatalf("Manajer: event %d catatan %d, mau 201", ev, nt)

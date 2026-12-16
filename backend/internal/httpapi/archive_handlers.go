@@ -59,9 +59,15 @@ func (s *Server) archive(c *gin.Context) {
 		s.internalError(c, err)
 		return
 	}
+	dir, ok := s.direksiDivision(c)
+	if !ok {
+		return
+	}
 	items := make([]boardTask, 0, len(res.Tasks))
 	for _, r := range res.Tasks {
-		items = append(items, withMoveTo(actor, r, mine[r.Task.ID]))
+		item := withMoveTo(actor, r, mine[r.Task.ID])
+		item.FromDireksi = r.Task.DivisionID == dir
+		items = append(items, item)
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"tasks": items, "total": res.Total, "page": res.Page, "page_size": task.ArchivePageSize,

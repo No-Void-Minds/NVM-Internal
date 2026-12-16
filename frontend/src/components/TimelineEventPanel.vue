@@ -11,6 +11,7 @@ import {
   type AbsenceType,
   type TimelineCategory,
   type TimelineEvent,
+  type TimelineScope,
 } from '../utils/timeline'
 
 // Satu form untuk Buat kartu dan Ubah (revisi 30). Dibuka bila server mengizinkan (can_write atau can_edit, per
@@ -25,6 +26,8 @@ const props = defineProps<{
   peopleError: string
   // Divisi kartu baru (divisi yang dilihat atau divisi sendiri). Kartu lama tetap di divisinya.
   division?: number
+  // Revisi 73: kartu di divisi Direksi, jadi jadwal boleh tampil di seluruh divisi.
+  direksi?: boolean
 }>()
 const emit = defineEmits<{ close: []; saved: [date: string, message: string] }>()
 
@@ -36,6 +39,7 @@ const startDate = ref('')
 const endDate = ref('')
 const userId = ref(0)
 const absence = ref<AbsenceType | ''>('')
+const scope = ref<TimelineScope>('divisi')
 const error = ref('')
 const submitting = ref(false)
 
@@ -51,6 +55,7 @@ watch(
     endDate.value = e?.end_date ?? ''
     userId.value = e?.user?.id ?? 0
     absence.value = e?.absence_type ?? ''
+    scope.value = e?.scope ?? 'divisi'
     error.value = ''
   },
   { immediate: true },
@@ -79,6 +84,7 @@ async function submit() {
     user_id: isAbsence.value ? userId.value : 0,
     absence_type: isAbsence.value ? absence.value : '',
     division_id: props.event ? undefined : props.division,
+    scope: props.direksi && !isAbsence.value ? scope.value : 'divisi',
   }
   try {
     if (props.event) await updateTimelineEvent(props.event.id, input)
@@ -164,6 +170,27 @@ const optionClass =
       <p :id="`${uid}-end-hint`" class="-mt-3 text-sm text-ink-muted">
         Kosongkan untuk satu hari. Paling panjang 62 hari.
       </p>
+
+      <fieldset v-if="direksi && !isAbsence">
+        <legend class="text-sm font-medium">Tampil di</legend>
+        <div class="mt-1 grid grid-cols-2 gap-2">
+          <label :class="optionClass">
+            <input v-model="scope" type="radio" :name="`${uid}-scope`" value="divisi" class="sr-only" />
+            Direksi saja
+          </label>
+          <label :class="optionClass">
+            <input v-model="scope" type="radio" :name="`${uid}-scope`" value="semua" class="sr-only" />
+            Seluruh divisi
+          </label>
+        </div>
+        <p class="mt-2 text-sm text-ink-muted" aria-live="polite">
+          {{
+            scope === 'semua'
+              ? 'Jadwal ini tampil di Timeline setiap divisi.'
+              : 'Jadwal ini hanya tampil di Timeline Direksi.'
+          }}
+        </p>
+      </fieldset>
 
       <fieldset v-if="isAbsence">
         <legend class="text-sm font-medium">Alasan (wajib)</legend>

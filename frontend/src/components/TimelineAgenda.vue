@@ -2,11 +2,14 @@
 import { computed } from 'vue'
 import TimelineMarker from './TimelineMarker.vue'
 import { dayLabel, shiftDay } from '../utils/activityWeek'
-import { eventCovers, eventSummary, shiftMonth, type TimelineEvent } from '../utils/timeline'
+import { direksiLabel, eventCovers, eventSummary, shiftMonth, type TimelineEvent } from '../utils/timeline'
+import { useSessionStore } from '../stores/session'
 
 // Pengganti grid di bawah 768 px: tujuh kolom tidak terbaca di 360 px. Hanya tanggal yang punya entri, plus hari
 // ini, dikelompokkan per tanggal. Kepala tiap kelompok membuka popover yang sama dengan grid.
 const props = defineProps<{ month: string; today: string; events: TimelineEvent[] }>()
+const session = useSessionStore()
+const label = (ev: TimelineEvent) => direksiLabel(ev, session.user?.division_id ?? null)
 const emit = defineEmits<{ open: [date: string, trigger: HTMLElement] }>()
 
 const groups = computed(() => {
@@ -48,9 +51,17 @@ const groups = computed(() => {
         </svg>
       </button>
       <ul v-if="g.events.length" class="divide-y divide-line/40">
-        <li v-for="ev in g.events" :key="ev.id" class="flex min-w-0 items-start gap-2 px-3 py-2 text-sm">
+        <li
+          v-for="ev in g.events"
+          :key="ev.id"
+          class="flex min-w-0 items-start gap-2 px-3 py-2 text-sm"
+          :class="label(ev) ? 'rounded-card border border-direksi-line bg-direksi-bg' : ''"
+        >
           <TimelineMarker :event="ev" />
-          <span class="min-w-0 [overflow-wrap:anywhere]">{{ eventSummary(ev) }}</span>
+          <span class="min-w-0 [overflow-wrap:anywhere]"
+            ><span v-if="label(ev)" class="block font-medium text-direksi-ink">{{ label(ev) }}</span
+            >{{ eventSummary(ev) }}</span
+          >
         </li>
       </ul>
       <p v-else class="px-3 py-2 text-sm text-ink-muted">Tidak ada entri hari ini.</p>

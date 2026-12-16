@@ -20,7 +20,7 @@ import {
   type ActivityPerson,
 } from '../api/activities'
 import { listDivisions, type DivisionItem } from '../api/divisions'
-import { canSeeDivision, ownsActivityRows, useSessionStore } from '../stores/session'
+import { canSeeDivision, ownsActivityRows, useSessionStore, choosableDivisions } from '../stores/session'
 import { accessVersion, guardDivision, lockedDivision } from '../utils/akses'
 import AccessLocked from '../components/AccessLocked.vue'
 import AccessBanner from '../components/AccessBanner.vue'
@@ -490,7 +490,11 @@ const timeCell = 'sticky left-0 z-20 w-28 px-3 py-2 text-left font-medium whites
           >
             <!-- Revisi 68: tanpa melihat semua divisi, server menjawab divisi sendiri, jadi pilihan ini disembunyikan. -->
             <option v-if="session.user?.sees_all" :value="allDivisions">Semua divisi</option>
-            <option v-for="d in divisions" :key="d.id" :value="d.id">
+            <option
+              v-for="d in choosableDivisions(session.user, 'aktivitas', divisions)"
+              :key="d.id"
+              :value="d.id"
+            >
               {{ d.name }}{{ canSeeDivision(session.user, 'aktivitas', d.id) ? '' : ' (perlu izin)' }}
             </option>
           </select>

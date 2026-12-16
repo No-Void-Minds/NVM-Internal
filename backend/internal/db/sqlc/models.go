@@ -348,6 +348,7 @@ type Division struct {
 	DeletedAt pgtype.Timestamptz
 	DeletedBy pgtype.Int8
 	Name      string
+	IsDireksi bool
 }
 
 type DriveExport struct {
@@ -578,6 +579,7 @@ type TimelineEvent struct {
 	UpdatedAt   pgtype.Timestamptz
 	IsDeleted   bool
 	DivisionID  int64
+	Scope       string
 }
 
 type TimelineNote struct {

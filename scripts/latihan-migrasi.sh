@@ -114,12 +114,30 @@ snap "$Z-naik2"
 expect "$Z-naik2" "$Z"
 
 echo "== 4. Bandingkan"
+# Jumlah baris divisions dan org_migration_backup sesudah turun harus tepat satu lebih banyak dari awal.
+sisa_000042() {
+  local t a b
+  for t in divisions org_migration_backup; do
+    a=$(grep "^tabel|$t|" "$1" | cut -d'|' -f3)
+    b=$(grep "^tabel|$t|" "$2" | cut -d'|' -f3)
+    [ -n "$a" ] && [ "$b" = $((a + 1)) ] || echo "$t: $a ke $b, mau +1"
+  done
+}
 ok=1
 echo "-- $A-awal lawan $A-turun"
-if diff "$DIR/$A-awal.txt" "$DIR/$A-turun.txt"; then
-  echo "$A: SAMA"
+# Turun dari 000042 sengaja menyisakan divisi Direksi sebagai divisi biasa dan mencatat id-nya di
+# org_migration_backup (runbook bagian 10, kembali darurat revisi 73): dua tabel itu bertambah tepat satu baris.
+residu='^tabel\|(divisions|org_migration_backup)\|'
+if [ "$A" -lt 42 ] && [ "$Z" -ge 42 ]; then
+  sisa=$(sisa_000042 "$DIR/$A-awal.txt" "$DIR/$A-turun.txt")
 else
-  echo "$A: BERBEDA (turun tidak mengembalikan data)"
+  residu='^$'
+  sisa=""
+fi
+if diff <(grep -vE "$residu" "$DIR/$A-awal.txt") <(grep -vE "$residu" "$DIR/$A-turun.txt") && [ -z "$sisa" ]; then
+  [ "$residu" = '^$' ] && echo "$A: SAMA" || echo "$A: SAMA (kecuali sisa 000042: divisions dan org_migration_backup +1)"
+else
+  echo "$A: BERBEDA (turun tidak mengembalikan data) $sisa"
   ok=0
 fi
 echo "-- $Z-naik lawan $Z-naik2"

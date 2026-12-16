@@ -16,7 +16,7 @@ import (
 // anggotanya, revisi 63 O4) dicek service. can_write di respons dihitung service yang sama, jadi frontend tidak
 // menghitungnya sendiri.
 
-// wbWriter: Admin dan akun layanan hanya melihat (revisi 68). Hak tulis per papan tetap dicek service.
+// wbWriter: akun layanan hanya melihat (revisi 68; Admin menulis lagi sejak revisi 73). Hak tulis per papan tetap dicek service.
 func wbWriter() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		sub := subjectOf(currentUser(c))

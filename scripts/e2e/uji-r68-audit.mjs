@@ -39,7 +39,7 @@ function collect(obj, key, out = new Set()) {
 const taskIds = (body) => new Set([...JSON.stringify(body ?? {}).matchAll(/"T-\d{4,}"/g)].map((m) => m[0].slice(1, -1)));
 
 const S = {};
-for (const r of ["direksi", "admin", "staf", "manajer"]) S[r] = await session(browser, BASE, r);
+for (const r of ["admin", "staf", "manajer"]) S[r] = await session(browser, BASE, r);
 const A = {};
 for (const r of Object.keys(S)) A[r] = await api(browser, BASE, S[r].state);
 const users = [];
@@ -54,7 +54,7 @@ const upload = (url, who = "staf") =>
 async function makeUser(role, label) {
   const username = `uji.r68audit.${label}.${stamp}`;
   const temp = crypto.randomBytes(12).toString("base64url");
-  const r = await A.direksi.call("POST", "/users", {
+  const r = await A.admin.call("POST", "/users", {
     name: `Audit ${label} ${stamp}`,
     username,
     role,
@@ -103,13 +103,13 @@ async function makeUser(role, label) {
 }
 
 try {
-  // Sampel data divisi B dibaca Direksi.
+  // Sampel data divisi B dibaca Admin (revisi 73: Admin yang melihat dan mengelola semua; dulu Direksi).
   const me = (await A.staf.call("GET", "/auth/me")).body.user;
   const B = me.division_id;
   const today = new Date().toISOString().slice(0, 10);
   const monthAgo = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
-  const bBoard = (await A.direksi.call("GET", `/board?division=${B}`)).body;
-  const bArchive = (await A.direksi.call("GET", `/archive?division=${B}`)).body;
+  const bBoard = (await A.admin.call("GET", `/board?division=${B}`)).body;
+  const bArchive = (await A.admin.call("GET", `/archive?division=${B}`)).body;
   const bTasks = new Set([...taskIds(bBoard), ...taskIds(bArchive)]);
   expect(bTasks.size > 0, "sampel task divisi B", "kosong");
   const someTask = [...bTasks][0];
@@ -123,9 +123,9 @@ try {
   expect(up.status() === 201, "lampiran sampel", `${up.status()} ${(await up.text()).slice(0, 160)}`);
   const attId = up.status() === 201 ? (await up.json()).attachment?.id : null;
   const attachment = attId ? { task: sampleTask, id: attId } : null;
-  const bActivities = (await A.direksi.call("GET", `/activities?division=${B}&from=${monthAgo}&to=${today}`)).body;
+  const bActivities = (await A.admin.call("GET", `/activities?division=${B}&from=${monthAgo}&to=${today}`)).body;
   const activityFile = [...collect(bActivities, "file_id"), ...collect(bActivities?.files ?? {}, "id")][0] ?? null;
-  const homes = (await A.direksi.call("GET", "/whiteboard/homes")).body.homes;
+  const homes = (await A.admin.call("GET", "/whiteboard/homes")).body.homes;
   const BHOME = homes.find((h) => h.division_id === B).board_id;
   r0 = await A.staf.call("POST", `/whiteboard/boards/${BHOME}/cards`, { kind: "note", x: 9000, y: 9000, w: 200, h: 120 });
   if (r0.status === 201) made.push(["wb", BHOME, r0.body.card.id]);
@@ -134,13 +134,13 @@ try {
   expect(wup.status() === 201, "berkas Whiteboard sampel", `${wup.status()}`);
   const fileCard = wup.status() === 201 ? (await wup.json()).card : null;
   if (fileCard) made.push(["wb", BHOME, fileCard.id]);
-  const bWb = (await A.direksi.call("GET", `/whiteboard/boards/${BHOME}`)).body.board;
+  const bWb = (await A.admin.call("GET", `/whiteboard/boards/${BHOME}`)).body.board;
   const wbCard = made.find((m) => m[0] === "wb")?.[2] ?? null;
   const wbFile = fileCard?.file?.id ?? null;
   console.log(`sampel B: task ${bTasks.size}, lampiran ${attachment ? "ada" : "tidak ada"}, berkas aktivitas ${activityFile ? "ada" : "tidak ada"}, kartu wb ${bWb.cards.length}, berkas wb ${wbFile ? "ada" : "tidak ada"}`);
 
   // Divisi dan akun uji.
-  let r = await A.direksi.call("POST", "/divisions", { name: divName });
+  let r = await A.admin.call("POST", "/divisions", { name: divName });
   if (r.status !== 201) throw new Error(`buat divisi: ${r.status} ${text(r)}`);
   divId = r.body.id ?? r.body.division?.id;
   const probes = [await makeUser("staff", "staf"), await makeUser("spv", "spv"), await makeUser("manager", "manajer")];
@@ -288,7 +288,7 @@ try {
   expect(r.status === 200, "cocom melihat papan B", `${r.status}`);
   r = await cocom.call("GET", `/tasks/${someTask}`);
   expect(r.status === 200, "cocom melihat task B", `${r.status}`);
-  const d = (await A.direksi.call("GET", `/tasks/${someTask}`)).body.task;
+  const d = (await A.admin.call("GET", `/tasks/${someTask}`)).body.task;
   for (const [name, method, url, body] of [
     ["buat task", "POST", "/tasks", { title: "x", urgency: "low", division_id: B, pic_ids: [], label_ids: [], subtasks: [] }],
     ["ubah task", "PUT", `/tasks/${someTask}`, { title: d.title, version: d.version }],
@@ -313,14 +313,14 @@ try {
   for (const u of users) {
     // Akun layanan tidak bisa dihapus, jadi penandanya dimatikan lebih dulu.
     if (u.label === "cocom") await A.admin.call("POST", `/users/${u.id}/service`, { on: false, role: "staff", division_id: divId });
-    await A.direksi.call("POST", `/users/${u.id}/deactivate`);
-    const del = await A.direksi.call("POST", `/users/${u.id}/delete`, { confirm: u.username });
+    await A.admin.call("POST", `/users/${u.id}/deactivate`);
+    const del = await A.admin.call("POST", `/users/${u.id}/delete`, { confirm: u.username });
     expect(del.status === 204, `hapus akun ${u.username}`, `${del.status} ${text(del)}`);
     await u.ctx.close();
   }
   if (divId) {
-    await A.direksi.call("POST", `/divisions/${divId}/deactivate`);
-    const del = await A.direksi.call("POST", `/divisions/${divId}/delete`, { confirm: divName });
+    await A.admin.call("POST", `/divisions/${divId}/deactivate`);
+    const del = await A.admin.call("POST", `/divisions/${divId}/delete`, { confirm: divName });
     expect(del.status === 204, "hapus divisi uji", `${del.status} ${text(del)}`);
   }
   for (const a of Object.values(A)) await a.ctx.close();

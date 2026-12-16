@@ -2,7 +2,8 @@ package access
 
 import "time"
 
-// Aturan lihat revisi 68 (docs/akses.md bagian 2 dan 3). Direksi, Admin, dan akun layanan melihat semua divisi;
+// Aturan lihat revisi 68 (docs/akses.md bagian 2 dan 3), diubah revisi 73 (docs/direksi.md bagian 3). Admin dan
+// akun layanan melihat semua divisi; Direksi melihat Task, Arsip, dan Timeline semua divisi;
 // Manajer, SPV, dan Staf melihat divisinya, ditambah divisi lain lewat izin per jenis yang masih berlaku. Hubungan
 // per data (PIC, pembuat, PIC pinjaman) dihitung paket modulnya, bukan di sini.
 
@@ -37,17 +38,32 @@ type Grant struct {
 	Until    time.Time `json:"until"`
 }
 
-// SeesAll: Direksi, Admin, dan akun layanan melihat semua divisi tanpa izin.
-func SeesAll(s Subject) bool {
-	return s.Service || s.Role == RoleDireksi || s.Role == RoleAdmin
+// SeesAll: melihat data jenis k semua divisi tanpa izin. Admin dan akun layanan semua jenis. Direksi hanya Task,
+// Arsip, dan Timeline (revisi 73 keputusan 5, 6, dan c1); Aktivitas tidak sama sekali dan Whiteboard hanya Papan
+// Direksi, yaitu papan divisinya sendiri.
+func SeesAll(s Subject, k Kind) bool {
+	if s.Service || s.Role == RoleAdmin {
+		return true
+	}
+	return s.Role == RoleDireksi && (k == KindTask || k == KindArsip || k == KindTimeline)
 }
 
-// CanSeeHub: Hub NVM dan papan bersama di dalamnya. Direksi mengubah; Admin dan akun layanan hanya melihat.
-func CanSeeHub(s Subject) bool { return SeesAll(s) }
+// SeesEverything: Admin dan akun layanan, yang melihat semua jenis di semua divisi.
+func SeesEverything(s Subject) bool { return s.Service || s.Role == RoleAdmin }
+
+// CanSeeHub: Hub NVM dan papan bersama di dalamnya. Admin mengubah; akun layanan hanya melihat (jawaban c4).
+// Direksi tidak membukanya (keputusan 8).
+func CanSeeHub(s Subject) bool { return SeesEverything(s) }
+
+// NoAktivitas: Direksi tidak punya Aktivitas sama sekali (keputusan 7), termasuk divisinya sendiri.
+func NoAktivitas(s Subject) bool { return IsDireksi(s) }
 
 // CanSee: data jenis k milik division boleh dilihat.
 func CanSee(s Subject, k Kind, division int64, now time.Time) bool {
-	if SeesAll(s) || (s.Division != nil && *s.Division == division) {
+	if k == KindAktivitas && NoAktivitas(s) {
+		return false
+	}
+	if SeesAll(s, k) || (s.Division != nil && *s.Division == division) {
 		return true
 	}
 	for _, g := range s.Grants {
@@ -61,10 +77,13 @@ func CanSee(s Subject, k Kind, division int64, now time.Time) bool {
 // VisibleDivisions: all true berarti semua divisi; selain itu daftar divisi yang terlihat untuk jenis k (divisi
 // sendiri lebih dulu). Selalu slice kosong, bukan nil, karena dikirim ke parameter array sqlc.
 func VisibleDivisions(s Subject, k Kind, now time.Time) (all bool, ids []int64) {
-	if SeesAll(s) {
+	if SeesAll(s, k) {
 		return true, []int64{}
 	}
 	ids = []int64{}
+	if k == KindAktivitas && NoAktivitas(s) {
+		return false, ids
+	}
 	if s.Division != nil {
 		ids = append(ids, *s.Division)
 	}
@@ -76,22 +95,25 @@ func VisibleDivisions(s Subject, k Kind, now time.Time) (all bool, ids []int64) 
 	return false, ids
 }
 
-// CanAskAccess: semua peran yang tidak melihat semua divisi boleh meminta izin (jawaban b), selama berdivisi.
-func CanAskAccess(s Subject) bool { return !SeesAll(s) && s.Division != nil }
+// CanAskAccess: Manajer, SPV, dan Staf berdivisi meminta izin (jawaban b revisi 68). Direksi tidak (revisi 73):
+// Task dan Timeline sudah terbuka, Aktivitas dan Whiteboard divisi lain memang tertutup untuknya.
+func CanAskAccess(s Subject) bool {
+	return !s.Service && s.Division != nil && (s.Role == RoleManager || s.Role == RoleSPV || s.Role == RoleStaff)
+}
 
-// CanApproveAccess: Manajer divisi itu menyetujui, menolak, dan mencabut izin ke divisinya. Direksi selalu boleh
-// (cadangan untuk divisi tanpa Manajer aktif, jawaban e3, dan karena Direksi melihat semua).
+// CanApproveAccess: Manajer divisi itu menyetujui, menolak, dan mencabut izin ke divisinya. Admin selalu boleh
+// (cadangan untuk divisi tanpa Manajer aktif, jawaban c7 revisi 73, menggantikan Direksi).
 func CanApproveAccess(s Subject, division int64) bool {
 	if s.Service {
 		return false
 	}
-	if s.Role == RoleDireksi {
+	if s.Role == RoleAdmin {
 		return true
 	}
 	return s.Role == RoleManager && s.Division != nil && *s.Division == division
 }
 
-// CanApproveAny: halaman Akses menampilkan tab "Ke timku" untuk Manajer berdivisi dan Direksi.
+// CanApproveAny: halaman Akses menampilkan tab "Ke timku" untuk Manajer berdivisi dan Admin.
 func CanApproveAny(s Subject) bool {
-	return !s.Service && (s.Role == RoleDireksi || (s.Role == RoleManager && s.Division != nil))
+	return !s.Service && (s.Role == RoleAdmin || (s.Role == RoleManager && s.Division != nil))
 }

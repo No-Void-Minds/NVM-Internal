@@ -62,9 +62,10 @@ func (a Actor) subject() access.Subject {
 	return access.Subject{ID: a.ID, Role: a.Role, Division: a.Division, Service: a.Service}
 }
 
-// can (revisi 63 O3): pemimpin divisi itu (Manajer dan SPV divisinya, Direksi; akun layanan tidak sejak revisi 68) selalu punya kedua akses; SPV
-// mendapatnya dari peran seperti Manajer, jadi tidak menyimpan penanda (CHECK users_access_staff_only). Staf hanya
-// di divisinya sendiri dan bila punya akses tambahan (revisi 38). Admin tetap hanya membaca.
+// can (revisi 63 O3): pemimpin divisi itu (Manajer dan SPV divisinya, Direksi di divisi Direksi, Admin semua divisi
+// sejak revisi 73; akun layanan tidak) selalu punya kedua akses; SPV mendapatnya dari peran seperti Manajer, jadi
+// tidak menyimpan penanda (CHECK users_access_staff_only). Staf hanya di divisinya sendiri dan bila punya akses
+// tambahan (revisi 38).
 func (a Actor) can(flag bool, division int64) bool {
 	if access.CanLead(a.subject(), division) {
 		return true
@@ -80,10 +81,10 @@ func (a Actor) deny(flag bool) error {
 	return ErrForbidden
 }
 
-// anywhere: boleh menulis di setidaknya satu divisi. Diperiksa sebelum validasi isian, supaya Admin dan Staf tanpa
-// akses mendapat 403, bukan pesan galat isian.
+// anywhere: boleh menulis di setidaknya satu divisi. Diperiksa sebelum validasi isian, supaya akun layanan dan Staf
+// tanpa akses mendapat 403, bukan pesan galat isian.
 func (a Actor) anywhere(flag bool) bool {
-	return a.Role == access.RoleDireksi || (a.Division != nil && a.can(flag, *a.Division))
+	return (a.Role == access.RoleAdmin && !a.Service) || (a.Division != nil && a.can(flag, *a.Division))
 }
 
 // target: divisi tujuan isian baru, yaitu divisi pilihan atau divisi pelaku sendiri.
@@ -137,6 +138,9 @@ type Event struct {
 	DivisionName string  `json:"division_name"`
 	// CanEdit: pelaku boleh mengubah dan menghapus entri ini (divisi entri, revisi 63 O3).
 	CanEdit bool `json:"can_edit"`
+	// Scope: divisi (bawaan) atau semua, yaitu jadwal Direksi yang tampil di Timeline setiap divisi dengan label
+	// Dari Direksi (revisi 73 keputusan 5).
+	Scope string `json:"scope"`
 }
 
 type Service struct {
@@ -179,7 +183,7 @@ func (s *Service) Events(ctx context.Context, actor Actor, month string, divisio
 		e := Event{
 			ID: r.ID, Category: string(r.Category), Title: r.Title.String, Description: r.Description.String,
 			StartDate: dateString(r.StartDate), DivisionID: r.DivisionID, DivisionName: r.DivisionName,
-			CanEdit: actor.can(actor.ManageTimeline, r.DivisionID),
+			CanEdit: actor.can(actor.ManageTimeline, r.DivisionID), Scope: r.Scope,
 		}
 		if r.EndDate.Valid {
 			v := dateString(r.EndDate)
@@ -210,6 +214,9 @@ type EventInput struct {
 	// DivisionID: divisi kartu launching atau produksi baru (wajib bagi Direksi dan AI, yang tidak berdivisi).
 	// Kehadiran selalu di divisi orangnya; bila diisi, harus sama. Diabaikan saat mengubah: divisi kartu tetap.
 	DivisionID *int64 `json:"division_id"`
+	// Scope: kosong atau divisi untuk jadwal divisi itu saja; semua untuk jadwal Direksi yang tampil di Timeline
+	// setiap divisi (revisi 73). Hanya launching dan produksi di divisi Direksi.
+	Scope string `json:"scope"`
 }
 
 type cleanEvent struct {
@@ -221,6 +228,7 @@ type cleanEvent struct {
 	absence     sqlc.NullAbsenceType
 	userName    string
 	division    int64
+	scope       string
 }
 
 func cleanText(v string, max int, label string) (pgtype.Text, error) {
@@ -287,9 +295,16 @@ func (s *Service) clean(ctx context.Context, q *sqlc.Queries, in EventInput, div
 		}
 		c.division = *division
 		c.title = title
+		if c.scope, err = cleanScope(ctx, q, in.Scope, c.division); err != nil {
+			return c, err
+		}
 		c.description, err = cleanText(in.Description, MaxText, "Deskripsi")
 		return c, err
 	}
+	if in.Scope == ScopeAll {
+		return c, apperr.Invalid("Kehadiran hanya tampil di Timeline divisinya, tidak di seluruh divisi.")
+	}
+	c.scope = ScopeDivision
 
 	if in.UserID <= 0 {
 		return c, apperr.Invalid("Pilih nama orang yang tidak hadir.")
@@ -319,10 +334,38 @@ func (s *Service) clean(ctx context.Context, q *sqlc.Queries, in EventInput, div
 	return c, err
 }
 
+// Cakupan jadwal (kolom timeline_events.scope, revisi 73).
+const (
+	ScopeDivision = "divisi"
+	ScopeAll      = "semua"
+)
+
+// cleanScope: jadwal Seluruh divisi hanya dari divisi Direksi. CHECK di database tidak bisa membaca divisions, jadi
+// aturan ini dijaga di sini.
+func cleanScope(ctx context.Context, q *sqlc.Queries, v string, division int64) (string, error) {
+	switch v {
+	case "", ScopeDivision:
+		return ScopeDivision, nil
+	case ScopeAll:
+		direksi, err := q.DivisionIsDireksi(ctx, division)
+		if err != nil {
+			return "", err
+		}
+		if !direksi {
+			return "", apperr.Invalid("Pilihan Seluruh divisi hanya untuk jadwal Direksi.")
+		}
+		return ScopeAll, nil
+	}
+	return "", apperr.Invalid("Pilih tampil di Direksi saja atau Seluruh divisi.")
+}
+
 // auditValues sengaja tanpa alasan dan keterangan kehadiran: Audit Log juga dibaca Admin, yang tidak berhak
 // melihat alasan pribadi (keputusan revisi 30).
-func auditValues(category sqlc.TimelineCategory, title pgtype.Text, start, end pgtype.Date, userID pgtype.Int8, name string, division int64) map[string]any {
+func auditValues(category sqlc.TimelineCategory, title pgtype.Text, start, end pgtype.Date, userID pgtype.Int8, name string, division int64, scope string) map[string]any {
 	m := map[string]any{"category": string(category), "start_date": dateString(start), "division_id": division}
+	if scope == ScopeAll {
+		m["scope"] = scope
+	}
 	if end.Valid {
 		m["end_date"] = dateString(end)
 	}
@@ -351,13 +394,13 @@ func (s *Service) CreateEvent(ctx context.Context, actor Actor, in EventInput) (
 		}
 		id, err = q.InsertTimelineEvent(ctx, sqlc.InsertTimelineEventParams{
 			Category: c.category, Title: c.title, Description: c.description, StartDate: c.start, EndDate: c.end,
-			UserID: c.userID, AbsenceType: c.absence, DivisionID: c.division, ActorID: actor.ID,
+			UserID: c.userID, AbsenceType: c.absence, DivisionID: c.division, Scope: c.scope, ActorID: actor.ID,
 		})
 		if err != nil {
 			return err
 		}
 		return audit.Change(ctx, q, actor.audit(), "timeline_event_created", "timeline_event", fmt.Sprint(id), nil,
-			auditValues(c.category, c.title, c.start, c.end, c.userID, c.userName, c.division))
+			auditValues(c.category, c.title, c.start, c.end, c.userID, c.userName, c.division, c.scope))
 	})
 	return id, err
 }
@@ -394,7 +437,8 @@ func (s *Service) UpdateEvent(ctx context.Context, actor Actor, id int64, in Eve
 		}
 		if _, err := q.UpdateTimelineEvent(ctx, sqlc.UpdateTimelineEventParams{
 			ID: id, Category: c.category, Title: c.title, Description: c.description, StartDate: c.start,
-			EndDate: c.end, UserID: c.userID, AbsenceType: c.absence, DivisionID: c.division, ActorID: actor.ID,
+			EndDate: c.end, UserID: c.userID, AbsenceType: c.absence, DivisionID: c.division, Scope: c.scope,
+			ActorID: actor.ID,
 		}); err != nil {
 			return err
 		}
@@ -403,8 +447,8 @@ func (s *Service) UpdateEvent(ctx context.Context, actor Actor, id int64, in Eve
 			oldName, _ = q.GetActiveUserName(ctx, old.UserID.Int64)
 		}
 		return audit.Change(ctx, q, actor.audit(), "timeline_event_updated", "timeline_event", fmt.Sprint(id),
-			auditValues(old.Category, old.Title, old.StartDate, old.EndDate, old.UserID, oldName, old.DivisionID),
-			auditValues(c.category, c.title, c.start, c.end, c.userID, c.userName, c.division))
+			auditValues(old.Category, old.Title, old.StartDate, old.EndDate, old.UserID, oldName, old.DivisionID, old.Scope),
+			auditValues(c.category, c.title, c.start, c.end, c.userID, c.userName, c.division, c.scope))
 	})
 }
 
@@ -432,7 +476,7 @@ func (s *Service) DeleteEvent(ctx context.Context, actor Actor, id int64) error 
 			name, _ = q.GetActiveUserName(ctx, old.UserID.Int64)
 		}
 		return audit.Change(ctx, q, actor.audit(), "timeline_event_deleted", "timeline_event", fmt.Sprint(id),
-			auditValues(old.Category, old.Title, old.StartDate, old.EndDate, old.UserID, name, old.DivisionID), nil)
+			auditValues(old.Category, old.Title, old.StartDate, old.EndDate, old.UserID, name, old.DivisionID, old.Scope), nil)
 	})
 }
 

@@ -1,7 +1,7 @@
 -- name: ListDivisions :many
 -- Divisi yang dihapus (revisi 66) tetap ikut dengan deleted: halaman Audit log menerjemahkan division_id di riwayat
 -- menjadi nama. Semua pemilih dan filter di frontend membuangnya.
-SELECT d.id, d.name, d.is_active, (d.deleted_at IS NOT NULL)::bool AS deleted,
+SELECT d.id, d.name, d.is_active, (d.deleted_at IS NOT NULL)::bool AS deleted, d.is_direksi,
        count(u.id) FILTER (WHERE u.is_active)::int AS active_users
 FROM divisions d
 LEFT JOIN users u ON u.division_id = d.id
@@ -9,7 +9,7 @@ GROUP BY d.id
 ORDER BY d.deleted_at IS NOT NULL, d.is_active DESC, lower(d.name);
 
 -- name: GetDivisionForUpdate :one
-SELECT id, name, is_active FROM divisions WHERE id = @id AND deleted_at IS NULL FOR UPDATE;
+SELECT id, name, is_active, is_direksi FROM divisions WHERE id = @id AND deleted_at IS NULL FOR UPDATE;
 
 -- name: CountActiveDivisionUsers :one
 SELECT count(*)::int FROM users WHERE division_id = @id::bigint AND is_active;

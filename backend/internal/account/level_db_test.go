@@ -16,17 +16,19 @@ func TestAturanLevelAkun(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
 	mk := f.marketing
+	commerce := testdb.Division(t, f.pool, "Commerce", true)
 	direksi := testdb.User(t, f.pool, "direksi.a", "direksi", 0, true)
+	direksiDiv := testdb.DireksiDivision(t, f.pool)
 	admin2 := testdb.User(t, f.pool, "admin.b", "admin", 0, true)
 	manajer := testdb.User(t, f.pool, "manajer.a", "manager", mk, true)
 	manajer2 := testdb.User(t, f.pool, "manajer.b", "manager", mk, true)
 	spv := testdb.User(t, f.pool, "spv.a", "spv", mk, true)
 	staf := testdb.User(t, f.pool, "staf.a", "staff", mk, true)
 	ai := testdb.User(t, f.pool, "cocom", "manager", mk, true)
-	if _, err := f.pool.Exec(ctx, `UPDATE users SET is_service = true, division_id = NULL WHERE id = $1`, ai); err != nil {
+	if _, err := f.pool.Exec(ctx, `UPDATE users SET is_service = true WHERE id = $1`, ai); err != nil {
 		t.Fatal(err)
 	}
-	asDireksi := Actor{ID: direksi, Role: access.RoleDireksi}
+	asDireksi := Actor{ID: direksi, Role: access.RoleDireksi, Division: &direksiDiv}
 	asAdmin := f.actor()
 	asManajer := Actor{ID: manajer, Role: access.RoleManager, Division: &mk}
 	asAI := Actor{ID: ai, Role: access.RoleManager, Service: true}
@@ -85,9 +87,16 @@ func TestAturanLevelAkun(t *testing.T) {
 	if err := create(asDireksi, "direksi.b", access.RoleDireksi); err != nil {
 		t.Errorf("Direksi membuat Direksi: %v", err)
 	}
-	// Divisi mengikuti peran: Direksi tanpa divisi walau form mengirimnya; SPV tanpa divisi ditolak.
-	if n := scalar[int](t, f.pool, `SELECT count(*) FROM users WHERE username = 'direksi.b' AND division_id IS NULL`); n != 1 {
-		t.Errorf("Direksi baru masih berdivisi")
+	// Divisi mengikuti peran (revisi 73): Direksi selalu di divisi Direksi walau form mengirim divisi lain; SPV tanpa
+	// divisi ditolak; Staf tidak bisa dimasukkan ke divisi Direksi.
+	if n := scalar[int](t, f.pool, `SELECT count(*) FROM users WHERE username = 'direksi.b' AND division_id = $1`, direksiDiv); n != 1 {
+		t.Errorf("Direksi baru tidak di divisi Direksi")
+	}
+	_, err0 := f.svc.Create(ctx, asDireksi, CreateInput{Name: "Staf D", Username: "staf.d", Role: access.RoleStaff,
+		Password: "sementara1", Division: &direksiDiv})
+	var ve0 *ValidationError
+	if !errors.As(err0, &ve0) || ve0.Field != "division_id" {
+		t.Errorf("Staf di divisi Direksi: %v", err0)
 	}
 	_, err := f.svc.Create(ctx, asManajer, CreateInput{Name: "SPV C", Username: "spv.c", Role: access.RoleSPV, Password: "sementara1"})
 	var ve *ValidationError
@@ -112,8 +121,8 @@ func TestAturanLevelAkun(t *testing.T) {
 	if err := f.svc.SetService(ctx, asManajer, spv, true, ServiceOff{}); err != nil {
 		t.Fatalf("Manajer menyalakan penanda SPV: %v", err)
 	}
-	if n := scalar[int](t, f.pool, `SELECT count(*) FROM users WHERE id = $1 AND is_service AND role = 'manager' AND division_id IS NULL`, spv); n != 1 {
-		t.Errorf("akun layanan baru masih berdivisi atau bukan Manajer")
+	if n := scalar[int](t, f.pool, `SELECT count(*) FROM users WHERE id = $1 AND is_service AND role = 'manager' AND division_id = $2`, spv, commerce); n != 1 {
+		t.Errorf("akun layanan baru tidak di Commerce atau bukan Manajer")
 	}
 	if err := f.svc.SetService(ctx, asManajer, spv, false, ServiceOff{Role: access.RoleManager, Division: &mk}); !errors.Is(err, ErrRoleNotAllowed) {
 		t.Errorf("Manajer mematikan penanda menjadi Manajer: %v", err)

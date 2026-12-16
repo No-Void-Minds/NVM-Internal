@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,12 +14,13 @@ import (
 	"testing"
 )
 
-// taskTeam berisi Manajer, Admin, Staf PIC, dan Staf lain yang sudah login. Staf lain sengaja satu divisi
-// dengan PIC supaya penolakan 403 terbukti datang dari aturan PIC, bukan dari beda divisi.
+// taskTeam berisi Manajer, Admin, akun layanan, Staf PIC, dan Staf lain yang sudah login. Staf lain sengaja satu
+// divisi dengan PIC supaya penolakan 403 terbukti datang dari aturan PIC, bukan dari beda divisi. Sejak revisi 73
+// Admin ikut menulis, jadi pembaca saja diwakili akun layanan.
 type taskTeam struct {
 	liveServer
-	manager, admin, pic, other *http.Client
-	picID                      int64
+	manager, admin, service, pic, other *http.Client
+	picID                               int64
 }
 
 func newTaskTeam(t *testing.T) taskTeam {
@@ -28,10 +30,15 @@ func newTaskTeam(t *testing.T) taskTeam {
 	testdb.User(t, s.pool, "admin.a", "admin", s.division, true)
 	picID := testdb.User(t, s.pool, "staf.a", "staff", s.division, true)
 	testdb.User(t, s.pool, "staf.b", "staff", s.division, true)
+	serviceID := testdb.User(t, s.pool, "cocom.a", "manager", s.division, true)
+	if _, err := s.pool.Exec(context.Background(), `UPDATE users SET is_service = true WHERE id = $1`, serviceID); err != nil {
+		t.Fatal(err)
+	}
 	return taskTeam{
 		liveServer: s,
 		manager:    s.login(t, "manajer.a", testdb.Password),
 		admin:      s.login(t, "admin.a", testdb.Password),
+		service:    s.login(t, "cocom.a", testdb.Password),
 		pic:        s.login(t, "staf.a", testdb.Password),
 		other:      s.login(t, "staf.b", testdb.Password),
 		picID:      picID,
@@ -112,7 +119,7 @@ func (tm taskTeam) move(t *testing.T, c *http.Client, id string, version int32, 
 	return tm.sendJSON(t, c, http.MethodPost, "/api/tasks/"+id+"/move", body, &out), out
 }
 
-// AC-04 bagian task: Staf tidak bisa membuat, mengubah, menghapus, atau menutup task, dan Admin tidak
+// AC-04 bagian task: Staf tidak bisa membuat, mengubah, menghapus, atau menutup task, dan akun layanan tidak
 // bisa menyentuh task sama sekali, walaupun dipanggil langsung ke API.
 func TestTaskActionsRejectedByRole(t *testing.T) {
 	tm := newTaskTeam(t)
@@ -134,12 +141,12 @@ func TestTaskActionsRejectedByRole(t *testing.T) {
 		{"Staf lain", tm.other, http.MethodPut, path + "/labels", labels},
 		{"Staf lain", tm.other, http.MethodPost, path + "/deliverable-links", deliverable},
 		{"Staf lain", tm.other, http.MethodPost, path + "/move", start},
-		{"Admin", tm.admin, http.MethodPost, "/api/tasks", create},
-		{"Admin", tm.admin, http.MethodPut, path, update},
-		{"Admin", tm.admin, http.MethodDelete, path + "?version=1", ""},
-		{"Admin", tm.admin, http.MethodPut, path + "/labels", labels},
-		{"Admin", tm.admin, http.MethodPost, path + "/deliverable-links", deliverable},
-		{"Admin", tm.admin, http.MethodPost, path + "/move", start},
+		{"akun layanan", tm.service, http.MethodPost, "/api/tasks", create},
+		{"akun layanan", tm.service, http.MethodPut, path, update},
+		{"akun layanan", tm.service, http.MethodDelete, path + "?version=1", ""},
+		{"akun layanan", tm.service, http.MethodPut, path + "/labels", labels},
+		{"akun layanan", tm.service, http.MethodPost, path + "/deliverable-links", deliverable},
+		{"akun layanan", tm.service, http.MethodPost, path + "/move", start},
 	}
 	for _, c := range calls {
 		if got := tm.call(t, c.c, c.method, c.path, c.body); got != http.StatusForbidden {
@@ -288,7 +295,8 @@ func TestBoardOffersOnlyAllowedMoves(t *testing.T) {
 		{"Staf PIC", tm.pic, []string{"on_progress"}},
 		{"Manajer", tm.manager, []string{"on_progress"}},
 		{"Staf lain", tm.other, nil},
-		{"Admin", tm.admin, nil},
+		{"akun layanan", tm.service, nil},
+		{"Admin", tm.admin, []string{"on_progress"}},
 	}
 	for _, c := range cases {
 		if got := moveTo(c.c); !slices.Equal(got, c.want) {
@@ -440,7 +448,8 @@ func TestUploadAttachmentOverHTTP(t *testing.T) {
 		{"PIC deliverable", tm.pic, "deliverable", "hasil.pdf", pdf, http.StatusCreated},
 		{"PIC brief", tm.pic, "brief", "brief.pdf", pdf, http.StatusForbidden},
 		{"Staf lain deliverable", tm.other, "deliverable", "hasil.pdf", pdf, http.StatusForbidden},
-		{"Admin brief", tm.admin, "brief", "brief.pdf", pdf, http.StatusForbidden},
+		{"akun layanan brief", tm.service, "brief", "brief.pdf", pdf, http.StatusForbidden},
+		{"Admin brief", tm.admin, "brief", "brief-admin.pdf", pdf, http.StatusCreated},
 		{"jenis tidak dikenal", tm.manager, "foto", "brief.pdf", pdf, http.StatusBadRequest},
 		{"EXE diganti nama jadi PDF", tm.manager, "brief", "invoice.pdf", exe, http.StatusUnsupportedMediaType},
 		{"ekstensi EXE", tm.manager, "brief", "setup.exe", exe, http.StatusUnsupportedMediaType},
@@ -455,7 +464,7 @@ func TestUploadAttachmentOverHTTP(t *testing.T) {
 	if err := tm.pool.QueryRow(t.Context(), `SELECT count(*) FROM task_attachments WHERE task_id = $1`, id).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
-	if n != 2 {
+	if n != 3 {
 		t.Fatalf("lampiran tersimpan %d, mau 2 (hanya yang diterima)", n)
 	}
 }
@@ -533,5 +542,32 @@ func TestDownloadAndDeleteAttachmentOverHTTP(t *testing.T) {
 	}
 	if code := tm.call(t, tm.manager, http.MethodGet, path, ""); code != http.StatusNotFound {
 		t.Fatalf("unduh setelah dihapus: status %d, mau 404", code)
+	}
+}
+
+// Revisi 73 keputusan 1: Admin membuat (wajib memilih divisi), mengubah, memindah, dan menghapus task divisi mana pun.
+func TestAdminMenulisTask(t *testing.T) {
+	tm := newTaskTeam(t)
+	body := fmt.Sprintf(`{"title":"Dari Admin","urgency":"low","pic_ids":[%d]}`, tm.picID)
+	if code := tm.call(t, tm.admin, http.MethodPost, "/api/tasks", body); code != http.StatusBadRequest {
+		t.Errorf("Admin tanpa divisi: %d, mau 400", code)
+	}
+	body = fmt.Sprintf(`{"title":"Dari Admin","urgency":"low","pic_ids":[%d],"division_id":%d}`, tm.picID, tm.division)
+	var out struct {
+		ID string `json:"id"`
+	}
+	if code := tm.sendJSON(t, tm.admin, http.MethodPost, "/api/tasks", body, &out); code != http.StatusCreated {
+		t.Fatalf("Admin membuat task: %d, mau 201", code)
+	}
+	path := "/api/tasks/" + out.ID
+	update := fmt.Sprintf(`{"version":1,"title":"Diubah Admin","urgency":"low","pic_ids":[%d]}`, tm.picID)
+	if code := tm.call(t, tm.admin, http.MethodPut, path, update); code != http.StatusOK {
+		t.Errorf("Admin mengubah: %d", code)
+	}
+	if code, _ := tm.move(t, tm.admin, out.ID, 2, "on_progress"); code != http.StatusOK {
+		t.Errorf("Admin memindah: %d", code)
+	}
+	if code := tm.call(t, tm.admin, http.MethodDelete, path+"?version=3", ""); code != http.StatusNoContent {
+		t.Errorf("Admin menghapus: %d", code)
 	}
 }

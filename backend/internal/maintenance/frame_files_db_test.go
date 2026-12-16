@@ -30,7 +30,7 @@ func TestBingkaiBergambar(t *testing.T) {
 	div := testdb.Division(t, pool, "Marketing", true)
 	// Uji ini soal berkas di Hub, yang sejak revisi 68 hanya ditulis Direksi.
 	actorID := testdb.User(t, pool, "nala", "staff", div, true)
-	actor := whiteboard.Actor{ID: actorID, Sub: access.Subject{ID: actorID, Role: access.RoleDireksi}}
+	actor := whiteboard.Actor{ID: actorID, Sub: access.Subject{ID: actorID, Role: access.RoleAdmin}}
 	store, err := storage.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

@@ -40,11 +40,11 @@ WHERE id = @id;
 UPDATE access_requests SET status = @status, ended_by = sqlc.narg(actor_id), ended_at = now() WHERE id = @id;
 
 -- name: AccessApprovers :many
--- Manajer manusia aktif divisi itu; bila tidak ada, Direksi aktif (jawaban e3, sama dengan N0 nomor 3).
+-- Manajer manusia aktif divisi itu; bila tidak ada, Admin manusia aktif (revisi 73 jawaban c7, menggantikan Direksi).
 SELECT u.id FROM users u
 WHERE u.is_active AND NOT u.is_service AND u.deleted_at IS NULL
   AND ((u.role = 'manager' AND u.division_id = @division_id::bigint)
-       OR (u.role = 'direksi' AND NOT EXISTS (SELECT 1 FROM users m WHERE m.is_active AND NOT m.is_service
+       OR (u.role = 'admin' AND NOT EXISTS (SELECT 1 FROM users m WHERE m.is_active AND NOT m.is_service
              AND m.deleted_at IS NULL AND m.role = 'manager' AND m.division_id = @division_id::bigint)));
 
 -- name: ListAccessRequests :many
@@ -78,7 +78,7 @@ ORDER BY r.kind, r.created_at DESC;
 SELECT u.name, u.role::text AS role FROM users u
 WHERE u.is_active AND NOT u.is_service AND u.deleted_at IS NULL
   AND ((u.role = 'manager' AND u.division_id = @division_id::bigint)
-       OR (u.role = 'direksi' AND NOT EXISTS (SELECT 1 FROM users m WHERE m.is_active AND NOT m.is_service
+       OR (u.role = 'admin' AND NOT EXISTS (SELECT 1 FROM users m WHERE m.is_active AND NOT m.is_service
              AND m.deleted_at IS NULL AND m.role = 'manager' AND m.division_id = @division_id::bigint)))
 ORDER BY u.role, lower(u.name);
 

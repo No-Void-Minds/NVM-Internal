@@ -117,6 +117,8 @@ async function activate(d: DivisionItem) {
 
 function actionsFor(d: DivisionItem): MenuItem[] {
   const items: MenuItem[] = [{ label: 'Ganti nama', action: () => openForm(d) }]
+  // Revisi 73 jawaban c11: divisi Direksi hanya bisa diganti namanya; server juga menolak menonaktifkan dan menghapus.
+  if (d.is_direksi) return items
   if (d.is_active) {
     items.push({
       label: 'Nonaktifkan',
@@ -223,7 +225,9 @@ const buttonSecondary =
       <li v-for="d in divisions" :key="d.id" class="flex items-center gap-3 px-4 py-2">
         <div class="min-w-0 flex-1">
           <p class="font-medium">{{ d.name }}</p>
-          <p class="text-sm text-ink-muted">{{ d.active_users }} pengguna aktif</p>
+          <p class="text-sm text-ink-muted">
+            {{ d.active_users }} pengguna aktif<template v-if="d.is_direksi">. Khusus akun Direksi.</template>
+          </p>
         </div>
         <span
           class="rounded-chip px-2 py-0.5 text-sm font-medium"

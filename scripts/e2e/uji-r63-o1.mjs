@@ -41,7 +41,8 @@ try {
   const me = {};
   for (const r of Object.keys(A)) me[r] = (await A[r].call("GET", "/auth/me")).body.user;
   const d = me.direksi;
-  expect(d.role === "direksi" && d.division_id === null && !("module_role" in d) && d.modify_all === true, "me Direksi", JSON.stringify(d));
+  // Revisi 73: Direksi di divisi Direksi dan hanya mengubah divisinya sendiri.
+  expect(d.role === "direksi" && d.division_name === "Direksi" && !("module_role" in d) && d.modify_all === false, "me Direksi", JSON.stringify(d));
   expect(same(d.assignable_roles, ["direksi", "admin", "manager", "spv", "staff"]), "Direksi memberi semua peran", d.assignable_roles);
   expect(me.admin.division_id === null && same(me.admin.assignable_roles, ["manager", "spv", "staff"]), "me Admin", JSON.stringify(me.admin));
   expect(same(me.manajer.assignable_roles, ["spv", "staff"]) && me.manajer.division_id !== null, "me Manajer", JSON.stringify(me.manajer));
@@ -93,9 +94,11 @@ try {
     const own = rowOf(p, d.username).first();
     await own.waitFor({ timeout: 10000 });
     const ownText = await own.textContent();
-    // Sejak O5 "Tanpa divisi" menjadi kepala kelompok, bukan isi baris.
+    // Sejak O5 "Tanpa divisi" menjadi kepala kelompok, bukan isi baris. Revisi 73: Direksi di kelompok divisi Direksi,
+    // "Tanpa divisi" tinggal untuk Admin.
     const group = p.locator('[data-group="none"]').filter({ visible: true }).first();
-    expect(ownText.includes("Direksi") && (await group.getByText(d.username).count()) > 0, `${W} baris Direksi di kelompok Tanpa divisi`, ownText);
+    expect(ownText.includes("Direksi") && (await group.getByText(d.username).count()) === 0, `${W} baris Direksi di luar Tanpa divisi`, ownText);
+    expect((await group.getByText(me.admin.username).count()) > 0, `${W} Admin di kelompok Tanpa divisi`, "tidak ada");
     expect((await own.getByRole("button", { name: /Aksi/ }).count()) === 0, `${W} baris sendiri tanpa menu`, "menu tampil");
     const muted = group.getByTestId("user-group-head").locator("span").last();
     const ratio = await contrastOf(muted);
@@ -110,7 +113,7 @@ try {
     const values = await radios.evaluateAll((els) => els.map((e) => e.value));
     expect(same(values, ["direksi", "admin", "manager", "spv", "staff"]), `${W} pilihan peran Direksi`, values);
     await p.locator("label", { has: p.locator("input[value=direksi]") }).click();
-    expect((await p.locator("input[name=user-division]").count()) === 0 && (await p.getByText("Direksi tidak terikat divisi.").isVisible()), `${W} Direksi tanpa divisi di form`, "pilihan divisi tampil");
+    expect((await p.locator("input[name=user-division]").count()) === 0 && (await p.getByText("Akun Direksi masuk divisi Direksi.").isVisible()), `${W} Direksi tanpa pilihan divisi di form`, "pilihan divisi tampil");
     await p.locator("label", { has: p.locator("input[value=spv]") }).click();
     expect((await p.locator("input[name=user-division]").count()) > 0, `${W} SPV memilih divisi`, "pilihan divisi tidak tampil");
     l = await layout(p);
@@ -118,7 +121,8 @@ try {
     await p.keyboard.press("Escape");
     await p.goto(BASE + "/status");
     await p.waitForLoadState("networkidle");
-    expect((await p.getByRole("heading", { level: 1 }).first().textContent()).includes("Status"), `${W} Direksi membuka Status`, p.url());
+    // Revisi 73 (keputusan c6): Status hanya untuk Admin manusia.
+    expect((await p.getByText("Halaman tidak ditemukan").count()) > 0, `${W} Status tertutup untuk Direksi`, p.url());
     await dc.close();
 
     // 5. Admin: tiga peran, Direksi dan Admin tanpa menu.

@@ -97,7 +97,7 @@ func TestNotifikasiOtomatis(t *testing.T) {
 	checkAll()
 	move(f.stafA, Ready, "", nil)
 	want("Ready", "task_ready", id, map[int64]int{
-		f.manager.ID: 1, f.spv.ID: 1, spvOff: 0, f.direksi.ID: 0, f.mgrKr.ID: 0, f.stafA.ID: 0, f.stafC.ID: 0, sub.ID: 0,
+		f.manager.ID: 1, f.spv.ID: 1, spvOff: 0, f.pusat.ID: 0, f.mgrKr.ID: 0, f.stafA.ID: 0, f.stafC.ID: 0, sub.ID: 0,
 	})
 	if n := count(f.stafA.ID, "task_revision", id) + count(f.stafA.ID, "task_completed", id); n != 0 {
 		t.Errorf("Requested ke On Progress dan Ready tidak boleh mengirim revisi atau Completed: %d", n)

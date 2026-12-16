@@ -27,38 +27,41 @@ WHERE ($1::timestamptz IS NULL OR a.occurred_at >= $1::timestamptz)
   AND ($2::timestamptz IS NULL OR a.occurred_at < $2::timestamptz)
   AND ($3::bigint IS NULL OR a.user_id = $3::bigint)
   AND (cardinality($4::text[]) = 0 OR a.action = ANY($4::text[]))
+  -- Revisi 73 (jawaban c5): Direksi tanpa kategori Aktivitas, supaya larangan Aktivitas tidak bocor lewat audit.
+  AND NOT a.action = ANY($5::text[])
   -- Divisi pelaku saat ini (O5); "Tanpa divisi" juga mencakup baris tanpa pelaku (Sistem, login gagal).
-  AND ($5::bigint IS NULL OR actor.division_id = $5::bigint)
-  AND (NOT $6::boolean OR actor.division_id IS NULL)
+  AND ($6::bigint IS NULL OR actor.division_id = $6::bigint)
+  AND (NOT $7::boolean OR actor.division_id IS NULL)
   -- Revisi 68 (jawaban e5): Manajer hanya melihat kejadian yang pelakunya anggota divisinya atau datanya milik
   -- divisinya, termasuk permintaan akses ke atau dari divisinya.
-  AND ($7::bigint IS NULL
-       OR actor.division_id = $7::bigint
+  AND ($8::bigint IS NULL
+       OR actor.division_id = $8::bigint
        OR (a.entity = 'task' AND EXISTS (SELECT 1 FROM tasks t
-             WHERE t.id = a.entity_id AND t.division_id = $7::bigint))
-       OR (a.entity = 'user' AND target_user.division_id = $7::bigint)
-       OR (a.entity = 'division' AND a.entity_id = $7::bigint::text)
-       OR (a.entity = 'label' AND target_label.division_id = $7::bigint)
+             WHERE t.id = a.entity_id AND t.division_id = $8::bigint))
+       OR (a.entity = 'user' AND target_user.division_id = $8::bigint)
+       OR (a.entity = 'division' AND a.entity_id = $8::bigint::text)
+       OR (a.entity = 'label' AND target_label.division_id = $8::bigint)
        OR (a.entity = 'timeline_event' AND EXISTS (SELECT 1 FROM timeline_events e
-             WHERE e.id::text = a.entity_id AND e.division_id = $7::bigint))
+             WHERE e.id::text = a.entity_id AND e.division_id = $8::bigint))
        OR (a.entity = 'timeline_note' AND EXISTS (SELECT 1 FROM timeline_notes n
-             WHERE n.id::text = a.entity_id AND n.division_id = $7::bigint))
+             WHERE n.id::text = a.entity_id AND n.division_id = $8::bigint))
        OR (a.entity = 'access' AND EXISTS (SELECT 1 FROM access_requests r WHERE r.id::text = a.entity_id
-             AND $7::bigint IN (r.division_id, r.requester_division_id))))
+             AND $8::bigint IN (r.division_id, r.requester_division_id))))
 ORDER BY a.occurred_at DESC, a.id DESC
-LIMIT $9::int OFFSET $8::int
+LIMIT $10::int OFFSET $9::int
 `
 
 type ListAuditLogsParams struct {
-	FromTime      pgtype.Timestamptz
-	ToTime        pgtype.Timestamptz
-	ActorID       pgtype.Int8
-	Actions       []string
-	DivisionID    pgtype.Int8
-	NoDivision    bool
-	ScopeDivision pgtype.Int8
-	RowOffset     int32
-	RowLimit      int32
+	FromTime       pgtype.Timestamptz
+	ToTime         pgtype.Timestamptz
+	ActorID        pgtype.Int8
+	Actions        []string
+	ExcludeActions []string
+	DivisionID     pgtype.Int8
+	NoDivision     bool
+	ScopeDivision  pgtype.Int8
+	RowOffset      int32
+	RowLimit       int32
 }
 
 type ListAuditLogsRow struct {
@@ -86,6 +89,7 @@ func (q *Queries) ListAuditLogs(ctx context.Context, arg ListAuditLogsParams) ([
 		arg.ToTime,
 		arg.ActorID,
 		arg.Actions,
+		arg.ExcludeActions,
 		arg.DivisionID,
 		arg.NoDivision,
 		arg.ScopeDivision,

@@ -29,7 +29,7 @@ func (s *Server) viewer(c *gin.Context) access.Subject {
 	}
 	u := currentUser(c)
 	sub := subjectOf(u)
-	if !access.SeesAll(sub) {
+	if !access.SeesEverything(sub) {
 		sub.Grants = s.sessionGrants(u)
 	}
 	c.Set(viewerKey, sub)
@@ -118,7 +118,8 @@ func (s *Server) visibleDivision(c *gin.Context, k access.Kind) (*int64, bool) {
 	}
 	sub := s.viewer(c)
 	if division == nil {
-		if access.SeesAll(sub) {
+		// Direksi tidak punya tampilan semua divisi di Timeline (revisi 73 keputusan 5): bawaannya divisi Direksi.
+		if access.SeesAll(sub, k) && !(k == access.KindTimeline && access.IsDireksi(sub)) {
 			return nil, true
 		}
 		return sub.Division, true

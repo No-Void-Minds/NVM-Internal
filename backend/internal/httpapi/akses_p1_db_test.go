@@ -40,7 +40,7 @@ func newAksesTeam(t *testing.T) aksesTeam {
 	tm.adminID = testdb.User(t, s.pool, "admin.x", "admin", 0, true)
 	tm.cocomID = testdb.User(t, s.pool, "cocom", "manager", s.division, true)
 	if _, err := s.pool.Exec(context.Background(),
-		`UPDATE users SET is_service = true, division_id = NULL WHERE id = $1`, tm.cocomID); err != nil {
+		`UPDATE users SET is_service = true WHERE id = $1`, tm.cocomID); err != nil {
 		t.Fatal(err)
 	}
 	tm.stafA = s.login(t, "staf.a", testdb.Password)
@@ -355,9 +355,9 @@ func (tm aksesTeam) homeOf(t *testing.T, c *http.Client, division int64) (string
 
 func TestAksesP1Whiteboard(t *testing.T) {
 	tm := newAksesTeam(t)
-	// Direksi membuka Hub lebih dulu, jadi papan divisi dibuat.
-	if code := tm.call(t, tm.direksi, http.MethodGet, "/api/whiteboard/boards/root", ""); code != http.StatusOK {
-		t.Fatalf("direksi Hub: %d", code)
+	// Admin membuka Hub lebih dulu, jadi papan divisi dibuat (revisi 73: Hub hanya Admin).
+	if code := tm.call(t, tm.admin, http.MethodGet, "/api/whiteboard/boards/root", ""); code != http.StatusOK {
+		t.Fatalf("admin Hub: %d", code)
 	}
 	var homeA, homeB string
 	if err := tm.pool.QueryRow(context.Background(), `SELECT id::text FROM wb_boards WHERE is_division_home AND division_id = $1`,

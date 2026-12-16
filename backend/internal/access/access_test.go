@@ -78,12 +78,13 @@ func TestKelolaAkunSemuaPasangan(t *testing.T) {
 
 func TestHalamanPerPeran(t *testing.T) {
 	want := map[string][3]bool{ // audit, status, divisi
-		"direksi": {true, true, true},
+		"direksi": {true, false, true},
 		"admin":   {true, true, true},
 		"manajer": {true, false, true},
 		"spv":     {false, false, false},
 		"staf":    {false, false, false},
-		"ai":      {true, true, false},
+		// Revisi 73 jawaban c6: Status hanya Admin manusia.
+		"ai": {true, false, false},
 	}
 	for _, p := range people {
 		s := Subject{ID: 1, Role: p.role, Service: p.service}
@@ -94,29 +95,41 @@ func TestHalamanPerPeran(t *testing.T) {
 	}
 }
 
+// subjectFor: pelaku di divisi 1 (Manajer, SPV, Staf, dan AI di Commerce), Direksi di divisi Direksi (9), Admin
+// tanpa divisi (revisi 73).
+func subjectFor(name string, role Role, service bool) Subject {
+	d1, dir := int64(1), int64(9)
+	s := Subject{ID: 1, Role: role, Service: service}
+	switch {
+	case role == RoleDireksi:
+		s.Division = &dir
+	case role != RoleAdmin:
+		s.Division = &d1
+	}
+	return s
+}
+
 func TestUbahPerDivisi(t *testing.T) {
-	d1, d2 := int64(1), int64(2)
+	d1, d2, dir := int64(1), int64(2), int64(9)
 	type rel struct {
 		name string
 		div  *int64
 	}
-	rels := []rel{{"sama", &d1}, {"lain", &d2}, {"bersama", nil}}
-	// Pelaku Manajer, SPV, dan Staf di divisi 1; Direksi, Admin, dan AI tanpa divisi. Revisi 68: data bersama (Hub)
-	// hanya Direksi, akun layanan hanya melihat.
+	rels := []rel{{"sama", &d1}, {"lain", &d2}, {"direksi", &dir}, {"bersama", nil}}
+	// Revisi 73: Admin mengubah semua divisi dan Hub; Direksi hanya divisi Direksi; akun layanan hanya melihat.
 	modify := map[string]bool{
-		"direksi,sama": true, "direksi,lain": true, "direksi,bersama": true,
-		"manajer,sama": true, "spv,sama": true, "staf,sama": true,
+		"admin,sama": true, "admin,lain": true, "admin,direksi": true, "admin,bersama": true,
+		"direksi,direksi": true,
+		"manajer,sama":    true, "spv,sama": true, "staf,sama": true,
 	}
 	lead := map[string]bool{
-		"direksi,sama": true, "direksi,lain": true,
-		"manajer,sama": true, "spv,sama": true,
+		"admin,sama": true, "admin,lain": true, "admin,direksi": true,
+		"direksi,direksi": true,
+		"manajer,sama":    true, "spv,sama": true,
 	}
 	for _, p := range people {
-		s := Subject{ID: 1, Role: p.role, Service: p.service}
-		if p.role.HasDivision() && !p.service {
-			s.Division = &d1
-		}
-		if ReadOnly(s) != (p.name == "admin" || p.name == "ai") {
+		s := subjectFor(p.name, p.role, p.service)
+		if ReadOnly(s) != (p.name == "ai") {
 			t.Errorf("hanya lihat %s salah", p.name)
 		}
 		for _, r := range rels {
@@ -131,33 +144,63 @@ func TestUbahPerDivisi(t *testing.T) {
 			}
 		}
 	}
+	if all, _ := ModifyScope(subjectFor("admin", RoleAdmin, false)); !all {
+		t.Error("Admin harus mengubah semua divisi")
+	}
+	if all, ids := ModifyScope(subjectFor("direksi", RoleDireksi, false)); all || len(ids) != 1 || ids[0] != dir {
+		t.Errorf("Direksi mengubah %v %v, mau hanya divisi Direksi", all, ids)
+	}
 }
 
 func TestPeranBerdivisi(t *testing.T) {
-	if !RoleManager.HasDivision() || RoleDireksi.HasDivision() || RoleAdmin.HasDivision() || Role("bos").Valid() {
+	if !RoleManager.HasDivision() || !RoleDireksi.HasDivision() || RoleAdmin.HasDivision() || Role("bos").Valid() {
 		t.Fatal("HasDivision atau Valid salah")
 	}
 }
 
 func TestLihatPerDivisi(t *testing.T) {
-	d1, d2, d3 := int64(1), int64(2), int64(3)
+	d1, d2, d3, dir := int64(1), int64(2), int64(3), int64(9)
 	now := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
 	grants := []Grant{
 		{Kind: KindTask, Division: d2, Until: now.Add(time.Hour)},
 		{Kind: KindWhiteboard, Division: d2, Until: now.Add(-time.Second)},
 	}
 	for _, p := range people {
-		s := Subject{ID: 1, Role: p.role, Service: p.service, Grants: grants}
-		if p.role.HasDivision() && !p.service {
-			s.Division = &d1
+		s := subjectFor(p.name, p.role, p.service)
+		s.Grants = grants
+		everything := p.name == "admin" || p.name == "ai"
+		if SeesEverything(s) != everything || CanSeeHub(s) != everything {
+			t.Errorf("%s: semua jenis %v, Hub %v", p.name, SeesEverything(s), CanSeeHub(s))
 		}
-		all := p.name == "direksi" || p.name == "admin" || p.name == "ai"
-		if SeesAll(s) != all || CanSeeHub(s) != all {
-			t.Errorf("%s: semua %v", p.name, SeesAll(s))
-		}
-		if all {
-			if !CanSee(s, KindArsip, d3, now) || CanAskAccess(s) {
+		if everything {
+			if !CanSee(s, KindArsip, d3, now) || !CanSee(s, KindAktivitas, dir, now) || CanAskAccess(s) {
 				t.Errorf("%s harus melihat semua tanpa meminta", p.name)
+			}
+			continue
+		}
+		if p.name == "direksi" {
+			// Revisi 73: Task, Arsip, Timeline semua divisi; Aktivitas tidak sama sekali; Whiteboard hanya divisinya.
+			for _, c := range []struct {
+				k    Kind
+				div  int64
+				want bool
+			}{
+				{KindTask, d3, true}, {KindArsip, d3, true}, {KindTimeline, d3, true}, {KindTimeline, dir, true},
+				{KindAktivitas, d3, false}, {KindAktivitas, dir, false},
+				{KindWhiteboard, d3, false}, {KindWhiteboard, dir, true},
+			} {
+				if got := CanSee(s, c.k, c.div, now); got != c.want {
+					t.Errorf("direksi %s divisi %d: %v, mau %v", c.k, c.div, got, c.want)
+				}
+			}
+			if all, ids := VisibleDivisions(s, KindAktivitas, now); all || len(ids) != 0 {
+				t.Errorf("direksi Aktivitas terlihat %v %v", all, ids)
+			}
+			if all, ids := VisibleDivisions(s, KindWhiteboard, now); all || len(ids) != 1 || ids[0] != dir {
+				t.Errorf("direksi Whiteboard terlihat %v %v", all, ids)
+			}
+			if CanAskAccess(s) || CanApproveAccess(s, d1) || CanApproveAny(s) {
+				t.Error("Direksi tidak meminta dan tidak menyetujui akses")
 			}
 			continue
 		}
@@ -171,6 +214,7 @@ func TestLihatPerDivisi(t *testing.T) {
 			{KindArsip, d2, false},      // jenis lain
 			{KindWhiteboard, d2, false}, // izin habis
 			{KindTask, d3, false},
+			{KindTimeline, dir, false}, // jawaban a: Direksi saja tidak terlihat
 		}
 		for _, c := range cases {
 			if got := CanSee(s, c.k, c.div, now); got != c.want {
@@ -190,7 +234,9 @@ func TestLihatPerDivisi(t *testing.T) {
 			t.Errorf("%s: hak menyetujui salah", p.name)
 		}
 	}
-	if !CanApproveAccess(Subject{Role: RoleDireksi}, d3) || CanApproveAccess(Subject{Role: RoleManager, Service: true}, d3) {
-		t.Error("Direksi harus boleh menyetujui, akun layanan tidak")
+	// Revisi 73 jawaban c7: Admin penyetuju cadangan, bukan Direksi.
+	if !CanApproveAccess(Subject{Role: RoleAdmin}, d3) || !CanApproveAny(Subject{Role: RoleAdmin}) ||
+		CanApproveAccess(Subject{Role: RoleManager, Service: true}, d3) {
+		t.Error("Admin harus boleh menyetujui, akun layanan tidak")
 	}
 }

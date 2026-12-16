@@ -12,9 +12,9 @@ import (
 	"nvm-internal/internal/db/sqlc"
 )
 
-// Revisi 63 O4 (docs/organisasi.md bagian 3): semua orang melihat semua papan. Papan bersama (Hub NVM dan papan
-// yang dibuat langsung di Hub, division_id NULL) diubah semua kecuali Admin; papan divisi dan isinya diubah anggota
-// divisinya, Direksi, dan akun layanan. Aturannya access.CanModify, jadi sama dengan modul lain.
+// Revisi 63 O4, 68, dan 73 (docs/direksi.md bagian 3): papan bersama (Hub NVM dan papan yang dibuat langsung di Hub,
+// division_id NULL) diubah Admin; papan divisi dan isinya diubah anggota divisinya dan Admin. Papan Direksi adalah
+// papan divisi Direksi. Akun layanan hanya melihat. Aturannya access.CanModify, jadi sama dengan modul lain.
 
 // ForbiddenError: pelaku boleh melihat papan tetapi tidak mengubahnya. Message ditampilkan ke pengguna.
 type ForbiddenError struct{ Message string }
@@ -22,8 +22,8 @@ type ForbiddenError struct{ Message string }
 func (e *ForbiddenError) Error() string { return e.Message }
 
 const (
-	msgAdminReadOnly = "Admin hanya bisa melihat Whiteboard, tidak bisa mengubahnya."
-	msgOtherDivision = "Kamu hanya bisa melihat papan divisi ini."
+	msgServiceReadOnly = "Akun AI hanya bisa melihat Whiteboard, tidak bisa mengubahnya."
+	msgOtherDivision   = "Kamu hanya bisa melihat papan divisi ini."
 )
 
 // ErrHomeFixed: papan divisi selalu ada satu per divisi dan judulnya mengikuti nama divisi.
@@ -31,8 +31,8 @@ var ErrHomeFixed = apperr.Invalid("Papan divisi tidak bisa dihapus, dipindah, at
 
 // ReadOnlyMessage: pesan untuk pesan tulis yang ditolak di hub, sama dengan REST.
 func ReadOnlyMessage(s access.Subject) string {
-	if s.Role == access.RoleAdmin {
-		return msgAdminReadOnly
+	if s.Service {
+		return msgServiceReadOnly
 	}
 	return msgOtherDivision
 }
@@ -78,8 +78,8 @@ func (s *Service) CanWrite(ctx context.Context, a Actor, key string) (bool, erro
 	return err == nil, err
 }
 
-// moderates: menghapus komentar orang lain. Di papan divisi pemimpin divisinya (Manajer dan SPV divisi itu,
-// Direksi, akun layanan); di papan bersama Manajer dan SPV divisi mana pun juga, seperti Manajer sebelum O4.
+// moderates: menghapus komentar orang lain. Di papan divisi pemimpin divisinya (access.CanLead); di papan bersama,
+// yang sejak revisi 73 hanya diubah Admin, Admin.
 func moderates(ctx context.Context, q *sqlc.Queries, a Actor, board pgtype.UUID) (bool, error) {
 	sc, err := q.GetWbBoardScope(ctx, board)
 	if err != nil {
@@ -88,8 +88,7 @@ func moderates(ctx context.Context, q *sqlc.Queries, a Actor, board pgtype.UUID)
 	if d := divisionOf(sc.DivisionID); d != nil {
 		return access.CanLead(a.Sub, *d), nil
 	}
-	r := a.Sub.Role
-	return r == access.RoleDireksi || r == access.RoleManager || r == access.RoleSPV || a.Sub.Service, nil
+	return a.Sub.Role == access.RoleAdmin && !a.Sub.Service, nil
 }
 
 // noHomes menolak aksi hapus dan pindah yang menyentuh papan divisi.

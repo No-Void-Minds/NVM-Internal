@@ -1,8 +1,12 @@
 -- name: GetEligiblePICs :many
 -- PIC hanya akun aktif dengan peran Staf, SPV, atau Manajer (keputusan Sprint 3, revisi 63). Akun layanan ikut
 -- terbaca supaya penugasan lamanya tidak menggagalkan simpan; PIC baru yang akun layanan ditolak service (revisi 68).
-SELECT id, division_id, is_service FROM users
+SELECT id, division_id, is_service, role FROM users
 WHERE id = ANY(@ids::bigint[]) AND is_active AND role IN ('staff', 'spv', 'manager');
+
+-- name: DivisionIsDireksi :one
+-- Revisi 73: task divisi Direksi adalah task "Dari Direksi" (PIC hanya Manajer, tanpa pinjaman).
+SELECT coalesce((SELECT is_direksi FROM divisions WHERE id = @id), false)::bool;
 
 -- name: GetLabelsByIDs :many
 SELECT id, division_id, is_active FROM labels WHERE id = ANY(@ids::bigint[]);
@@ -115,7 +119,15 @@ WHERE NOT t.is_deleted
   -- Revisi 68: papan satu divisi juga memuat task divisi lain yang meminjam PIC dari divisi itu.
   AND (sqlc.narg(division_id)::bigint IS NULL OR t.division_id = sqlc.narg(division_id)::bigint
        OR t.id IN (SELECT b.task_id FROM pic_borrows b WHERE b.division_id = sqlc.narg(division_id)::bigint
-                   AND task_borrowed_into(b.task_id, b.division_id)))
+                   AND task_borrowed_into(b.task_id, b.division_id))
+       -- Revisi 73: task Direksi tampil di papan divisi PIC-nya (tanpa pinjaman), dan aturan lihat di bawah tetap
+       -- membatasinya ke PIC task dan PIC sub task.
+       OR (t.division_id IN (SELECT id FROM divisions WHERE is_direksi)
+           AND t.id IN (SELECT a.task_id FROM task_assignees a JOIN users u ON u.id = a.user_id
+                        WHERE u.division_id = sqlc.narg(division_id)::bigint
+                        UNION
+                        SELECT st.task_id FROM task_subtasks st JOIN subtask_assignees sa ON sa.subtask_id = st.id
+                        JOIN users u ON u.id = sa.user_id WHERE u.division_id = sqlc.narg(division_id)::bigint)))
   -- Revisi 68: aturan lihat (docs/akses.md bagian 3), isi task_visible ditulis sebagai IN tanpa korelasi supaya
   -- tiap subquery dihitung sekali per query; versi per baris membuat papan dua kali lebih lambat di generic plan.
   AND (@see_all::bool OR t.division_id = ANY(@see_divisions::bigint[]) OR t.requested_by = @viewer_id::bigint
@@ -192,7 +204,15 @@ WHERE NOT t.is_deleted AND t.status = 'completed'
   -- Revisi 68: papan satu divisi juga memuat task divisi lain yang meminjam PIC dari divisi itu.
   AND (sqlc.narg(division_id)::bigint IS NULL OR t.division_id = sqlc.narg(division_id)::bigint
        OR t.id IN (SELECT b.task_id FROM pic_borrows b WHERE b.division_id = sqlc.narg(division_id)::bigint
-                   AND task_borrowed_into(b.task_id, b.division_id)))
+                   AND task_borrowed_into(b.task_id, b.division_id))
+       -- Revisi 73: task Direksi tampil di papan divisi PIC-nya (tanpa pinjaman), dan aturan lihat di bawah tetap
+       -- membatasinya ke PIC task dan PIC sub task.
+       OR (t.division_id IN (SELECT id FROM divisions WHERE is_direksi)
+           AND t.id IN (SELECT a.task_id FROM task_assignees a JOIN users u ON u.id = a.user_id
+                        WHERE u.division_id = sqlc.narg(division_id)::bigint
+                        UNION
+                        SELECT st.task_id FROM task_subtasks st JOIN subtask_assignees sa ON sa.subtask_id = st.id
+                        JOIN users u ON u.id = sa.user_id WHERE u.division_id = sqlc.narg(division_id)::bigint)))
   -- Revisi 68: aturan lihat (docs/akses.md bagian 3), isi task_visible ditulis sebagai IN tanpa korelasi supaya
   -- tiap subquery dihitung sekali per query; versi per baris membuat papan dua kali lebih lambat di generic plan.
   AND (@see_all::bool OR t.division_id = ANY(@see_divisions::bigint[]) OR t.requested_by = @viewer_id::bigint

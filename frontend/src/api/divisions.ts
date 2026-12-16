@@ -8,6 +8,8 @@ export type DivisionItem = {
   active_users: number
   // Revisi 66: divisi nonaktif yang boleh dihapus pelaku. Syarat akun dan task diperiksa server saat menghapus.
   can_delete?: boolean
+  // Revisi 73: divisi khusus Direksi, tidak bisa dinonaktifkan atau dihapus.
+  is_direksi: boolean
 }
 
 // Divisi yang dihapus (revisi 66) hanya dipakai halaman Audit log untuk menerjemahkan riwayat; pemilih dan filter

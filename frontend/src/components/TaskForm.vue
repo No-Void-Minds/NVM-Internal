@@ -80,7 +80,7 @@ function onDetailsToggle(e: Event) {
 const progress = ref<{ index: number; total: number; fraction: number } | null>(null)
 const existingBriefs = computed(() => props.task?.attachments.filter((a) => a.kind === 'brief').length ?? 0)
 
-// Revisi 63 O2: divisi task tetap sejak dibuat. Akun berdivisi membuat task di divisinya; Direksi dan AI memilih.
+// Revisi 63 O2: divisi task tetap sejak dibuat. Akun berdivisi membuat task di divisinya; Admin memilih (revisi 73).
 const ownDivision = computed(() => session.user?.division_id ?? null)
 const chosenDivision = ref<number | null>(null)
 const needsDivision = computed(() => !isEdit.value && ownDivision.value === null)
@@ -95,6 +95,12 @@ async function loadDivisions() {
     divisionsError.value = true
   }
 }
+// Revisi 73: task divisi Direksi hanya ke Manajer, langsung aktif tanpa pinjaman (server menolak PIC lain).
+const isDireksiTask = computed(() =>
+  props.task
+    ? props.task.from_direksi
+    : !!divisions.value.find((d) => d.id === taskDivision.value)?.is_direksi,
+)
 const divisionName = computed(
   () =>
     props.task?.division.name ??
@@ -111,7 +117,9 @@ const eligible = computed(() =>
 )
 const inDivision = (u: PicCandidate) => u.division_id === taskDivision.value
 const picCandidates = computed(() =>
-  eligible.value.filter((u) => !u.is_service || picIds.value.includes(u.id)),
+  eligible.value.filter(
+    (u) => picIds.value.includes(u.id) || (!u.is_service && (!isDireksiTask.value || u.role === 'manager')),
+  ),
 )
 // PIC aktif tersimpan dan PIC pinjaman yang menunggu, untuk tanda di chip.
 const activePICs = computed(() => props.task?.assignees.map((a) => a.id) ?? [])
@@ -183,7 +191,8 @@ watch(
       : emptySchedule()
     applySeries.value = true
     chosenDivision.value = null
-    if (needsDivision.value && divisions.value.length === 0) void loadDivisions()
+    // Daftar divisi juga dipakai mengenali task Direksi saat membuat, jadi dimuat untuk semua pembuat.
+    if (!isEdit.value && divisions.value.length === 0) void loadDivisions()
     pending.value = []
     pendingError.value = null
     detailsOpen.value = isEdit.value
@@ -465,14 +474,20 @@ const optionClass =
         :division="taskDivision"
         :active="activePICs"
         :pending="pendingPICs"
+        :no-approval="isDireksiTask"
         subject="task ini"
         class="mt-1"
       />
+      <p v-if="isDireksiTask && picCandidates.length === 0" class="mt-2 text-sm text-danger" role="alert">
+        Belum ada Manajer aktif.
+      </p>
       <p class="mt-2 text-sm text-ink-muted" aria-live="polite">
         {{
-          divisionName
-            ? `Divisi task: ${divisionName}. PIC dari divisi lain baru aktif setelah Manajer divisinya menyetujui.`
-            : 'Pilih divisi task dulu untuk melihat calon PIC.'
+          isDireksiTask
+            ? 'Task Direksi hanya untuk Manajer. PIC langsung aktif tanpa persetujuan.'
+            : divisionName
+              ? `Divisi task: ${divisionName}. PIC dari divisi lain baru aktif setelah Manajer divisinya menyetujui.`
+              : 'Pilih divisi task dulu untuk melihat calon PIC.'
         }}
       </p>
     </div>

@@ -46,19 +46,44 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (int64, 
 }
 
 const getActiveDivision = `-- name: GetActiveDivision :one
-SELECT id, name FROM divisions WHERE id = $1 AND is_active
+SELECT id, name, is_direksi FROM divisions WHERE id = $1 AND is_active
 `
 
 type GetActiveDivisionRow struct {
-	ID   int64
-	Name string
+	ID        int64
+	Name      string
+	IsDireksi bool
 }
 
 func (q *Queries) GetActiveDivision(ctx context.Context, id int64) (GetActiveDivisionRow, error) {
 	row := q.db.QueryRow(ctx, getActiveDivision, id)
 	var i GetActiveDivisionRow
-	err := row.Scan(&i.ID, &i.Name)
+	err := row.Scan(&i.ID, &i.Name, &i.IsDireksi)
 	return i, err
+}
+
+const getCommerceDivision = `-- name: GetCommerceDivision :one
+SELECT id FROM divisions WHERE lower(raw_name) = 'commerce' AND deleted_at IS NULL
+`
+
+// Revisi 73: akun layanan (cocom) tercatat di Commerce, dikenali dari namanya seperti migrasi 000033.
+func (q *Queries) GetCommerceDivision(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, getCommerceDivision)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const getDireksiDivision = `-- name: GetDireksiDivision :one
+SELECT id FROM divisions WHERE is_direksi
+`
+
+// Revisi 73: divisi khusus Direksi, selalu tepat satu (divisions_one_direksi, dibuat migrasi 000042).
+func (q *Queries) GetDireksiDivision(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, getDireksiDivision)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const getOwnProfileForUpdate = `-- name: GetOwnProfileForUpdate :one

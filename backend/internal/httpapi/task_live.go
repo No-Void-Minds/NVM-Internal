@@ -72,7 +72,7 @@ type liveAudience struct {
 // sees sama dengan aturan task.Visible: divisi terlihat untuk Task atau Arsip, orang terkait, dan Manajer divisi PIC
 // pinjaman. Task yang gagal dibaca hanya dikirim ke yang melihat semua divisi.
 func (a liveAudience) sees(sub access.Subject, now time.Time) bool {
-	if access.SeesAll(sub) {
+	if access.SeesAll(sub, access.KindTask) {
 		return true
 	}
 	if !a.ok {

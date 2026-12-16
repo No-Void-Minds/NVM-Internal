@@ -101,7 +101,7 @@ func (q *Queries) GetActiveUserName(ctx context.Context, id int64) (string, erro
 }
 
 const getTimelineEvent = `-- name: GetTimelineEvent :one
-SELECT id, category, title, description, start_date, end_date, user_id, absence_type, division_id
+SELECT id, category, title, description, start_date, end_date, user_id, absence_type, division_id, scope
 FROM timeline_events WHERE id = $1 AND NOT is_deleted
 FOR UPDATE
 `
@@ -116,6 +116,7 @@ type GetTimelineEventRow struct {
 	UserID      pgtype.Int8
 	AbsenceType NullAbsenceType
 	DivisionID  int64
+	Scope       string
 }
 
 func (q *Queries) GetTimelineEvent(ctx context.Context, id int64) (GetTimelineEventRow, error) {
@@ -131,6 +132,7 @@ func (q *Queries) GetTimelineEvent(ctx context.Context, id int64) (GetTimelineEv
 		&i.UserID,
 		&i.AbsenceType,
 		&i.DivisionID,
+		&i.Scope,
 	)
 	return i, err
 }
@@ -160,9 +162,9 @@ func (q *Queries) GetTimelineNote(ctx context.Context, id int64) (GetTimelineNot
 
 const insertTimelineEvent = `-- name: InsertTimelineEvent :one
 INSERT INTO timeline_events (category, title, description, start_date, end_date, user_id, absence_type,
-                             division_id, created_by, updated_by)
+                             division_id, scope, created_by, updated_by)
 VALUES ($1, $2, $3, $4, $5,
-        $6, $7, $8, $9, $9)
+        $6, $7, $8, $9, $10, $10)
 RETURNING id
 `
 
@@ -175,6 +177,7 @@ type InsertTimelineEventParams struct {
 	UserID      pgtype.Int8
 	AbsenceType NullAbsenceType
 	DivisionID  int64
+	Scope       string
 	ActorID     int64
 }
 
@@ -188,6 +191,7 @@ func (q *Queries) InsertTimelineEvent(ctx context.Context, arg InsertTimelineEve
 		arg.UserID,
 		arg.AbsenceType,
 		arg.DivisionID,
+		arg.Scope,
 		arg.ActorID,
 	)
 	var id int64
@@ -224,14 +228,14 @@ func (q *Queries) InsertTimelineNote(ctx context.Context, arg InsertTimelineNote
 
 const listTimelineEvents = `-- name: ListTimelineEvents :many
 SELECT e.id, e.category, e.title, e.description, e.start_date, e.end_date, e.user_id, e.absence_type,
-       e.division_id, d.name AS division_name, u.name AS user_name
+       e.division_id, d.name AS division_name, u.name AS user_name, e.scope
 FROM timeline_events e
 JOIN divisions d ON d.id = e.division_id
 LEFT JOIN users u ON u.id = e.user_id
 WHERE NOT e.is_deleted
   AND e.start_date <= $1::date
   AND coalesce(e.end_date, e.start_date) >= $2::date
-  AND ($3::bigint IS NULL OR e.division_id = $3)
+  AND ($3::bigint IS NULL OR e.division_id = $3 OR e.scope = 'semua')
 ORDER BY e.start_date, e.category, e.id
 `
 
@@ -253,10 +257,12 @@ type ListTimelineEventsRow struct {
 	DivisionID   int64
 	DivisionName string
 	UserName     pgtype.Text
+	Scope        string
 }
 
 // Semua event yang beririsan dengan rentang [from, to], termasuk event rentang yang mulai sebelum from atau
-// berakhir sesudah to. end_date NULL berarti satu hari. division NULL berarti semua divisi (revisi 63 O3).
+// berakhir sesudah to. end_date NULL berarti satu hari. division NULL berarti semua divisi (revisi 63 O3). Jadwal
+// Direksi untuk seluruh divisi (scope semua, revisi 73) ikut di setiap divisi.
 func (q *Queries) ListTimelineEvents(ctx context.Context, arg ListTimelineEventsParams) ([]ListTimelineEventsRow, error) {
 	rows, err := q.db.Query(ctx, listTimelineEvents, arg.ToDate, arg.FromDate, arg.Division)
 	if err != nil {
@@ -278,6 +284,7 @@ func (q *Queries) ListTimelineEvents(ctx context.Context, arg ListTimelineEvents
 			&i.DivisionID,
 			&i.DivisionName,
 			&i.UserName,
+			&i.Scope,
 		); err != nil {
 			return nil, err
 		}
@@ -372,8 +379,8 @@ const updateTimelineEvent = `-- name: UpdateTimelineEvent :execrows
 UPDATE timeline_events
 SET category = $1, title = $2, description = $3,
     start_date = $4, end_date = $5, user_id = $6,
-    absence_type = $7, division_id = $8, updated_by = $9
-WHERE id = $10 AND NOT is_deleted
+    absence_type = $7, division_id = $8, scope = $9, updated_by = $10
+WHERE id = $11 AND NOT is_deleted
 `
 
 type UpdateTimelineEventParams struct {
@@ -385,6 +392,7 @@ type UpdateTimelineEventParams struct {
 	UserID      pgtype.Int8
 	AbsenceType NullAbsenceType
 	DivisionID  int64
+	Scope       string
 	ActorID     int64
 	ID          int64
 }
@@ -399,6 +407,7 @@ func (q *Queries) UpdateTimelineEvent(ctx context.Context, arg UpdateTimelineEve
 		arg.UserID,
 		arg.AbsenceType,
 		arg.DivisionID,
+		arg.Scope,
 		arg.ActorID,
 		arg.ID,
 	)

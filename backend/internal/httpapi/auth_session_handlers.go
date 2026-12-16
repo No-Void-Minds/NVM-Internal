@@ -25,6 +25,12 @@ func (s *Server) me(c *gin.Context) {
 	for i, g := range sub.Grants {
 		grants[i] = grantJSON{Kind: g.Kind, Division: g.Division, Until: g.Until}
 	}
+	kinds := []access.Kind{}
+	for _, k := range access.Kinds {
+		if access.SeesAll(sub, k) {
+			kinds = append(kinds, k)
+		}
+	}
 	roles := []string{}
 	for _, r := range access.AssignableRoles(sub) {
 		roles = append(roles, string(r))
@@ -47,8 +53,11 @@ func (s *Server) me(c *gin.Context) {
 		ModifyAll:          all,
 		ModifyDivisions:    divisions,
 		AssignableRoles:    roles,
-		SeesAll:            access.SeesAll(sub),
+		SeesAll:            access.SeesEverything(sub),
 		CanSeeHub:          access.CanSeeHub(sub),
+		SeesAllKinds:       kinds,
+		CanSeeStatus:       access.CanSeeStatus(sub),
+		CanSeeAktivitas:    !access.NoAktivitas(sub),
 		CanAskAccess:       access.CanAskAccess(sub),
 		CanDecideAccess:    access.CanApproveAny(sub),
 		Grants:             grants,

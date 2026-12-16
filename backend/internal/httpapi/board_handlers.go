@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
 
 	"nvm-internal/internal/access"
 
@@ -93,12 +95,17 @@ func (s *Server) board(c *gin.Context) {
 		s.internalError(c, err)
 		return
 	}
+	dir, ok := s.direksiDivision(c)
+	if !ok {
+		return
+	}
 	out := make([]boardColumn, 0, len(cols))
 	for _, col := range cols {
 		items := make([]boardTask, 0, len(col.Tasks))
 		for _, r := range col.Tasks {
 			item := withMoveTo(actor, r, mine[r.Task.ID])
 			item.Borrowed = r.Task.Borrowed
+			item.FromDireksi = r.Task.DivisionID == dir
 			items = append(items, item)
 		}
 		// count adalah total yang cocok dengan filter; di Completed bisa lebih dari kartu yang dikirim (revisi 40).
@@ -170,6 +177,16 @@ func queryID(c *gin.Context, key string) (*int64, bool) {
 		return nil, false
 	}
 	return &id, true
+}
+
+// direksiDivision: id divisi Direksi untuk penanda from_direksi; 0 bila belum ada (tidak cocok dengan task mana pun).
+func (s *Server) direksiDivision(c *gin.Context) (int64, bool) {
+	id, err := sqlc.New(s.pool).GetDireksiDivision(c.Request.Context())
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		s.internalError(c, err)
+		return 0, false
+	}
+	return id, true
 }
 
 func summaryOf(r task.Summary) taskSummary {

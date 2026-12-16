@@ -66,6 +66,8 @@ type serviceTeam struct {
 func newServiceTeam(t *testing.T) serviceTeam {
 	t.Helper()
 	cs := startClockServer(t)
+	// Revisi 73: menyalakan penanda layanan memindah akun ke Commerce, jadi divisinya harus ada.
+	testdb.Division(t, cs.pool, "Commerce", true)
 	adminID := testdb.User(t, cs.pool, "admin.uji", "admin", cs.division, true)
 	managerID := testdb.User(t, cs.pool, "manajer.uji", "manager", cs.division, true)
 	staffID := testdb.User(t, cs.pool, "staf.uji", "staff", cs.division, true)
@@ -144,7 +146,8 @@ func TestSesiAkunLayanan(t *testing.T) {
 	}
 }
 
-// Akses gabungan: akun layanan lolos rute khusus Admin dan rute khusus Manajer.
+// Akses gabungan: akun layanan lolos rute khusus Manajer dan pengelolaan, tetapi tidak status Drive (revisi 73
+// jawaban c6: hanya Admin manusia). Admin ikut mengekspor Aktivitas (c2).
 func TestAksesGabunganAkunLayanan(t *testing.T) {
 	tm := newServiceTeam(t)
 	for _, tc := range []struct {
@@ -153,11 +156,11 @@ func TestAksesGabunganAkunLayanan(t *testing.T) {
 		path string
 		want bool
 	}{
-		{"akun layanan, rute Admin", tm.service, "/api/drive-export/status", true},
+		{"akun layanan, status Drive", tm.service, "/api/drive-export/status", false},
 		{"Manajer, rute Admin", tm.manager, "/api/drive-export/status", false},
 		{"Admin, rute Admin", tm.admin, "/api/drive-export/status", true},
 		{"akun layanan, rute Manajer", tm.service, "/api/activities/export?from=2026-12-01&to=2026-12-01", true},
-		{"Admin, rute Manajer", tm.admin, "/api/activities/export?from=2026-12-01&to=2026-12-01", false},
+		{"Admin, rute Manajer", tm.admin, "/api/activities/export?from=2026-12-01&to=2026-12-01", true},
 		{"akun layanan, rute pengelolaan", tm.service, "/api/users", true},
 		{"Staf, rute pengelolaan", tm.staff, "/api/users", false},
 	} {

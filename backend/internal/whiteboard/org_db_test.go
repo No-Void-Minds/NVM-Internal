@@ -14,9 +14,9 @@ import (
 
 type o4 struct {
 	wbFixture
-	creative                int64
-	cici, spvC, admin, boss Actor
-	mkHome, crHome          string
+	creative               int64
+	cici, spvC, admin, dir Actor
+	mkHome, crHome         string
 }
 
 func setupO4(t *testing.T) o4 {
@@ -32,9 +32,9 @@ func setupO4(t *testing.T) o4 {
 	id := testdb.User(t, pool, "adm", "admin", 0, true)
 	o.admin = Actor{ID: id, Sub: access.Subject{ID: id, Role: access.RoleAdmin}}
 	id = testdb.User(t, pool, "bos", "direksi", 0, true)
-	o.boss = Actor{ID: id, Sub: access.Subject{ID: id, Role: access.RoleDireksi}}
+	o.dir = member(id, access.RoleDireksi, testdb.DireksiDivision(t, pool))
 	// Hub dibuka ulang: Creative baru dibuat sesudah setupWb membuka Hub, jadi papannya dibuat sekarang.
-	root, err := f.svc.Board(context.Background(), o.boss, RootID)
+	root, err := f.svc.Board(context.Background(), o.admin, RootID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,8 +93,14 @@ func TestO4HakTulisPerPapan(t *testing.T) {
 	rinaLihat, nalaLihat := lihat(o.rina, o.creative), lihat(o.nala, o.creative)
 	_, err := o.note(t, o.rina, RootID)
 	wantNoAccess(t, err)
-	_, err = o.note(t, o.admin, RootID)
-	wantForbidden(t, err, msgAdminReadOnly)
+	// Revisi 73: Admin menulis di Hub; Direksi tidak melihat Hub maupun papan divisi lain.
+	if _, err := o.note(t, o.admin, RootID); err != nil {
+		t.Fatalf("Admin di Hub: %v", err)
+	}
+	_, err = o.note(t, o.dir, RootID)
+	wantNoAccess(t, err)
+	_, err = o.note(t, o.dir, o.mkHome)
+	wantNoAccess(t, err)
 	if _, err := o.note(t, o.rina, o.mkHome); err != nil {
 		t.Fatalf("Staf di papan divisinya: %v", err)
 	}
@@ -104,15 +110,17 @@ func TestO4HakTulisPerPapan(t *testing.T) {
 	wantForbidden(t, err, msgOtherDivision)
 	_, err = o.note(t, nalaLihat, o.crHome)
 	wantForbidden(t, err, msgOtherDivision)
-	if _, err := o.note(t, o.boss, o.crHome); err != nil {
-		t.Fatalf("Direksi di papan divisi lain: %v", err)
+	if _, err := o.note(t, o.admin, o.crHome); err != nil {
+		t.Fatalf("Admin di papan divisi lain: %v", err)
 	}
 	for _, c := range []struct {
 		a     Actor
 		board string
 		want  bool
-	}{{rinaLihat, o.crHome, false}, {o.cici, o.crHome, true}, {o.admin, RootID, false}, {o.boss, RootID, true}, {o.boss, o.mkHome, true}} {
-		if got, err := o.svc.CanWrite(ctx, c.a, c.board); err != nil || got != c.want {
+	}{{rinaLihat, o.crHome, false}, {o.cici, o.crHome, true}, {o.admin, RootID, true}, {o.admin, o.mkHome, true}, {o.dir, RootID, false}, {o.dir, o.mkHome, false}} {
+		got, err := o.svc.CanWrite(ctx, c.a, c.board)
+		var na *NoAccessError
+		if (err != nil && (c.want || !errors.As(err, &na))) || got != c.want {
 			t.Fatalf("CanWrite %d %s = %v %v, mau %v", c.a.ID, c.board, got, err, c.want)
 		}
 	}
@@ -120,39 +128,39 @@ func TestO4HakTulisPerPapan(t *testing.T) {
 	// Papan baru mewarisi divisi induknya; tampilan papan membawa divisi untuk tanda hanya baca.
 	child := o.board(t, o.mkHome, "Kampanye")
 	view, err := o.svc.Board(ctx, o.admin, child.Ref.ID)
-	if err != nil || view.DivisionID == nil || view.DivisionName != "Marketing" || view.CanRename {
+	if err != nil || view.DivisionID == nil || view.DivisionName != "Marketing" || !view.CanRename {
 		t.Fatalf("papan anak %+v %v", view, err)
 	}
 	if view, _ := o.svc.Board(ctx, o.rina, child.Ref.ID); !view.CanRename {
 		t.Fatal("anggota divisi tidak bisa mengganti judul papan anak")
 	}
 
-	// Judul: Hub hanya Direksi, papan divisi tidak bisa diganti siapa pun.
+	// Judul: Hub hanya Admin, papan divisi tidak bisa diganti siapa pun.
 	_, err = o.svc.RenameBoard(ctx, o.rina, RootID, "Hub", 2)
 	wantNoAccess(t, err)
-	_, err = o.svc.RenameBoard(ctx, o.admin, RootID, "Hub", 2)
-	wantForbidden(t, err, msgAdminReadOnly)
-	hub, _ := o.svc.Board(ctx, o.boss, RootID)
+	_, err = o.svc.RenameBoard(ctx, o.dir, RootID, "Hub", 2)
+	wantNoAccess(t, err)
+	hub, _ := o.svc.Board(ctx, o.admin, RootID)
 	if !hub.CanRename {
-		t.Fatal("Direksi tidak bisa mengganti nama Hub")
+		t.Fatal("Admin tidak bisa mengganti nama Hub")
 	}
-	if _, err := o.svc.RenameBoard(ctx, o.boss, RootID, "Hub NVM Baru", hub.Version); err != nil {
+	if _, err := o.svc.RenameBoard(ctx, o.admin, RootID, "Hub NVM Baru", hub.Version); err != nil {
 		t.Fatal(err)
 	}
-	_, err = o.svc.RenameBoard(ctx, o.boss, o.mkHome, "Pemasaran", 1)
+	_, err = o.svc.RenameBoard(ctx, o.admin, o.mkHome, "Pemasaran", 1)
 	wantInvalid(t, err, "Papan divisi tidak bisa")
 
-	// Papan divisi tidak bisa dihapus atau dipindah, juga oleh Direksi.
+	// Papan divisi tidak bisa dihapus atau dipindah, juga oleh Admin.
 	var homeCard string
-	hub, _ = o.svc.Board(ctx, o.boss, RootID)
+	hub, _ = o.svc.Board(ctx, o.admin, RootID)
 	for _, c := range hub.Cards {
 		if c.Ref != nil && c.Ref.ID == o.mkHome {
 			homeCard = c.ID
 		}
 	}
-	_, _, err = o.svc.DeleteCards(ctx, o.boss, RootID, []string{homeCard}, nil)
+	_, _, err = o.svc.DeleteCards(ctx, o.admin, RootID, []string{homeCard}, nil)
 	wantInvalid(t, err, "Papan divisi tidak bisa")
-	_, err = o.svc.MoveCards(ctx, o.boss, RootID, []string{homeCard}, o.crHome)
+	_, err = o.svc.MoveCards(ctx, o.admin, RootID, []string{homeCard}, o.crHome)
 	wantInvalid(t, err, "Papan divisi tidak bisa")
 
 	// Komentar: menulis butuh hak papan; menghapus komentar orang lain oleh pemimpin divisi papan itu.
@@ -231,8 +239,8 @@ func TestO4PindahAntarSubtree(t *testing.T) {
 	_, err = o.svc.MoveCards(ctx, o.rina, o.mkHome, []string{top.ID}, RootID)
 	wantInvalid(t, err, "tidak ditemukan")
 
-	// Ke Hub oleh Direksi: jadi papan bersama.
-	if _, err := o.svc.MoveCards(ctx, o.boss, o.mkHome, []string{top.ID}, RootID); err != nil {
+	// Ke Hub oleh Admin: jadi papan bersama.
+	if _, err := o.svc.MoveCards(ctx, o.admin, o.mkHome, []string{top.ID}, RootID); err != nil {
 		t.Fatal(err)
 	}
 	for _, b := range []string{top.Ref.ID, inner.Ref.ID, gone.Ref.ID} {
@@ -240,8 +248,8 @@ func TestO4PindahAntarSubtree(t *testing.T) {
 			t.Fatalf("papan %s masih berdivisi %d", b, *d)
 		}
 	}
-	// Direksi memindah ke Creative: seluruh subtree ikut Creative, termasuk papan di Tempat sampah.
-	if _, err := o.svc.MoveCards(ctx, o.boss, RootID, []string{top.ID}, o.crHome); err != nil {
+	// Admin memindah ke Creative: seluruh subtree ikut Creative, termasuk papan di Tempat sampah.
+	if _, err := o.svc.MoveCards(ctx, o.admin, RootID, []string{top.ID}, o.crHome); err != nil {
 		t.Fatal(err)
 	}
 	for _, b := range []string{top.Ref.ID, inner.Ref.ID, gone.Ref.ID} {
@@ -269,7 +277,7 @@ func TestO4PapanDivisiBaru(t *testing.T) {
 	if _, err := o.pool.Exec(ctx, `UPDATE divisions SET raw_name = 'Kreatif' WHERE id = $1`, o.creative); err != nil {
 		t.Fatal(err)
 	}
-	hub, err := o.svc.Board(ctx, o.boss, RootID)
+	hub, err := o.svc.Board(ctx, o.admin, RootID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,9 +291,10 @@ func TestO4PapanDivisiBaru(t *testing.T) {
 		t.Fatalf("papan di Hub %v", titles)
 	}
 	// Membuka lagi tidak membuat papan ganda.
-	hub, _ = o.svc.Board(ctx, o.boss, RootID)
-	if n := o.count(t, `SELECT count(*) FROM wb_boards WHERE is_division_home`); n != 3 {
-		t.Fatalf("papan divisi %d, mau 3", n)
+	hub, _ = o.svc.Board(ctx, o.admin, RootID)
+	// Empat: Marketing, Kreatif, Finance, dan Papan Direksi (revisi 73).
+	if n := o.count(t, `SELECT count(*) FROM wb_boards WHERE is_division_home`); n != 4 {
+		t.Fatalf("papan divisi %d, mau 4", n)
 	}
 }
 
@@ -326,10 +335,10 @@ func TestPapanDivisiTerhapusTersembunyi(t *testing.T) {
 	if _, err := o.pool.Exec(ctx, `UPDATE divisions SET is_active = false, deleted_at = now(), deleted_by = $2 WHERE id = $1`, o.creative, o.admin.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := o.svc.Board(ctx, o.boss, o.crHome); !errors.Is(err, ErrNotFound) {
+	if _, err := o.svc.Board(ctx, o.admin, o.crHome); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("buka papan divisi terhapus: err %v, mau ErrNotFound", err)
 	}
-	hub, err := o.svc.Board(ctx, o.boss, RootID)
+	hub, err := o.svc.Board(ctx, o.admin, RootID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,7 +347,7 @@ func TestPapanDivisiTerhapusTersembunyi(t *testing.T) {
 			t.Fatal("kartu papan divisi terhapus masih di Hub")
 		}
 	}
-	boards, err := o.svc.Boards(ctx, o.boss)
+	boards, err := o.svc.Boards(ctx, o.admin)
 	if err != nil {
 		t.Fatal(err)
 	}

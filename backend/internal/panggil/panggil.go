@@ -52,7 +52,7 @@ type Actor struct {
 	IP  *netip.Addr
 }
 
-// SeesAll: Direksi dan Admin memilih divisi mana pun; yang lain selalu divisinya sendiri.
+// pickDivision: Direksi dan Admin memilih divisi mana pun (revisi 73 jawaban c8); yang lain selalu divisinya sendiri.
 func (a Actor) pickDivision() bool {
 	return a.Sub.Role == access.RoleDireksi || a.Sub.Role == access.RoleAdmin
 }
@@ -84,6 +84,10 @@ func (s *Service) division(ctx context.Context, q *sqlc.Queries, a Actor, reques
 		return *a.Sub.Division, nil
 	}
 	if requested == nil {
+		// Direksi berdivisi sejak revisi 73, jadi tanpa pilihan memanggil sesama Direksi.
+		if a.Sub.Division != nil {
+			return *a.Sub.Division, nil
+		}
 		return 0, apperr.Invalid("Pilih divisi yang dipanggil.")
 	}
 	active, err := q.CallDivisionActive(ctx, *requested)

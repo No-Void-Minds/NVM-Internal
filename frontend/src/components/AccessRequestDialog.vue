@@ -37,7 +37,7 @@ const spans = [
 ]
 
 const name = computed(() => accessPrompt.division.name)
-const approverLabel = computed(() => (target.value?.fallback ? 'Direksi' : `Manajer ${name.value}`))
+const approverLabel = computed(() => (target.value?.fallback ? 'Admin' : `Manajer ${name.value}`))
 const title = computed(() => `Minta akses ke ${target.value ? approverLabel.value : `Manajer ${name.value}`}`)
 
 // Permintaan yang masih menunggu atau berlaku per jenis; jenis itu tidak bisa diminta lagi.
@@ -144,7 +144,7 @@ const secondary =
 
     <form v-else :id="`${uid}-form`" class="space-y-4" novalidate @submit.prevent="submit">
       <p v-if="target?.fallback" class="text-ink-muted">
-        {{ name }} belum punya Manajer aktif. Permintaan dikirim ke Direksi.
+        {{ name }} belum punya Manajer aktif. Permintaan dikirim ke Admin.
       </p>
       <div v-if="currentOpen?.state === 'pending'" class="rounded-card border border-line bg-canvas p-3">
         <p>

@@ -37,7 +37,15 @@ SET is_service = @is_service,
 WHERE id = @id;
 
 -- name: GetActiveDivision :one
-SELECT id, name FROM divisions WHERE id = @id AND is_active;
+SELECT id, name, is_direksi FROM divisions WHERE id = @id AND is_active;
+
+-- name: GetDireksiDivision :one
+-- Revisi 73: divisi khusus Direksi, selalu tepat satu (divisions_one_direksi, dibuat migrasi 000042).
+SELECT id FROM divisions WHERE is_direksi;
+
+-- name: GetCommerceDivision :one
+-- Revisi 73: akun layanan (cocom) tercatat di Commerce, dikenali dari namanya seperti migrasi 000033.
+SELECT id FROM divisions WHERE lower(raw_name) = 'commerce' AND deleted_at IS NULL;
 
 -- name: CreateUser :one
 INSERT INTO users (raw_name, username, password_hash, role, division_id, must_change_password,

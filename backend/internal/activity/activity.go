@@ -197,8 +197,8 @@ func (s *Service) ParseDay(v string) (string, error) {
 
 // CanEdit menentukan siapa yang boleh menyimpan satu sel. Isian sendiri: Staf dan SPV, hari ini dan dua hari
 // kerja sebelumnya (revisi 37, EditableDays). Isian orang lain: pemimpin divisi pemiliknya saat ini (Manajer dan
-// SPV divisi itu, Direksi, akun layanan) di tanggal berapa pun (revisi 63 O2). Admin hanya membaca. Dipakai juga
-// oleh lampiran dan rantai jam, jadi aturannya sama di semua aksi.
+// SPV divisi itu, Admin untuk semua divisi sejak revisi 73 jawaban c2) di tanggal berapa pun. Dipakai juga oleh
+// lampiran dan rantai jam, jadi aturannya sama di semua aksi.
 func CanEdit(actor Actor, targetID int64, ownerDivision *int64, date, today string) bool {
 	if targetID == actor.ID {
 		return OwnsRows(actor.Role, actor.Service) && slices.Contains(EditableDays(today), date)
@@ -211,10 +211,14 @@ func CanLead(actor Actor, division *int64) bool {
 	return division != nil && access.CanLead(actor.subject(), *division)
 }
 
-// CanExport: ekspor satu divisi untuk pemimpinnya; Direksi dan akun layanan (rekap, revisi 68) semua divisi. Izin
-// lihat Aktivitas tidak memberi ekspor (jawaban f), karena berkas Excel lepas dari kendali pencabutan.
+// CanExport: ekspor satu divisi untuk pemimpinnya; Admin dan akun layanan (rekap, revisi 68) semua divisi. Direksi
+// tidak sama sekali (revisi 73 keputusan 7). Izin lihat Aktivitas tidak memberi ekspor (jawaban f), karena berkas
+// Excel lepas dari kendali pencabutan.
 func CanExport(actor Actor, division *int64) bool {
-	if actor.Role == access.RoleDireksi || actor.Service {
+	if actor.Role == access.RoleDireksi {
+		return false
+	}
+	if actor.Role == access.RoleAdmin || actor.Service {
 		return true
 	}
 	return division != nil && access.CanLead(actor.subject(), *division)

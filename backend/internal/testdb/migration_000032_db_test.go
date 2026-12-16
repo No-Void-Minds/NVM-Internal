@@ -35,7 +35,7 @@ func TestTurun000032(t *testing.T) {
 	admin := User(t, pool, "admin.t", "admin", 0, true)
 	staf := User(t, pool, "staf.t", "staff", marketing, true)
 	ai := User(t, pool, "cocom.t", "manager", marketing, true)
-	if _, err := pool.Exec(ctx, `UPDATE users SET is_service = true, division_id = NULL WHERE id = $1`, ai); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE users SET is_service = true WHERE id = $1`, ai); err != nil {
 		t.Fatal(err)
 	}
 	down := downSQL(t, "000032_org_roles.down.sql")
@@ -49,6 +49,11 @@ func TestTurun000032(t *testing.T) {
 		defer func() { _ = tx.Rollback(ctx) }()
 		// Cadangan sisa migrasi naik di DB test bisa menunjuk id akun test ini; diganti di dalam transaksi.
 		if _, err := tx.Exec(ctx, `DELETE FROM org_migration_backup`); err != nil {
+			t.Fatal(err)
+		}
+		// Turun berurutan seperti migrate down: 000042 (revisi 73) dulu, yang melepas trigger di kolom role dan
+		// mengembalikan akun layanan tanpa divisi.
+		if _, err := tx.Exec(ctx, downSQL(t, "000042_divisi_direksi.down.sql")); err != nil {
 			t.Fatal(err)
 		}
 		prepare(tx)

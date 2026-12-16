@@ -294,7 +294,7 @@ func (s *Server) downloadActivityFile(c *gin.Context) {
 	}
 	defer func() { _ = f.Close() }()
 	// Revisi 68: lampiran ikut aturan lihat Aktivitas divisi pemilik selnya; tidak terlihat dijawab sama dengan hilang.
-	if sub := s.viewer(c); !access.SeesAll(sub) &&
+	if sub := s.viewer(c); !access.SeesAll(sub, access.KindAktivitas) &&
 		(!row.OwnerDivision.Valid || !access.CanSee(sub, access.KindAktivitas, row.OwnerDivision.Int64, s.now())) {
 		s.writeActivityError(c, activity.ErrFileMissing)
 		return

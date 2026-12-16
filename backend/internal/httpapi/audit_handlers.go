@@ -78,7 +78,10 @@ func (s *Server) listAuditLogs(c *gin.Context) {
 		}
 	}
 
-	if sub := subjectOf(currentUser(c)); !access.SeesAll(sub) {
+	sub := subjectOf(currentUser(c))
+	if access.IsDireksi(sub) {
+		f.Exclude = audit.Categories["activity"]
+	} else if !access.SeesEverything(sub) {
 		if sub.Division == nil {
 			writeError(c, http.StatusForbidden, CodeForbidden, "Kamu tidak punya akses ke fitur ini.")
 			return

@@ -1,34 +1,35 @@
 -- name: ListTimelineEvents :many
 -- Semua event yang beririsan dengan rentang [from, to], termasuk event rentang yang mulai sebelum from atau
--- berakhir sesudah to. end_date NULL berarti satu hari. division NULL berarti semua divisi (revisi 63 O3).
+-- berakhir sesudah to. end_date NULL berarti satu hari. division NULL berarti semua divisi (revisi 63 O3). Jadwal
+-- Direksi untuk seluruh divisi (scope semua, revisi 73) ikut di setiap divisi.
 SELECT e.id, e.category, e.title, e.description, e.start_date, e.end_date, e.user_id, e.absence_type,
-       e.division_id, d.name AS division_name, u.name AS user_name
+       e.division_id, d.name AS division_name, u.name AS user_name, e.scope
 FROM timeline_events e
 JOIN divisions d ON d.id = e.division_id
 LEFT JOIN users u ON u.id = e.user_id
 WHERE NOT e.is_deleted
   AND e.start_date <= @to_date::date
   AND coalesce(e.end_date, e.start_date) >= @from_date::date
-  AND (sqlc.narg(division)::bigint IS NULL OR e.division_id = sqlc.narg(division))
+  AND (sqlc.narg(division)::bigint IS NULL OR e.division_id = sqlc.narg(division) OR e.scope = 'semua')
 ORDER BY e.start_date, e.category, e.id;
 
 -- name: GetTimelineEvent :one
-SELECT id, category, title, description, start_date, end_date, user_id, absence_type, division_id
+SELECT id, category, title, description, start_date, end_date, user_id, absence_type, division_id, scope
 FROM timeline_events WHERE id = @id AND NOT is_deleted
 FOR UPDATE;
 
 -- name: InsertTimelineEvent :one
 INSERT INTO timeline_events (category, title, description, start_date, end_date, user_id, absence_type,
-                             division_id, created_by, updated_by)
+                             division_id, scope, created_by, updated_by)
 VALUES (@category, sqlc.narg(title), sqlc.narg(description), @start_date, sqlc.narg(end_date),
-        sqlc.narg(user_id), sqlc.narg(absence_type), @division_id, @actor_id, @actor_id)
+        sqlc.narg(user_id), sqlc.narg(absence_type), @division_id, @scope, @actor_id, @actor_id)
 RETURNING id;
 
 -- name: UpdateTimelineEvent :execrows
 UPDATE timeline_events
 SET category = @category, title = sqlc.narg(title), description = sqlc.narg(description),
     start_date = @start_date, end_date = sqlc.narg(end_date), user_id = sqlc.narg(user_id),
-    absence_type = sqlc.narg(absence_type), division_id = @division_id, updated_by = @actor_id
+    absence_type = sqlc.narg(absence_type), division_id = @division_id, scope = @scope, updated_by = @actor_id
 WHERE id = @id AND NOT is_deleted;
 
 -- name: DeleteTimelineEvent :execrows

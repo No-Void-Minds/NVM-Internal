@@ -125,7 +125,7 @@ func TestPermintaanKePembuat(t *testing.T) {
 		t.Errorf("revisi oleh pembuat: %s %s", status(check), status(aiCheck))
 	}
 
-	// Pembuat pindah divisi: permintaan dialihkan ke Manajer dan SPV divisi task; tanpa keduanya ke Direksi.
+	// Pembuat pindah divisi: permintaan dialihkan ke Manajer dan SPV divisi task; tanpa keduanya ke Admin (revisi 73).
 	exec := func(sql string, args ...any) {
 		t.Helper()
 		if _, err := p.Exec(ctx, sql, args...); err != nil {
@@ -138,7 +138,7 @@ func TestPermintaanKePembuat(t *testing.T) {
 		t.Fatal(err)
 	}
 	if count(f.manager.ID, "request_delete", id) != 1 || count(f.spv.ID, "request_delete", id) != 1 ||
-		count(f.stafA.ID, "request_delete", id) != 1 || count(f.direksi.ID, "request_delete", id) != 0 {
+		count(f.stafA.ID, "request_delete", id) != 1 || count(f.pusat.ID, "request_delete", id) != 0 {
 		t.Errorf("pengalihan ke pemimpin divisi salah")
 	}
 	// Sesi membaca divisi terbaru akun, jadi pelaku dibentuk dengan divisi barunya.
@@ -150,8 +150,8 @@ func TestPermintaanKePembuat(t *testing.T) {
 	if _, err := f.svc.CreateRequest(ctx, sub, id, RequestCheck, "Cek ulang"); err != nil {
 		t.Fatal(err)
 	}
-	if count(f.direksi.ID, "request_check", id) != 1 {
-		t.Errorf("divisi tanpa pemimpin: Direksi tidak menerima")
+	if count(f.pusat.ID, "request_check", id) != 1 {
+		t.Errorf("divisi tanpa pemimpin: Admin tidak menerima")
 	}
 	exec(`UPDATE users SET is_active = true WHERE id = ANY($1)`, []int64{f.manager.ID, f.spv.ID})
 

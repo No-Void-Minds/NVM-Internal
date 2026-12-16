@@ -15,7 +15,7 @@ const accessApproverNames = `-- name: AccessApproverNames :many
 SELECT u.name, u.role::text AS role FROM users u
 WHERE u.is_active AND NOT u.is_service AND u.deleted_at IS NULL
   AND ((u.role = 'manager' AND u.division_id = $1::bigint)
-       OR (u.role = 'direksi' AND NOT EXISTS (SELECT 1 FROM users m WHERE m.is_active AND NOT m.is_service
+       OR (u.role = 'admin' AND NOT EXISTS (SELECT 1 FROM users m WHERE m.is_active AND NOT m.is_service
              AND m.deleted_at IS NULL AND m.role = 'manager' AND m.division_id = $1::bigint)))
 ORDER BY u.role, lower(u.name)
 `
@@ -49,11 +49,11 @@ const accessApprovers = `-- name: AccessApprovers :many
 SELECT u.id FROM users u
 WHERE u.is_active AND NOT u.is_service AND u.deleted_at IS NULL
   AND ((u.role = 'manager' AND u.division_id = $1::bigint)
-       OR (u.role = 'direksi' AND NOT EXISTS (SELECT 1 FROM users m WHERE m.is_active AND NOT m.is_service
+       OR (u.role = 'admin' AND NOT EXISTS (SELECT 1 FROM users m WHERE m.is_active AND NOT m.is_service
              AND m.deleted_at IS NULL AND m.role = 'manager' AND m.division_id = $1::bigint)))
 `
 
-// Manajer manusia aktif divisi itu; bila tidak ada, Direksi aktif (jawaban e3, sama dengan N0 nomor 3).
+// Manajer manusia aktif divisi itu; bila tidak ada, Admin manusia aktif (revisi 73 jawaban c7, menggantikan Direksi).
 func (q *Queries) AccessApprovers(ctx context.Context, divisionID int64) ([]int64, error) {
 	rows, err := q.db.Query(ctx, accessApprovers, divisionID)
 	if err != nil {

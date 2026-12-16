@@ -1,6 +1,6 @@
 // Uji browser revisi 63 tahap O3 di 1280 dan 360 px: Timeline (launching, produksi, kehadiran) dan Important Notes
 // per divisi. Filter divisi bawaan divisi sendiri, divisi lain hanya baca, can_edit per entri, kehadiran di divisi
-// orangnya, urutan catatan per divisi, Direksi wajib memilih divisi untuk isian baru.
+// orangnya, urutan catatan per divisi, Admin wajib memilih divisi (revisi 73; dulu Direksi) untuk isian baru.
 //
 // Prasyarat di dev: DB sudah migrasi 000034, ada akun Staf, SPV, atau Manajer di divisi selain divisi manajer.uji.
 // Kartu dan catatan uji (judul "Uji O3") dibuat lalu dihapus lagi.
@@ -42,17 +42,17 @@ try {
   const ev = (title, extra = {}) => ({ category: "launching", title, description: "", start_date: today, end_date: "", user_id: 0, absence_type: "", ...extra });
   const list = async (who, q = "") => (await A[who].call("GET", `/timeline/events?month=${month}${q}`)).body;
 
-  // 1. Launching: divisi pembuat, divisi lain hanya baca, Direksi wajib memilih divisi.
+  // 1. Launching: divisi pembuat, divisi lain hanya baca, Admin wajib memilih divisi.
   let r = await A.manajer.call("POST", "/timeline/events", ev("Uji O3 Manajer"));
   expect(r.status === 201, "Manajer membuat kartu divisinya", `${r.status} ${text(r)}`);
   const own = r.body?.id;
   if (own) events.push(own);
-  r = await A.direksi.call("POST", "/timeline/events", ev("Uji O3 Direksi"));
-  expect(r.status === 400 && /Pilih divisi kartu ini/.test(text(r)), "Direksi tanpa divisi ditolak", `${r.status} ${text(r)}`);
+  r = await A.admin.call("POST", "/timeline/events", ev("Uji O3 Admin"));
+  expect(r.status === 400 && /Pilih divisi kartu ini/.test(text(r)), "Admin tanpa divisi ditolak", `${r.status} ${text(r)}`);
   let other = null;
   if (OTHER) {
-    r = await A.direksi.call("POST", "/timeline/events", ev("Uji O3 Direksi", { division_id: OTHER }));
-    expect(r.status === 201, "Direksi membuat kartu divisi lain", `${r.status} ${text(r)}`);
+    r = await A.admin.call("POST", "/timeline/events", ev("Uji O3 Admin", { division_id: OTHER }));
+    expect(r.status === 201, "Admin membuat kartu divisi lain", `${r.status} ${text(r)}`);
     other = r.body?.id;
     if (other) events.push(other);
     r = await A.manajer.call("PUT", `/timeline/events/${other}`, ev("Uji O3 diganti"));
@@ -68,11 +68,12 @@ try {
     // Revisi 68: Timeline divisi lain tertutup sampai ada izin.
     const rOther = await A.manajer.call("GET", `/timeline/events?month=${month}&division=${OTHER}`);
     expect(rOther.status === 403 && rOther.body?.error?.code === "no_access", "Manajer membuka Timeline divisi lain", `${rOther.status} ${text(rOther)}`);
-    const lAll = await list("direksi");
-    expect(!lAll.can_write && lAll.events.find((e) => e.id === other)?.can_edit === true, "Direksi semua divisi: can_write false, can_edit per kartu", JSON.stringify({ can_write: lAll.can_write }));
+    const lAll = await list("admin");
+    expect(!lAll.can_write && lAll.events.find((e) => e.id === other)?.can_edit === true, "Admin semua divisi: can_write false, can_edit per kartu", JSON.stringify({ can_write: lAll.can_write }));
   }
+  // Revisi 73: Admin mengubah kartu semua divisi (yang hanya baca kini akun layanan, diuji di test Go).
   const lAdmin = await list("admin");
-  expect(!lAdmin.can_write && lAdmin.events.every((e) => !e.can_edit), "Admin hanya baca", JSON.stringify({ can_write: lAdmin.can_write }));
+  expect(lAdmin.events.every((e) => e.can_edit), "Admin mengubah semua kartu", JSON.stringify({ can_write: lAdmin.can_write }));
 
   // 2. Kehadiran di divisi orangnya.
   const sakit = (id) => ({ ...ev(""), category: "kehadiran", title: "", user_id: id, absence_type: "sakit", description: "Uji O3" });
@@ -92,8 +93,8 @@ try {
   if (r.body?.note) notes.push(r.body.note.id);
   let otherNote = null;
   if (OTHER) {
-    r = await A.direksi.call("POST", "/timeline/notes", { title: "Uji O3 catatan lain", body: "", division_id: OTHER });
-    expect(r.status === 201, "Direksi menambah catatan divisi lain", `${r.status} ${text(r)}`);
+    r = await A.admin.call("POST", "/timeline/notes", { title: "Uji O3 catatan lain", body: "", division_id: OTHER });
+    expect(r.status === 201, "Admin menambah catatan divisi lain", `${r.status} ${text(r)}`);
     otherNote = r.body?.note?.id;
     if (otherNote) notes.push(otherNote);
     r = await A.manajer.call("DELETE", `/timeline/notes/${otherNote}`);
@@ -158,30 +159,30 @@ try {
     }
     await mc.close();
 
-    // 5. Direksi: semua divisi bawaan, petunjuk memilih divisi, lalu Buat kartu setelah memilih.
-    const dc = await ctxOf("direksi");
+    // 5. Admin: semua divisi bawaan, petunjuk memilih divisi, lalu Buat kartu setelah memilih.
+    const dc = await ctxOf("admin");
     const pd = await dc.newPage();
     pd.on("pageerror", (e) => errors.push(`${W} ${e}`));
     await pd.goto(BASE + "/timeline");
     await ready(pd);
     const hint = pd.getByText("Pilih satu divisi di filter untuk membuat kartu.");
-    expect(await hint.isVisible(), `${W} petunjuk Direksi`, "tidak tampil");
+    expect(await hint.isVisible(), `${W} petunjuk Admin`, "tidak tampil");
     const ratio = await contrastOf(hint);
     expect(ratio >= 4.5, `${W} kontras petunjuk`, `${ratio.toFixed(2)}:1`);
     if (W === 1280) console.log(`kontras petunjuk ${ratio.toFixed(2)}:1`);
-    expect((await pd.getByRole("button", { name: "Buat kartu" }).count()) === 0, `${W} Direksi semua divisi tanpa Buat kartu`, "tampil");
+    expect((await pd.getByRole("button", { name: "Buat kartu" }).count()) === 0, `${W} Admin semua divisi tanpa Buat kartu`, "tampil");
     await pilihDivisi(pd, W, String(DIV));
     await ready(pd);
-    expect(await pd.getByRole("button", { name: "Buat kartu" }).isVisible(), `${W} Direksi setelah memilih divisi`, "Buat kartu tidak tampil");
+    expect(await pd.getByRole("button", { name: "Buat kartu" }).isVisible(), `${W} Admin setelah memilih divisi`, "Buat kartu tidak tampil");
     l = await layout(pd);
-    expect(!l.overflow && l.small.length === 0, `${W} tata letak Direksi`, JSON.stringify(l));
+    expect(!l.overflow && l.small.length === 0, `${W} tata letak Admin`, JSON.stringify(l));
     await dc.close();
   }
   expect(errors.length === 0, "galat halaman", errors.join(" | "));
 } finally {
   for (const f of fails) console.log("GAGAL", f);
-  for (const id of events) await A.direksi.call("DELETE", `/timeline/events/${id}`);
-  for (const id of notes) await A.direksi.call("DELETE", `/timeline/notes/${id}`);
+  for (const id of events) await A.admin.call("DELETE", `/timeline/events/${id}`);
+  for (const id of notes) await A.admin.call("DELETE", `/timeline/notes/${id}`);
   for (const a of Object.values(A)) await a.ctx.close();
   await browser.close();
 }

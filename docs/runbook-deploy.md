@@ -847,6 +847,102 @@ printf '%s\t%s\t%s\t%s\t%s\n' "$(date -Iseconds)" "$(git rev-parse HEAD)" "$(git
 
 Rilis perbaikan berikutnya cukup `./deploy/rilis.sh` biasa: ringkasannya tidak menyebut migrasi baru karena produksi sudah di 40.
 
+### Daftar periksa rilis revisi 73 (peran Admin, Direksi, dan cocom)
+
+Rilis ini menaikkan 000042 (produksi 41 ke 42). Berbeda dengan rilis sebelumnya, migrasi ini mengubah data akun: akun Direksi pindah ke divisi baru "Direksi", akun layanan (cocom) pindah ke Commerce, dan CHECK `users_division_by_role` diganti. Kode revisi 72 tidak bisa jalan di atas skema 42 (membuat Direksi tanpa divisi ditolak CHECK baru), jadi kembali ke image lama selalu butuh `migrate down` lebih dulu. Aturan dan alasannya di `docs/direksi.md`.
+
+Sebelum rilis:
+
+- [ ] Gerbang D6 dari salinan bersih lolos (`docs/direksi.md`, Riwayat kemajuan), dan job CI `pra-deploy` commit target hijau (termasuk `TestTurunNaik000042` dan `TestLaporanDireksiR73`).
+- [ ] `./scripts/latihan-migrasi.sh` lolos dengan `41: SAMA (kecuali sisa 000042 ...)`, `42: SESUAI`, `LATIHAN LOLOS` (sekaligus latihan kembali darurat, lihat di bawah), dan salinan produksi sudah terhapus dari laptop.
+- [ ] Laporan hanya baca dijalankan di VM (cara di kepala `deploy/sql/laporan-direksi-r73.sql`) dan dibaca bersama Direksi:
+  - Q1 kosong (tidak ada divisi bernama Direksi), Q2 tepat satu baris Commerce yang aktif. Bila tidak, migrasi berhenti dengan pesan; perbaiki dulu lewat Pengaturan, jangan lewat SQL.
+  - Q3 dan Q4: task dan jadwal buatan Direksi tetap di divisinya; yang sebenarnya untuk semua divisi dibuat ulang Direksi sebagai jadwal Seluruh divisi sesudah rilis.
+  - Q5: papan dan kartu Hub buatan Direksi; Admin memindahkannya ke Papan Direksi bila masih dipakai, karena Direksi tidak lagi membuka Hub.
+  - Q6: permintaan yang menunggu di divisi tanpa Manajer; sesudah rilis diputus Admin.
+- [ ] Tim diberi tahu: Admin bisa mengubah semua divisi; Direksi punya Timeline dan Papan Direksi sendiri, tanpa Aktivitas; task dari Direksi tampil kuning "Dari Direksi" di papan Manajer PIC-nya.
+
+Rilis:
+
+- [ ] `./deploy/rilis.sh --uji`, lalu `./deploy/rilis.sh`. Ringkasan menyebut migrasi 000042. Keluaran migrate memuat NOTICE jumlah akun Direksi dan akun layanan yang dipindah. Versi produksi sesudahnya 42, tidak dirty; daftar DELETE grants tetap enam belas tabel (000042 tidak menambah tabel).
+
+Sesudah rilis:
+
+- [ ] Admin: Status terbuka; membuat task wajib memilih divisi; Hub terbuka dan bisa diubah.
+- [ ] Direksi: menu tanpa Aktivitas dan Status; bar bawah ponsel Timeline, Task, Arsip, Whiteboard, Lainnya; `/whiteboard` langsung ke Papan Direksi; filter Task bawaan "Task ke Manajer"; jadwal "Seluruh divisi" muncul berlabel "Dari Direksi" di Timeline Manajer.
+- [ ] Manajer: task dari Direksi kuning dengan "Dari Direksi" dan saklarnya; Timeline divisinya tidak menampilkan jadwal "Direksi saja".
+- [ ] cocom: `/api/drive-export/status` 403, rekap Aktivitas tetap jalan, Hub tetap terbaca.
+
+#### Kembali darurat revisi 73
+
+Hanya bila rilis 73 merusak pekerjaan banyak orang dan perbaikan tidak bisa dirilis dalam waktu singkat. Langkah 2 menjalankan `migrate down` di produksi dan **hanya boleh dijalankan dengan persetujuan Rifky saat itu juga**; tanpa persetujuan, berhenti di langkah 1 dan pakai rilis perbaikan biasa.
+
+Yang hilang saat turun ke 41 (sudah diuji `TestTurunNaik000042` dan latihan di bawah): cakupan jadwal (`timeline_events.scope`, jadwal Seluruh divisi kembali jadi jadwal divisi Direksi), penanda divisi Direksi (`divisions.is_direksi`; id-nya disimpan di `org_migration_backup` supaya naik berikutnya memakai divisi yang sama), dan divisi akun Direksi serta cocom (kembali NULL). Divisi "Direksi" tetap ada sebagai divisi biasa bersama task, jadwal, dan Papan Direksi di dalamnya; tidak ada baris yang dihapus. Kode revisi 72 lalu memperlakukan Direksi seperti sebelumnya (tanpa divisi, melihat dan memimpin semua).
+
+Di VM sebagai `nvmadmin`:
+
+```bash
+cd /srv/nvm-internal
+tail -n 2 deploy/rilis.log                                  # rilis terakhir: migrasi 42, BERHASIL
+set -a; source deploy/.env; set +a
+PG_CONTAINER=nvm-internal-postgres
+ro() { docker exec -e PGOPTIONS="-c default_transaction_read_only=on" "$PG_CONTAINER" \
+  psql -U nvm_internal_migrator -d nvm_internal_prod -Atc "$1"; }
+
+# 1. Cadangan tepat sebelum turun, dan catat keadaan sekarang. Baris terakhir backup.log harus OK.
+./deploy/backup.sh && tail -1 backup/backup.log
+ro 'SELECT version, dirty FROM schema_migrations'           # 42|f
+ro "SELECT count(*) FROM timeline_events WHERE scope = 'semua' AND NOT is_deleted"   # jadwal yang akan jadi jadwal divisi
+
+# 2. Hanya dengan persetujuan Rifky. Hentikan backend supaya tidak ada tulisan selama skema turun, lalu turun satu.
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml stop backend
+docker run --rm --network "$PG_NETWORK" -v "$PWD/backend/migrations:/migrations:ro" \
+  migrate/migrate:v4.18.3 -path=/migrations -database "$MIGRATOR_URL" down 1 2>&1 | sed -E 's#postgres(ql)?://[^ ]*#***#g'
+ro 'SELECT version, dirty FROM schema_migrations'           # 41|f
+
+# 3. Kembali ke image :sebelum (revisi 72) dan commit lamanya; skrip menyalakan ulang container dan health check.
+./deploy/rilis.sh --kembali                                 # peringatan migrasi 42 muncul; ketik ya
+```
+
+Bila `down 1` berhenti dengan galat atau versi `dirty`, jangan ulangi dan jangan `migrate force`: backend tetap mati, lanjut ke langkah 5.
+
+4. Cek sesudahnya:
+
+```bash
+tail -n 1 deploy/rilis.log                                  # ... KEMBALI, sehat
+git log --oneline -1                                        # commit revisi 72
+curl -s http://127.0.0.1:8094/api/health                    # {"database":"ok","status":"ok"}
+ro 'SELECT version, dirty FROM schema_migrations'           # 41|f
+ro "SELECT count(*) FROM users WHERE (role = 'direksi' OR is_service) AND division_id IS NOT NULL"   # 0
+ro "SELECT count(*) FROM information_schema.columns WHERE table_name = 'divisions' AND column_name = 'is_direksi'"   # 0
+```
+
+- [ ] Akun Direksi: Hub terbuka, papan Task memuat semua divisi, Aktivitas terbuka seperti revisi 72.
+- [ ] Akun Manajer dan Staf: papan, Timeline, dan Whiteboard divisinya terbuka tanpa galat di console.
+- [ ] Tambah catatan di `deploy/rilis.log` (format sama dengan catatan revisi 69 di atas): `KEMBALI, catatan: revisi 73, migrate down ke 41 dengan persetujuan Rifky`.
+
+5. Cadangan terakhir, bila langkah 2 gagal atau data sesudah turun tidak cocok: pulihkan dump pra-rilis yang dibuat `rilis.sh` sebelum migrasi (baris `OK` di `backup/backup.log` tepat sebelum waktu rilis 73), bukan dump langkah 1. Caranya sama dengan bagian 8 "Uji restore pertama", tetapi ke database baru `nvm_internal_pulih`, lalu cek versinya 41 dan jumlah baris tabel utama sebelum menukar:
+
+```bash
+DUMP=<dump pra-rilis 73>
+docker exec "$PG_CONTAINER" psql -U nvm_internal -d postgres -c 'CREATE DATABASE nvm_internal_pulih OWNER nvm_internal_migrator'
+docker exec -i "$PG_CONTAINER" pg_restore -U nvm_internal_migrator -d nvm_internal_pulih --no-owner --exit-on-error <"$DUMP"
+docker exec "$PG_CONTAINER" psql -U nvm_internal_migrator -d nvm_internal_pulih -Atc 'SELECT version, dirty FROM schema_migrations'   # 41|f
+```
+
+Menukar `nvm_internal_pulih` menjadi `nvm_internal_prod` (rename database dengan backend mati, jalankan `10-grants.sql`, lalu `./deploy/rilis.sh --kembali`) dilakukan bersama Rifky. Semua yang ditulis tim sesudah rilis 73 hilang di jalur ini, jadi catat dulu jam rilis dan jam pulih untuk diumumkan.
+
+#### Latihan kembali darurat (gerbang D6)
+
+`./scripts/latihan-migrasi.sh` (Rifky, butuh SSH ke VM dan password postgres lokal) sekaligus melatih jalur kembali darurat dengan dump produksi terbaru: langkah 2 skrip memulihkan dump ke `nvm_internal_latihan` (sama dengan langkah 5 di atas), lalu naik ke 42, turun ke 41 (sama dengan `down 1` di langkah 2), dan naik lagi. Hasil yang diharapkan:
+
+- Keluaran migrate memuat NOTICE "Migrasi 000042: ..." saat naik dan dua NOTICE "Turun 000042: ..." saat turun.
+- `41: SAMA (kecuali sisa 000042: divisions dan org_migration_backup +1)`. Turun sengaja menyisakan divisi Direksi sebagai divisi biasa dan id-nya di `org_migration_backup`; skrip memeriksa dua tabel itu bertambah tepat satu baris dan semua tabel lain, termasuk `users`, sama persis dengan awal.
+- `42: SESUAI`: naik kedua memakai id divisi Direksi yang sama, jadi identik dengan naik pertama.
+- `LATIHAN LOLOS`, lalu database latihan dan `~/latihan-nvm` terhapus.
+
+Langkah 3 (`rilis.sh --kembali` ke image `:sebelum`) tidak berubah sejak revisi 69 dan tidak dilatih ulang di laptop.
+
 ### Darurat (manual)
 
 Hanya bila `rilis.sh` tidak bisa dipakai, misalnya GitHub API tidak bisa dihubungi saat perbaikan mendesak. Langkah ini tidak mengecek CI, jadi jalankan `./scripts/pra-deploy.sh` di laptop dulu.

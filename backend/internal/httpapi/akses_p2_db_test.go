@@ -240,7 +240,7 @@ func TestAksesP2Pagar(t *testing.T) {
 	}
 }
 
-// Divisi tanpa Manajer aktif: permintaan ke Direksi, dan Direksi bisa memutusnya.
+// Divisi tanpa Manajer aktif: permintaan ke Admin (revisi 73 jawaban c7), dan Admin bisa memutusnya; Direksi tidak.
 func TestAksesP2TanpaManajer(t *testing.T) {
 	tm := newAksesTeam(t)
 	if _, err := tm.pool.Exec(context.Background(), `UPDATE users SET is_active = false WHERE id = $1`, tm.manBID); err != nil {
@@ -256,14 +256,22 @@ func TestAksesP2TanpaManajer(t *testing.T) {
 	}
 	_, ids := tm.ask(t, tm.stafA, tm.divB, `"task"`, officeDate(1))
 	found := false
-	for _, n := range tm.notifs(t, tm.direksi) {
+	for _, n := range tm.notifs(t, tm.admin) {
 		found = found || (n.Kind == "access_request" && n.Access != nil && n.Access.CanDecide)
 	}
 	if !found {
-		t.Error("Direksi tidak menerima permintaan ke divisi tanpa Manajer")
+		t.Error("Admin tidak menerima permintaan ke divisi tanpa Manajer")
 	}
-	if code := tm.call(t, tm.direksi, http.MethodPost, fmt.Sprintf("/api/akses/requests/%d/approve", ids[0]), ""); code != http.StatusNoContent {
-		t.Errorf("Direksi menyetujui: %d", code)
+	for _, n := range tm.notifs(t, tm.direksi) {
+		if n.Kind == "access_request" {
+			t.Error("Direksi masih menerima permintaan akses")
+		}
+	}
+	if code := tm.call(t, tm.direksi, http.MethodPost, fmt.Sprintf("/api/akses/requests/%d/approve", ids[0]), ""); code == http.StatusNoContent {
+		t.Error("Direksi masih bisa menyetujui")
+	}
+	if code := tm.call(t, tm.admin, http.MethodPost, fmt.Sprintf("/api/akses/requests/%d/approve", ids[0]), ""); code != http.StatusNoContent {
+		t.Errorf("Admin menyetujui: %d", code)
 	}
 }
 

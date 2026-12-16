@@ -27,10 +27,10 @@ func (r Role) Valid() bool {
 	return false
 }
 
-// HasDivision: Manajer, SPV, dan Staf wajib berdivisi; Direksi dan Admin tidak (CHECK users_division_by_role).
-// Akun layanan juga tidak berdivisi walau berperan Manajer; itu diperiksa dari penandanya.
+// HasDivision: semua peran berdivisi kecuali Admin (revisi 73, CHECK users_division_by_role). Direksi selalu di
+// divisi Direksi dan akun layanan di Commerce; keduanya ditetapkan service akun, bukan dipilih di form.
 func (r Role) HasDivision() bool {
-	return r == RoleManager || r == RoleSPV || r == RoleStaff
+	return r == RoleDireksi || r == RoleManager || r == RoleSPV || r == RoleStaff
 }
 
 // Subject adalah akun yang sedang memakai aplikasi, dibaca dari baris sesi setiap request, jadi perubahan peran dan
@@ -157,9 +157,9 @@ func CanSeeAudit(s Subject) bool {
 	return s.Service || s.Role == RoleDireksi || s.Role == RoleAdmin || s.Role == RoleManager
 }
 
-// CanSeeStatus: halaman Status sistem untuk Admin dan Direksi; akun layanan tetap seperti revisi 60.
+// CanSeeStatus: halaman Status sistem dan status ekspor Drive hanya untuk Admin manusia (revisi 73 keputusan 3, c6).
 func CanSeeStatus(s Subject) bool {
-	return s.Service || s.Role == RoleDireksi || s.Role == RoleAdmin
+	return !s.Service && s.Role == RoleAdmin
 }
 
 // CanManageDivisions: daftar divisi dikelola Direksi, Admin, dan Manajer manusia.
@@ -181,14 +181,17 @@ func CanManageLabel(s Subject, division *int64) bool {
 	return false
 }
 
-// CanModify: Direksi mengubah data semua divisi; Manajer, SPV, dan Staf hanya divisinya; Admin dan akun layanan tidak
-// mengubah apa pun (revisi 68: akun layanan hanya melihat, untuk rekap). division nil berarti data bersama (Hub NVM
-// dan papan di dalamnya), yang sejak revisi 68 hanya terlihat dan diubah Direksi.
+// IsDireksi: akun Direksi manusia. Divisinya selalu divisi Direksi (trigger users_direksi_division).
+func IsDireksi(s Subject) bool { return !s.Service && s.Role == RoleDireksi }
+
+// CanModify: Admin mengubah data semua divisi dan data bersama (revisi 73 keputusan 1). Direksi, Manajer, SPV, dan
+// Staf hanya divisinya; akun layanan tidak mengubah apa pun (revisi 68). division nil berarti data bersama (Hub NVM
+// dan papan di dalamnya), yang sejak revisi 73 hanya diubah Admin.
 func CanModify(s Subject, division *int64) bool {
 	switch {
 	case ReadOnly(s):
 		return false
-	case s.Role == RoleDireksi:
+	case s.Role == RoleAdmin:
 		return true
 	case division == nil:
 		return false
@@ -197,19 +200,20 @@ func CanModify(s Subject, division *int64) bool {
 	}
 }
 
-// ReadOnly: Admin dan akun layanan hanya melihat di semua modul (revisi 68).
-func ReadOnly(s Subject) bool { return s.Service || s.Role == RoleAdmin }
+// ReadOnly: akun layanan hanya melihat di semua modul (revisi 68). Admin tidak lagi (revisi 73).
+func ReadOnly(s Subject) bool { return s.Service }
 
-// CanLead: menyetujui task dan mengubah isian orang lain di satu divisi. Direksi semua divisi; Manajer dan SPV
-// divisinya. Akun layanan tidak lagi (revisi 68).
+// CanLead: menyetujui task dan mengubah isian orang lain di satu divisi. Admin semua divisi (revisi 73); Direksi
+// divisi Direksi; Manajer dan SPV divisinya. Akun layanan tidak.
 func CanLead(s Subject, division int64) bool {
 	if s.Service {
 		return false
 	}
-	if s.Role == RoleDireksi {
+	if s.Role == RoleAdmin {
 		return true
 	}
-	return (s.Role == RoleManager || s.Role == RoleSPV) && s.Division != nil && *s.Division == division
+	return (s.Role == RoleDireksi || s.Role == RoleManager || s.Role == RoleSPV) && s.Division != nil &&
+		*s.Division == division
 }
 
 // ModifyScope untuk /api/auth/me: all berarti semua divisi; selain itu daftar divisi yang boleh diubah.
@@ -217,7 +221,7 @@ func ModifyScope(s Subject) (all bool, divisions []int64) {
 	switch {
 	case ReadOnly(s):
 		return false, []int64{}
-	case s.Role == RoleDireksi:
+	case s.Role == RoleAdmin:
 		return true, []int64{}
 	case s.Division != nil:
 		return false, []int64{*s.Division}

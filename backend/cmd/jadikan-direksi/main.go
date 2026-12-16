@@ -107,7 +107,7 @@ func promote(ctx context.Context, pool *pgxpool.Pool, username string, in io.Rea
 		if division != nil {
 			div = *division
 		}
-		fmt.Fprintf(out, "Akun      : %s (%s)\nPeran     : %s, divisi %s\nMenjadi   : Direksi, tanpa divisi\n", name, login, role, div)
+		fmt.Fprintf(out, "Akun      : %s (%s)\nPeran     : %s, divisi %s\nMenjadi   : Direksi, divisi Direksi\n", name, login, role, div)
 		if timeline || notesFlag {
 			fmt.Fprintln(out, "Akses tambahan Timeline dan Notes dilepas karena Direksi sudah memilikinya dari perannya.")
 		}
@@ -117,13 +117,18 @@ func promote(ctx context.Context, pool *pgxpool.Pool, username string, in io.Rea
 			return errCancelled
 		}
 
+		// Revisi 73: Direksi selalu di divisi Direksi (trigger users_direksi_division).
+		var direksiDiv int64
+		if err := tx.QueryRow(ctx, `SELECT id FROM divisions WHERE is_direksi`).Scan(&direksiDiv); err != nil {
+			return fmt.Errorf("divisi Direksi tidak ditemukan; jalankan migrasi 000042 dulu: %w", err)
+		}
 		if _, err := tx.Exec(ctx, `
-			UPDATE users SET role = 'direksi', division_id = NULL, can_manage_timeline = false, can_manage_notes = false
-			WHERE id = $1`, id); err != nil {
+			UPDATE users SET role = 'direksi', division_id = $2, can_manage_timeline = false, can_manage_notes = false
+			WHERE id = $1`, id, direksiDiv); err != nil {
 			return err
 		}
 		before, _ := json.Marshal(map[string]any{"role": role, "division_id": divisionID})
-		after, _ := json.Marshal(map[string]any{"role": "direksi", "division_id": nil, "source": "jadikan-direksi"})
+		after, _ := json.Marshal(map[string]any{"role": "direksi", "division_id": direksiDiv, "source": "jadikan-direksi"})
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO audit_logs (action, entity, entity_id, old_value, new_value)
 			VALUES ('user_updated', 'user', $1, $2, $3)`, fmt.Sprint(id), string(before), string(after)); err != nil {

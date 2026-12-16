@@ -4,7 +4,8 @@
 //   Tutup; fokus pindah ke isian sesudah hapus; tautan tab baru dengan rel noopener noreferrer; tautan panjang
 //   dipotong tanpa gulir horizontal; batas 20 tautan; pencarian papan menemukan task lewat tautan kedua.
 // - Staf PIC di ponsel 320, 360, 412: tambah dan hapus, tanpa gulir horizontal, tombol 44 px.
-// - Admin (hanya baca): daftar tampil tanpa isian dan tanpa tombol hapus; API menolak tambah.
+// - Direksi (hanya baca di task divisi lain, revisi 73; dulu Admin): daftar tampil tanpa isian dan tanpa tombol hapus;
+//   API menolak tambah.
 // Data: satu task uji "E2E r72" milik Manajer dev dengan PIC Staf dev, dihapus lagi di akhir.
 // Cara menjalankan (dari scripts/e2e): E2E_BASE=http://localhost:5175 node uji-r72-deliverable.mjs
 import { chromium } from "playwright-core";
@@ -21,9 +22,9 @@ const expect = (ok, where, msg) => {
 const errors = [];
 const M = await session(browser, BASE, "manajer");
 const St = await session(browser, BASE, "staf");
-const Ad = await session(browser, BASE, "admin");
+const Dr = await session(browser, BASE, "direksi");
 const mApi = await api(browser, BASE, M.state);
-const aApi = await api(browser, BASE, Ad.state);
+const aApi = await api(browser, BASE, Dr.state);
 const AWAL = "https://contoh.test/r72-awal";
 const PANJANG = "https://contoh.test/r72-panjang/" + "segmen-sangat-panjang-".repeat(14);
 let id = null;
@@ -177,16 +178,16 @@ try {
     await ctx.close();
   }
 
-  // 4. Admin hanya baca.
+  // 4. Direksi hanya baca di task divisi lain.
   {
-    const tag = "admin";
-    const { ctx, p } = await open(Ad.state, 360, 800, tag);
+    const tag = "direksi";
+    const { ctx, p } = await open(Dr.state, 360, 800, tag);
     expect((await list(p).count()) >= 2, tag, "daftar tautan tampil");
     expect((await p.locator("#detail-deliverable").count()) === 0, tag, "isian tidak ada");
     expect((await p.getByRole("button", { name: /^Hapus tautan / }).count()) === 0, tag, "tombol hapus tidak ada");
     const t = await taskOf();
     const r = await aApi.call("POST", `/tasks/${id}/deliverable-links`, { version: t.version, url: "https://contoh.test/r72-admin" });
-    expect(r.status === 403, tag, `API tambah oleh Admin: ${r.status}`);
+    expect(r.status === 403, tag, `API tambah oleh Direksi: ${r.status}`);
     await ctx.close();
   }
 

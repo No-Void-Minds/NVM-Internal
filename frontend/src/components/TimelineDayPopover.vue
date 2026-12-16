@@ -4,7 +4,8 @@ import TimelineMarker from './TimelineMarker.vue'
 import { ApiError } from '../api/client'
 import { deleteTimelineEvent } from '../api/timeline'
 import { dayLabel, rangeLabel } from '../utils/activityWeek'
-import { categoryLabel, eventCovers, eventSummary, type TimelineEvent } from '../utils/timeline'
+import { categoryLabel, direksiLabel, eventCovers, eventSummary, type TimelineEvent } from '../utils/timeline'
+import { useSessionStore } from '../stores/session'
 
 // Popover satu tanggal, pola PersonPopover (Sprint 11l): popover="manual" di top layer, menempel di sel mulai
 // 640 px dan menjadi lembar dari bawah di bawahnya, klik luar dan Escape menutup lalu fokus kembali ke sel.
@@ -138,6 +139,9 @@ function rangeText(ev: TimelineEvent) {
 
 const btn =
   'inline-flex min-h-11 items-center rounded-card border border-line px-3 text-sm font-medium hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mark disabled:opacity-60'
+// Revisi 73: jadwal Direksi "Seluruh divisi" berlabel teks dan berlatar kuning.
+const session = useSessionStore()
+const label = (ev: TimelineEvent) => direksiLabel(ev, session.user?.division_id ?? null)
 </script>
 
 <template>
@@ -200,7 +204,13 @@ const btn =
           <div class="-mx-1 mt-2 min-h-0 flex-1 overflow-y-auto px-1">
             <p v-if="!list.length" class="text-sm text-ink-muted">Belum ada entri di tanggal ini.</p>
             <ul v-else class="divide-y divide-line/40">
-              <li v-for="ev in list" :key="ev.id" class="py-2">
+              <li
+                v-for="ev in list"
+                :key="ev.id"
+                class="py-2"
+                :class="label(ev) ? '-mx-1 rounded-card border border-direksi-line bg-direksi-bg px-1' : ''"
+              >
+                <p v-if="label(ev)" class="text-sm font-medium text-direksi-ink">{{ label(ev) }}</p>
                 <p class="flex items-center gap-1.5 text-sm text-ink-muted">
                   <TimelineMarker :event="ev" />
                   {{ categoryLabel[ev.category] }}

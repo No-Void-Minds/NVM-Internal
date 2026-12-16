@@ -158,8 +158,8 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 	// Revisi 63: Direksi ikut semua halaman pengelolaan; SPV tidak (tanpa Pengguna dan Audit log). Siapa boleh
 	// mengelola akun siapa diperiksa di account lewat aturan level paket access.
 	manage := app.Group("", requireRole(access.RoleDireksi, access.RoleAdmin, access.RoleManager))
-	// Hasil salinan Drive untuk Admin dan Direksi, sama dengan halaman Status (revisi 23, 25, 63).
-	app.GET("/drive-export/status", requireRole(access.RoleDireksi, access.RoleAdmin), s.driveExportStatus)
+	// Hasil salinan Drive, isi halaman Status: hanya Admin manusia (revisi 73 keputusan 3 dan jawaban c6).
+	app.GET("/drive-export/status", requireStatus(), s.driveExportStatus)
 	manage.GET("/users", s.listUsers)
 	manage.POST("/users", s.createUser)
 	manage.PUT("/users/:id", s.updateUser)
@@ -244,13 +244,15 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 	tk.PUT("/subtasks/:subtaskId", ubah, s.updateSubtask)
 	tk.DELETE("/subtasks/:subtaskId", ubah, s.deleteSubtask)
 	tk.POST("/subtasks/:subtaskId/attachments", ubah, s.uploadSubtaskAttachment)
-	// Aktivitas Harian (revisi 21). Tabel harian bisa dibaca semua peran; hak mengubah dicek di service.
-	app.GET("/activities", s.listActivities)
-	app.GET("/activities/me", s.myActivities)
-	app.PUT("/activities", s.saveActivity)
-	app.PUT("/activities/link", s.linkActivity)
+	// Aktivitas Harian (revisi 21). Hak lihat dan ubah dicek di service; Direksi ditolak di depan untuk semua rute
+	// Aktivitas, termasuk ekspor dan lampiran (revisi 73 keputusan 7).
+	act := app.Group("/activities", noDireksiAktivitas())
+	act.GET("", s.listActivities)
+	act.GET("/me", s.myActivities)
+	act.PUT("", s.saveActivity)
+	act.PUT("/link", s.linkActivity)
 	// Hak ekspor per divisi dicek di handler (revisi 63 O2).
-	app.GET("/activities/export", s.exportActivities)
+	act.GET("/export", s.exportActivities)
 	// To Do pribadi (revisi 28). Semua rute memakai akun yang login; tidak ada rute untuk To Do orang lain,
 	// dan id milik orang lain dijawab 404 supaya keberadaannya tidak bocor.
 	app.GET("/todos", s.listTodos)
@@ -271,9 +273,9 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 	app.PUT("/timeline/notes/:id", s.updateTimelineNote)
 	app.DELETE("/timeline/notes/:id", s.deleteTimelineNote)
 	// Lampiran per jam (revisi 24). Haknya sama dengan isian aktivitas dan dicek di service.
-	app.POST("/activities/files", s.uploadActivityFile)
-	app.GET("/activities/files/:fileId", s.downloadActivityFile)
-	app.DELETE("/activities/files/:fileId", s.deleteActivityFile)
+	act.POST("/files", s.uploadActivityFile)
+	act.GET("/files/:fileId", s.downloadActivityFile)
+	act.DELETE("/files/:fileId", s.deleteActivityFile)
 
 	// Whiteboard (docs/whiteboard.md): baca untuk semua, tulis hanya Staf dan Manajer.
 	wb := app.Group("/whiteboard")

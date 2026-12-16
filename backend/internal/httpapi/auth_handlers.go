@@ -58,11 +58,16 @@ type sessionUser struct {
 	TaskRole string `json:"task_role"`
 	// Revisi 68: aturan lihat dari server. Grants: izin lihat divisi lain yang berlaku. SeesAll: Direksi, Admin,
 	// akun layanan. CanAskAccess dan CanDecideAccess menentukan isi halaman Akses.
-	SeesAll         bool        `json:"sees_all"`
-	CanSeeHub       bool        `json:"can_see_hub"`
-	CanAskAccess    bool        `json:"can_ask_access"`
-	CanDecideAccess bool        `json:"can_decide_access"`
-	Grants          []grantJSON `json:"grants"`
+	SeesAll   bool `json:"sees_all"`
+	CanSeeHub bool `json:"can_see_hub"`
+	// Revisi 73: SeesAllKinds, jenis data yang terlihat untuk semua divisi (Direksi: task, arsip, timeline);
+	// CanSeeStatus hanya Admin manusia; CanSeeAktivitas false untuk Direksi. Dipakai menu dan pemilih divisi.
+	SeesAllKinds    []access.Kind `json:"sees_all_kinds"`
+	CanSeeStatus    bool          `json:"can_see_status"`
+	CanSeeAktivitas bool          `json:"can_see_aktivitas"`
+	CanAskAccess    bool          `json:"can_ask_access"`
+	CanDecideAccess bool          `json:"can_decide_access"`
+	Grants          []grantJSON   `json:"grants"`
 }
 
 type grantJSON struct {

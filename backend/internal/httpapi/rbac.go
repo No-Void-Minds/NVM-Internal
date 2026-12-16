@@ -46,3 +46,26 @@ func serviceReadOnly() gin.HandlerFunc {
 		writeError(c, http.StatusForbidden, CodeForbidden, "Akun AI hanya bisa melihat.")
 	}
 }
+
+// requireStatus: halaman Status dan API-nya hanya untuk Admin manusia (revisi 73, access.CanSeeStatus).
+func requireStatus() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if access.CanSeeStatus(subjectOf(currentUser(c))) {
+			c.Next()
+			return
+		}
+		writeError(c, http.StatusForbidden, CodeForbidden, "Kamu tidak punya akses ke fitur ini.")
+	}
+}
+
+// noDireksiAktivitas: Direksi tidak punya Aktivitas sama sekali (revisi 73 keputusan 7), termasuk lewat URL
+// langsung, ekspor, dan lampiran.
+func noDireksiAktivitas() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if access.NoAktivitas(subjectOf(currentUser(c))) {
+			writeError(c, http.StatusForbidden, CodeForbidden, "Aktivitas tidak tersedia untuk Direksi.")
+			return
+		}
+		c.Next()
+	}
+}

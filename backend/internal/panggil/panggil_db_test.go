@@ -25,7 +25,7 @@ func TestPanggil(t *testing.T) {
 	lain := testdb.User(t, pool, "staf.c", "staff", cre, true)
 	direksi := testdb.User(t, pool, "direksi", "direksi", 0, true)
 	cocom := testdb.User(t, pool, "cocom", "manager", mkt, true)
-	if _, err := pool.Exec(ctx, `UPDATE users SET is_service = true, division_id = NULL WHERE id = $1`, cocom); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE users SET is_service = true WHERE id = $1`, cocom); err != nil {
 		t.Fatal(err)
 	}
 	s := NewService(pool)

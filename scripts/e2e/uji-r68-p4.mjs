@@ -30,7 +30,7 @@ const stamp = Date.now() % 1000000;
 const errors = [];
 
 const S = {};
-for (const r of ["direksi", "staf"]) S[r] = await session(browser, BASE, r);
+for (const r of ["admin", "staf"]) S[r] = await session(browser, BASE, r);
 const A = {};
 for (const r of Object.keys(S)) A[r] = await api(browser, BASE, S[r].state);
 
@@ -39,11 +39,11 @@ let divName = "";
 const users = [];
 const tasks = [];
 
-// Akun uji dengan sandi acak: dibuat Direksi, login, lalu ganti sandi supaya lolos gerbang password.
+// Akun uji dengan sandi acak: dibuat Admin (revisi 73; dulu Direksi), login, lalu ganti sandi supaya lolos gerbang password.
 async function makeUser(role, label) {
   const username = `uji.r68p4.${label}.${stamp}`;
   const temp = crypto.randomBytes(12).toString("base64url");
-  const r = await A.direksi.call("POST", "/users", {
+  const r = await A.admin.call("POST", "/users", {
     name: `${role === "manager" ? "Manajer" : "Staf"} R68 P4 ${stamp}`,
     username,
     role,
@@ -94,10 +94,10 @@ const notifs = async (who, kind, task) =>
 
 try {
   divName = `UJI R68 P4 ${stamp}`;
-  let r = await A.direksi.call("POST", "/divisions", { name: divName });
+  let r = await A.admin.call("POST", "/divisions", { name: divName });
   expect(r.status === 201, "buat divisi uji", `${r.status} ${text(r)}`);
   divId = r.body.id;
-  await A.direksi.call("POST", `/divisions/${divId}/activate`);
+  await A.admin.call("POST", `/divisions/${divId}/activate`);
   const mgr = await makeUser("manager", "mgr");
   const pic = await makeUser("staff", "pic");
 
@@ -113,7 +113,7 @@ try {
   expect((await notifs(pic, "pic_task", id)).length === 0, "PIC menunggu tanpa pic_task", "ada");
   const req = await notifs(mgr, "borrow_request", id);
   expect(req.length === 1 && req[0].task_title === title && req[0].borrow?.can_decide, "Manajer: borrow_request berjudul", text({ body: req }));
-  r = await A.direksi.call("POST", `/tasks/${id}/move`, { to: "on_progress", version: d.body.task.version });
+  r = await A.admin.call("POST", `/tasks/${id}/move`, { to: "on_progress", version: d.body.task.version });
   expect(r.status === 400 && /Belum ada PIC aktif/.test(r.body?.error?.message ?? ""), "tanpa PIC aktif tidak bisa dimulai", `${r.status} ${text(r)}`);
 
   // Detail pembuat di browser.
@@ -221,14 +221,14 @@ try {
     expect(del.status === 204, `hapus ${id}`, `${del.status} ${text(del)}`);
   }
   for (const u of users) {
-    await A.direksi.call("POST", `/users/${u.id}/deactivate`);
-    const d = await A.direksi.call("POST", `/users/${u.id}/delete`, { confirm: u.username });
+    await A.admin.call("POST", `/users/${u.id}/deactivate`);
+    const d = await A.admin.call("POST", `/users/${u.id}/delete`, { confirm: u.username });
     expect(d.status === 204, `hapus akun ${u.username}`, `${d.status}`);
     await u.ctx.close();
   }
   if (divId) {
-    await A.direksi.call("POST", `/divisions/${divId}/deactivate`);
-    const d = await A.direksi.call("POST", `/divisions/${divId}/delete`, { confirm: divName });
+    await A.admin.call("POST", `/divisions/${divId}/deactivate`);
+    const d = await A.admin.call("POST", `/divisions/${divId}/delete`, { confirm: divName });
     expect(d.status === 204, "hapus divisi uji", `${d.status} ${text(d)}`);
   }
   for (const a of Object.values(A)) await a.ctx.close();

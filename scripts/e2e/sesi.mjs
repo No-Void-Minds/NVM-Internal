@@ -117,7 +117,7 @@ export async function contrastOf(locator) {
   });
 }
 
-// Revisi 68: Hub NVM hanya untuk Direksi. Uji Staf dan Manajer menaruh papan uji di papan divisinya; GET root
+// Hub NVM hanya untuk Admin (revisi 73; dulu Direksi, revisi 68). Uji Staf dan Manajer menaruh papan uji di papan divisinya; GET root
 // menjawab 403 no_access berisi id papan divisi itu. call: fungsi (method, url, data) milik klien API peran itu.
 export async function wbHome(call) {
   const r = await call("GET", "/whiteboard/boards/root");

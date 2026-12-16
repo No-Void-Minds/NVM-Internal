@@ -93,10 +93,10 @@ func TestDeleteStopSeriesPerPeran(t *testing.T) {
 		return tm.sendJSON(t, c, http.MethodDelete, path, "", nil)
 	}
 
-	// Admin tidak boleh menghapus task sama sekali; PIC yang bukan peminta tidak boleh menghentikan seri. Peminta
+	// Akun layanan tidak boleh menghapus task sama sekali; PIC yang bukan peminta tidak boleh menghentikan seri. Peminta
 	// (pembuat) boleh menghapus sambil menghentikan seri sejak revisi 58, sama dengan Manajer.
 	id, v := newTask(daily)
-	for name, c := range map[string]*http.Client{"Admin": tm.admin, "PIC bukan peminta": tm.pic} {
+	for name, c := range map[string]*http.Client{"akun layanan": tm.service, "PIC bukan peminta": tm.pic} {
 		if code := del(c, id, v, true); code != http.StatusForbidden {
 			t.Fatalf("%s dengan stop_series: %d, mau 403", name, code)
 		}

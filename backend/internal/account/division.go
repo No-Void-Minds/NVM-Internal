@@ -72,6 +72,9 @@ func (s *Service) RenameDivision(ctx context.Context, actor Actor, id int64, nam
 
 // SetDivisionActive tidak menyentuh akun di divisi itu: akun lama tetap di divisinya,
 // hanya divisi nonaktif yang tidak bisa dipilih untuk akun baru atau perpindahan divisi.
+// errDireksiDivisionFixed: divisi Direksi selalu aktif; namanya tetap boleh diganti.
+var errDireksiDivisionFixed = invalid("Divisi Direksi tidak bisa dinonaktifkan atau dihapus. Namanya tetap bisa diganti.")
+
 func (s *Service) SetDivisionActive(ctx context.Context, actor Actor, id int64, active bool) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
@@ -81,6 +84,10 @@ func (s *Service) SetDivisionActive(ctx context.Context, actor Actor, id int64, 
 		}
 		if d.IsActive == active {
 			return nil
+		}
+		// Revisi 73 jawaban c11: akun Direksi selalu di divisi Direksi (CHECK divisions_direksi_active).
+		if d.IsDireksi {
+			return errDireksiDivisionFixed
 		}
 		// O5: divisi nonaktif tidak punya papan divisi dan tidak bisa dipilih, jadi anggotanya yang masih aktif
 		// dipindah atau dinonaktifkan dulu (jawaban 10).
@@ -115,6 +122,9 @@ func (s *Service) DeleteDivision(ctx context.Context, actor Actor, id int64, con
 		d, err := getDivisionForUpdate(ctx, q, id)
 		if err != nil {
 			return err
+		}
+		if d.IsDireksi {
+			return errDireksiDivisionFixed
 		}
 		if d.IsActive {
 			return invalid("Nonaktifkan divisi ini dulu sebelum menghapusnya.")

@@ -24,6 +24,9 @@ const (
 	NotifBorrowRejected = "borrow_rejected"
 )
 
+// errDireksiPIC: task Direksi ditugaskan ke Manajer, yang lalu membagi sub task ke timnya (revisi 73).
+var errDireksiPIC = apperr.Invalid("Task Direksi hanya untuk Manajer. Pilih Manajer sebagai PIC task.")
+
 // ErrBorrowNotFound: pinjaman tidak ada, atau pelaku bukan penyetuju divisi PIC-nya.
 var ErrBorrowNotFound = errors.New("task: pinjaman PIC tidak ditemukan")
 
@@ -40,6 +43,20 @@ func placePIC(ctx context.Context, q *sqlc.Queries, actor Actor, taskID string, 
 	}
 	if !p.DivisionID.Valid {
 		return false, apperr.Invalid("PIC dari divisi lain harus punya divisi.")
+	}
+	// Revisi 73 keputusan 6: PIC task Direksi hanya Manajer divisi mana pun, langsung aktif tanpa persetujuan
+	// pinjaman. PIC sub task-nya tetap lewat pinjaman, yang langsung disetujui bila pelakunya Manajer divisi PIC itu.
+	if subtaskID == 0 {
+		direksi, err := q.DivisionIsDireksi(ctx, division)
+		if err != nil {
+			return false, err
+		}
+		if direksi {
+			if p.Role != "manager" {
+				return false, errDireksiPIC
+			}
+			return true, nil
+		}
 	}
 	approvers, err := q.AccessApprovers(ctx, p.DivisionID.Int64)
 	if err != nil {

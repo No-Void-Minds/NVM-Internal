@@ -32,6 +32,8 @@ declare module 'vue-router' {
     roles?: Role[]
     // needsCreateTask: hanya akun yang boleh membuat task (can_create_task dari server).
     needsCreateTask?: boolean
+    // flag: halaman hanya untuk akun yang nilai ini true dari server (revisi 73: Status, Aktivitas).
+    flag?: 'can_see_status' | 'can_see_aktivitas'
     // Peran di luar roles melihat halaman 404, bukan dialihkan ke beranda, supaya keberadaan halaman ini tidak
     // terungkap (revisi 23).
     hideFromOthers?: boolean
@@ -59,7 +61,7 @@ export const router = createRouter({
       path: '/status',
       name: 'status',
       component: StatusPage,
-      meta: { title: 'Status sistem', roles: ['direksi', 'admin'], hideFromOthers: true },
+      meta: { title: 'Status sistem', flag: 'can_see_status', hideFromOthers: true },
     },
     {
       path: '/pengguna',
@@ -98,7 +100,12 @@ export const router = createRouter({
     },
     { path: '/task/:id', name: 'task-detail', component: TaskPage, meta: { title: 'Detail task' } },
     { path: '/arsip', name: 'archive', component: ArchivePage, meta: { title: 'Arsip' } },
-    { path: '/aktivitas', name: 'activity', component: ActivityPage, meta: { title: 'Aktivitas Harian' } },
+    {
+      path: '/aktivitas',
+      name: 'activity',
+      component: ActivityPage,
+      meta: { title: 'Aktivitas Harian', flag: 'can_see_aktivitas', hideFromOthers: true },
+    },
     { path: '/timeline', name: 'timeline', component: TimelinePage, meta: { title: 'Timeline' } },
     { path: '/akses', name: 'akses', component: AccessPage, meta: { title: 'Akses lihat' } },
     // /whiteboard membuka papan akar bersama, /whiteboard/:id papan lain di halaman yang sama.
@@ -153,7 +160,7 @@ router.beforeEach(async (to) => {
       query: to.query,
     }
   }
-  if (to.meta.roles && !session.hasRole(to.meta.roles)) {
+  if ((to.meta.roles && !session.hasRole(to.meta.roles)) || (to.meta.flag && !user[to.meta.flag])) {
     if (!to.meta.hideFromOthers) return homeFor(user)
     // Tampilkan 404 yang sudah ada dengan URL tetap sama, seperti alamat yang memang tidak ada.
     return {

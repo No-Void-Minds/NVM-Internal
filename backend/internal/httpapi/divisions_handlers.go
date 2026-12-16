@@ -16,6 +16,8 @@ type divisionItem struct {
 	ActiveUsers int32  `json:"active_users"`
 	// CanDelete (revisi 66): divisi nonaktif, pelaku pengelola divisi manusia. Syarat akun dan task dicek saat hapus.
 	CanDelete bool `json:"can_delete"`
+	// IsDireksi (revisi 73): divisi khusus Direksi, tidak bisa dinonaktifkan dan bukan pilihan untuk akun lain.
+	IsDireksi bool `json:"is_direksi"`
 }
 
 // listDivisions terbuka untuk semua akun yang sudah masuk, karena daftar divisi dipakai
@@ -31,7 +33,7 @@ func (s *Server) listDivisions(c *gin.Context) {
 	items := make([]divisionItem, 0, len(rows))
 	for _, r := range rows {
 		items = append(items, divisionItem{ID: r.ID, Name: r.Name, IsActive: r.IsActive, Deleted: r.Deleted,
-			ActiveUsers: r.ActiveUsers, CanDelete: manages && !r.IsActive && !r.Deleted})
+			ActiveUsers: r.ActiveUsers, CanDelete: manages && !r.IsActive && !r.Deleted, IsDireksi: r.IsDireksi})
 	}
 	c.JSON(http.StatusOK, gin.H{"divisions": items})
 }

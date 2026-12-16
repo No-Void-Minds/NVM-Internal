@@ -515,7 +515,7 @@ func (s *Service) OpenFile(ctx context.Context, actor Actor, idText string, thum
 	if err != nil {
 		return row, nil, notFound(err)
 	}
-	if !access.SeesAll(actor.Sub) {
+	if !access.SeesAll(actor.Sub, access.KindWhiteboard) {
 		all, divs := actor.see()
 		ok, err := q.WbFileVisible(ctx, sqlc.WbFileVisibleParams{ID: id, SeeAll: all, SeeDivisions: divs})
 		if err != nil {
@@ -1270,7 +1270,7 @@ func (s *Service) Boards(ctx context.Context, actor Actor) ([]BoardOption, error
 	}
 	for _, r := range rows {
 		parent := optID(r.ParentID)
-		// Induk yang tidak terlihat (Hub bagi yang bukan Direksi, revisi 68) dikirim null: papan divisi jadi akar
+		// Induk yang tidak terlihat (Hub bagi yang bukan Admin, revisi 73) dikirim null: papan divisi jadi akar
 		// pohon di dialog Pindahkan, dan id Hub tidak bocor.
 		if parent != nil && !seen[*parent] {
 			parent = nil

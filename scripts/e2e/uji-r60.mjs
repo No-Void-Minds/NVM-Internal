@@ -1,7 +1,7 @@
 // Uji browser revisi 60 di 1280 px: akun layanan untuk agen AI cocom. Memakai akun uji "uji.cocom" di database
 // dev (dibuat bila belum ada, kata sandinya acak tiap run dan tidak pernah dicetak), yang penandanya dinyalakan Admin
 // lewat menu halaman Pengguna. Memeriksa: label "AI" (kontras AA) di daftar pengguna, komentar dan kursor Whiteboard,
-// riwayat task, dan audit log; menu Status terbuka untuk akun layanan; akun layanan ditolak 403 dengan pesan jelas
+// riwayat task, dan audit log; Status tertutup untuk akun layanan (revisi 73); akun layanan ditolak 403 dengan pesan jelas
 // terhadap akun Admin; "Cabut semua sesi" oleh Admin memutus REST dan WebSocket akun layanan seketika (halaman
 // Whiteboard-nya kembali ke halaman masuk). Di akhir akun uji dinonaktifkan lagi.
 // Revisi 68: akun layanan hanya bisa melihat dan bukan PIC, jadi membuat task, berkomentar, dan menjadi PIC diuji
@@ -135,13 +135,13 @@ try {
   const meC = (await call(cocom, "GET", "/auth/me")).body.user;
   expect(meC.is_service === true && meC.role === "manager", "/auth/me akun layanan", JSON.stringify({ s: meC.is_service, r: meC.role }));
 
-  // 3. Akses gabungan di UI: menu Status dan halaman Pengguna terbuka.
+  // 3. Revisi 73 (keputusan c6): Status hanya untuk Admin manusia, jadi akun layanan mendapat 404 tanpa menu Status.
   const pc = await cocom.newPage();
   pc.on("pageerror", (e) => errors.push(String(e)));
   await pc.goto(BASE + "/status");
   await pc.waitForLoadState("networkidle");
-  expect((await pc.getByRole("heading", { level: 1 }).first().textContent()).includes("Status"), "halaman Status", await pc.getByRole("heading", { level: 1 }).first().textContent());
-  expect(await pc.getByRole("link", { name: "Status" }).first().isVisible(), "menu Status", "menu tidak tampil");
+  expect((await pc.getByText("Halaman tidak ditemukan").count()) > 0, "halaman Status", "akun layanan membuka Status");
+  expect((await pc.getByRole("link", { name: "Status" }).count()) === 0, "menu Status", "menu Status tampil untuk akun layanan");
 
   // 4. Pagar: akun layanan terhadap akun Admin ditolak 403 dengan pesan jelas (revisi 63: aturan level); terhadap
   // Staf tidak.

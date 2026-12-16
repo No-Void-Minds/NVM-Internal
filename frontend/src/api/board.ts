@@ -16,6 +16,8 @@ export type BoardQuery = {
   due?: DueFilter
   // Revisi 68 P4: sembunyikan kartu task divisi lain yang meminjam PIC dari tim ini. Hanya di klien.
   borrowed?: 'hide'
+  // Revisi 73: sembunyikan kartu task Direksi. Hanya di klien.
+  direksi?: 'hide'
 }
 
 export type BoardTask = TaskSummary & {

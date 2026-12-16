@@ -86,6 +86,7 @@ export function parseBoardQuery(
     urgency: urgencies.includes(urgency as Urgency) ? (urgency as Urgency) : undefined,
     due: dueOptions.some((d) => d.value === due) ? (due as DueFilter) : undefined,
     borrowed: one(q.borrowed) === 'hide' ? 'hide' : undefined,
+    direksi: one(q.direksi) === 'hide' ? 'hide' : undefined,
   }
   return normalizeBoardQuery(raw, staffUsername, managerScope)
 }
@@ -106,6 +107,7 @@ export function toRouteQuery(b: BoardQuery, managerScope = false): Record<string
   if (b.urgency) out.urgency = b.urgency
   if (b.due) out.due = b.due
   if (b.borrowed) out.borrowed = b.borrowed
+  if (b.direksi) out.direksi = b.direksi
   return out
 }
 
@@ -115,5 +117,5 @@ export function sameRouteQuery(a: Record<string, string>, b: LocationQuery): boo
 }
 
 export function hasFilters(b: BoardQuery): boolean {
-  return Boolean(b.q || b.pic || b.division || b.label || b.urgency || b.due || b.borrowed)
+  return Boolean(b.q || b.pic || b.division || b.label || b.urgency || b.due || b.borrowed || b.direksi)
 }

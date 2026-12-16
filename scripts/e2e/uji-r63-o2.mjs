@@ -32,7 +32,8 @@ try {
   // 1. task_role per peran.
   const me = {};
   for (const r of Object.keys(A)) me[r] = (await A[r].call("GET", "/auth/me")).body.user;
-  expect(me.direksi.task_role === "manager" && me.admin.task_role === "admin", "task_role Direksi dan Admin", `${me.direksi.task_role} ${me.admin.task_role}`);
+  // Revisi 73: Admin memimpin semua divisi (task_role manager, modify_all) dan Direksi hanya divisinya sendiri.
+  expect(me.direksi.task_role === "manager" && me.admin.task_role === "manager" && me.admin.modify_all && !me.direksi.modify_all, "task_role Direksi dan Admin", `${me.direksi.task_role} ${me.admin.task_role}`);
   expect(me.manajer.task_role === "manager" && me.staf.task_role === "staff", "task_role Manajer dan Staf", `${me.manajer.task_role} ${me.staf.task_role}`);
   const DIV = me.manajer.division_id;
   const divisions = (await A.manajer.call("GET", "/divisions")).body.divisions;
@@ -42,7 +43,7 @@ try {
   const ai = people.find((p) => p.is_service);
   expect(people.every((p) => "division_id" in p && "is_service" in p), "people membawa divisi", JSON.stringify(people[0]));
 
-  // 2. Membuat task: divisi pembuat, PIC divisi lain ditolak, Direksi wajib memilih divisi.
+  // 2. Membuat task: divisi pembuat, PIC divisi lain ditolak, Admin wajib memilih divisi.
   const base = { title: "Uji O2", urgency: "low", label_ids: [], subtasks: [] };
   let r = await A.manajer.call("POST", "/tasks", { ...base, pic_ids: [me.staf.id] });
   expect(r.status === 201, "Manajer membuat task divisinya", `${r.status} ${text(r)}`);
@@ -61,35 +62,35 @@ try {
     expect(r.status === 201, "akun AI boleh jadi PIC", `${r.status} ${text(r)}`);
     if (r.body?.id) created.push(r.body.id);
   }
-  r = await A.direksi.call("POST", "/tasks", { ...base, pic_ids: [me.staf.id] });
-  expect(r.status === 400 && /Pilih divisi task/.test(text(r)), "Direksi tanpa divisi ditolak", `${r.status} ${text(r)}`);
+  r = await A.admin.call("POST", "/tasks", { ...base, pic_ids: [me.staf.id] });
+  expect(r.status === 400 && /Pilih divisi task/.test(text(r)), "Admin tanpa divisi ditolak", `${r.status} ${text(r)}`);
   let other = null;
   if (outsider) {
-    r = await A.direksi.call("POST", "/tasks", { ...base, pic_ids: [outsider.id], division_id: outsider.division_id });
-    expect(r.status === 201, "Direksi membuat task divisi lain", `${r.status} ${text(r)}`);
+    r = await A.admin.call("POST", "/tasks", { ...base, pic_ids: [outsider.id], division_id: outsider.division_id });
+    expect(r.status === 201, "Admin membuat task divisi lain", `${r.status} ${text(r)}`);
     other = r.body?.id;
     if (other) created.push(other);
   }
 
-  // 3. Persetujuan per divisi: Manajer tidak punya hak di task divisi lain, Direksi punya.
+  // 3. Persetujuan per divisi: Manajer tidak punya hak di task divisi lain, Admin punya.
   if (other) {
     // Revisi 68: Manajer tidak melihat task divisi lain sama sekali.
     const g = await A.manajer.call("GET", `/tasks/${other}`);
     expect(g.status === 404, "Manajer membuka task divisi lain", `${g.status} ${text(g)}`);
     r = await A.manajer.call("POST", `/tasks/${other}/move`, { version: 1, to: "on_progress", note: "" });
     expect(r.status === 404, "Manajer memindahkan task divisi lain", `${r.status} ${text(r)}`);
-    const td = (await A.direksi.call("GET", `/tasks/${other}`)).body.task;
-    expect(td.can.move_to.includes("on_progress") && td.can.edit, "Direksi memimpin semua divisi", JSON.stringify(td.can));
+    const td = (await A.admin.call("GET", `/tasks/${other}`)).body.task;
+    expect(td.can.move_to.includes("on_progress") && td.can.edit, "Admin memimpin semua divisi", JSON.stringify(td.can));
   }
 
   // 4. Task lama di Commerce dengan PIC dari divisi lain: tanda other_division.
   let legacy = null;
   if (commerce) {
-    const board = (await A.direksi.call("GET", `/board?division=${commerce.id}`)).body;
+    const board = (await A.admin.call("GET", `/board?division=${commerce.id}`)).body;
     for (const col of board.columns) {
       for (const t of col.tasks) {
         if (legacy) break;
-        const d = (await A.direksi.call("GET", `/tasks/${t.id}`)).body.task;
+        const d = (await A.admin.call("GET", `/tasks/${t.id}`)).body.task;
         if (d.assignees.some((a) => a.other_division)) legacy = d;
       }
     }
@@ -111,7 +112,8 @@ try {
   if (outsider) expect((await exp("manajer", `&division=${outsider.division_id}`)).status === 403, "Manajer ekspor divisi lain", "bukan 403");
   expect((await exp("manajer", `&division=${DIV}`)).status === 200, "Manajer ekspor divisinya", "bukan 200");
   expect((await exp("staf", `&division=${DIV}`)).status === 403, "Staf ekspor", "bukan 403");
-  expect((await exp("direksi", "")).status === 200, "Direksi ekspor semua divisi", "bukan 200");
+  expect((await exp("admin", "")).status === 200, "Admin ekspor semua divisi", "bukan 200");
+  expect((await exp("direksi", "")).status === 403, "Direksi tanpa ekspor Aktivitas", "bukan 403");
 
   // 6. Label per divisi.
   const lm = (await A.manajer.call("GET", "/labels")).body;
@@ -160,17 +162,17 @@ try {
     expect(!l.overflow && l.small.length === 0, `${W} tata letak Buat task`, JSON.stringify(l));
     await mc.close();
 
-    // 8. Direksi: pilihan divisi wajib di form, tanda beda divisi di detail task lama.
-    const dc = await ctxOf("direksi");
+    // 8. Admin: pilihan divisi wajib di form, tanda beda divisi di detail task lama.
+    const dc = await ctxOf("admin");
     const pd = await dc.newPage();
     pd.on("pageerror", (e) => errors.push(`${W} ${e}`));
     await pd.goto(BASE + "/task/baru");
     await pd.locator("#task-division").waitFor({ timeout: 10000 });
     await pd.locator("#task-title").fill("Uji O2 tanpa divisi");
     await pd.locator("button[form=task-form]").click();
-    expect(await pd.getByText("Pilih divisi task.").first().isVisible().catch(() => false), `${W} Direksi wajib memilih divisi`, "galat tidak tampil");
+    expect(await pd.getByText("Pilih divisi task.").first().isVisible().catch(() => false), `${W} Admin wajib memilih divisi`, "galat tidak tampil");
     l = await layout(pd);
-    expect(!l.overflow && l.small.length === 0, `${W} tata letak Buat task Direksi`, JSON.stringify(l));
+    expect(!l.overflow && l.small.length === 0, `${W} tata letak Buat task Admin`, JSON.stringify(l));
     if (legacy) {
       await pd.goto(BASE + `/task/${legacy.id}`);
       await pd.getByText("(beda divisi)").first().waitFor({ timeout: 10000 }).catch(() => {});
@@ -185,8 +187,8 @@ try {
 } finally {
   for (const f of fails) console.log("GAGAL", f);
   for (const id of created) {
-    const t = (await A.direksi.call("GET", `/tasks/${id}`)).body?.task;
-    if (t) await A.direksi.call("DELETE", `/tasks/${id}?version=${t.version}`);
+    const t = (await A.admin.call("GET", `/tasks/${id}`)).body?.task;
+    if (t) await A.admin.call("DELETE", `/tasks/${id}?version=${t.version}`);
   }
   if (labelID) await A.manajer.call("POST", `/labels/${labelID}/deactivate`);
   for (const a of Object.values(A)) await a.ctx.close();

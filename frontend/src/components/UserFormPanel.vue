@@ -21,7 +21,7 @@ const roles = computed(() =>
     ? allRoles.filter((r) => r === props.user?.role)
     : allRoles.filter((r) => session.user?.assignable_roles.includes(r) || r === props.user?.role),
 )
-// Akun layanan berperan Manajer tetapi tidak berdivisi (O1), jadi pilihan divisinya disembunyikan juga.
+// Akun layanan selalu di Commerce (revisi 73 jawaban c10), jadi pilihan divisinya disembunyikan juga.
 const showDivision = computed(() => roleHasDivision(role.value) && !props.user?.is_service)
 
 const name = ref('')
@@ -33,7 +33,7 @@ const access = ref<UserAccess>({ can_manage_timeline: false, can_manage_notes: f
 const showPassword = ref(false)
 
 // Akses tambahan (revisi 38). Hanya berlaku untuk Staf, di divisinya: Direksi, Manajer, dan SPV (revisi 63 O3)
-// selalu punya keduanya, Admin hanya membaca Timeline dan Important Notes. Untuk peran itu kotaknya nonaktif, dan
+// selalu punya keduanya di divisinya, Admin di semua divisi (revisi 73). Untuk peran itu kotaknya nonaktif, dan
 // backend menyimpan false.
 const accessItems: { key: keyof UserAccess; label: string; hint: string }[] = [
   {
@@ -52,19 +52,20 @@ const alwaysAccess = computed(
 )
 const accessNote = computed(() =>
   role.value === 'direksi'
-    ? 'Direksi selalu punya akses ini di semua divisi.'
+    ? 'Direksi selalu punya akses ini di divisi Direksi.'
     : alwaysAccess.value
       ? `${roleLabel(role.value)} selalu punya akses ini di divisinya.`
       : role.value === 'admin'
-        ? 'Admin hanya membaca Timeline dan Important Notes, jadi akses ini tidak berlaku.'
+        ? 'Admin selalu punya akses ini di semua divisi.'
         : '',
 )
 const submitting = ref(false)
 const error = ref<string | null>(null)
 
-// Divisi nonaktif disembunyikan, kecuali divisi yang sedang dipakai akun yang diubah.
+// Divisi nonaktif disembunyikan, kecuali divisi yang sedang dipakai akun yang diubah. Divisi Direksi hanya untuk akun
+// Direksi, yang tidak memilih divisi (revisi 73).
 const divisionOptions = computed(() =>
-  props.divisions.filter((d) => d.is_active || d.id === props.user?.division_id),
+  props.divisions.filter((d) => !d.is_direksi && (d.is_active || d.id === props.user?.division_id)),
 )
 
 watch(
@@ -81,7 +82,10 @@ watch(
       can_manage_timeline: props.user?.can_manage_timeline ?? false,
       can_manage_notes: props.user?.can_manage_notes ?? false,
     }
-    divisionId.value = props.user?.division_id ?? divisionOptions.value[0]?.id ?? null
+    divisionId.value =
+      divisionOptions.value.find((d) => d.id === props.user?.division_id)?.id ??
+      divisionOptions.value[0]?.id ??
+      null
   },
 )
 
@@ -178,7 +182,13 @@ const optionClass =
       </fieldset>
 
       <p v-if="!showDivision" class="text-sm text-ink-muted">
-        {{ user?.is_service ? 'Akun layanan' : roleLabel(role) }} tidak terikat divisi.
+        {{
+          user?.is_service
+            ? 'Akun AI tercatat di Commerce.'
+            : role === 'direksi'
+              ? 'Akun Direksi masuk divisi Direksi.'
+              : `${roleLabel(role)} tidak terikat divisi.`
+        }}
       </p>
       <fieldset v-else>
         <legend class="text-sm font-medium">Divisi</legend>

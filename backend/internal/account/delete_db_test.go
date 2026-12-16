@@ -20,7 +20,7 @@ func TestHapusAkun(t *testing.T) {
 	stafAktif := testdb.User(t, f.pool, "staf.b", "staff", mk, true)
 	admin2 := testdb.User(t, f.pool, "admin.b", "admin", 0, false)
 	ai := testdb.User(t, f.pool, "cocom", "manager", mk, false)
-	if _, err := f.pool.Exec(ctx, `UPDATE users SET is_service = true, division_id = NULL WHERE id = $1`, ai); err != nil {
+	if _, err := f.pool.Exec(ctx, `UPDATE users SET is_service = true WHERE id = $1`, ai); err != nil {
 		t.Fatal(err)
 	}
 	asManajer := Actor{ID: manajer, Role: access.RoleManager, Division: &mk}

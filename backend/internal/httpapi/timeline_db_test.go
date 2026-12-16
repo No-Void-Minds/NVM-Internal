@@ -53,8 +53,8 @@ func findEvent(m timelineMonth, id int64) *timelineEventView {
 	return nil
 }
 
-// Revisi 30: hanya Manajer yang menulis Timeline. Staf dan Admin ditolak 403 di semua rute tulis, tetapi tetap
-// bisa membaca.
+// Revisi 30: hanya Manajer yang menulis Timeline. Staf dan akun layanan ditolak 403 di semua rute tulis, tetapi
+// tetap bisa membaca. Revisi 73: Admin ikut menulis.
 func TestTimelineHanyaManajerMenulis(t *testing.T) {
 	tm := newTaskTeam(t)
 	id := tm.createEvent(t, `{"category":"launching","title":"Rilis katalog","start_date":"2026-11-10"}`)
@@ -80,7 +80,7 @@ func TestTimelineHanyaManajerMenulis(t *testing.T) {
 	for _, who := range []struct {
 		name string
 		c    *http.Client
-	}{{"Staf", tm.other}, {"Admin", tm.admin}} {
+	}{{"Staf", tm.other}, {"akun layanan", tm.service}} {
 		for _, w := range writes {
 			if code := tm.sendJSON(t, who.c, w.method, w.path, w.body, nil); code != http.StatusForbidden {
 				t.Errorf("%s %s %s: %d, mau 403", who.name, w.method, w.path, code)
@@ -93,6 +93,9 @@ func TestTimelineHanyaManajerMenulis(t *testing.T) {
 	}
 	if !tm.month(t, tm.manager, "2026-11").CanWrite {
 		t.Error("Manajer harus mendapat can_write true")
+	}
+	if code := tm.call(t, tm.admin, writes[1].method, writes[1].path, writes[1].body); code != http.StatusNoContent {
+		t.Errorf("Admin mengubah event: %d, mau 204", code)
 	}
 }
 

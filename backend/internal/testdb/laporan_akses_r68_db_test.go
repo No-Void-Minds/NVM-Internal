@@ -23,7 +23,7 @@ func TestLaporanAksesR68(t *testing.T) {
 		sql  string
 		args []any
 	}{
-		{`UPDATE users SET is_service = true, division_id = NULL WHERE id = $1`, []any{cocom}},
+		{`UPDATE users SET is_service = true WHERE id = $1`, []any{cocom}},
 		{`INSERT INTO tasks (id, title, urgency, division_id, requested_by) VALUES ('T-0001', 'Poster', 'low', $1, $2)`,
 			[]any{mkt, staf}},
 		{`INSERT INTO task_assignees (task_id, user_id, assigned_by) VALUES ('T-0001', $1, $2)`, []any{cocom, staf}},

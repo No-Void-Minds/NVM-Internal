@@ -18,7 +18,7 @@ type wbFixture struct {
 	pool       *pgxpool.Pool
 	svc        *Service
 	rina, nala Actor
-	// root: papan divisi Marketing, tempat kerja test lama. Sejak revisi 68 Hub hanya untuk Direksi (hub).
+	// root: papan divisi Marketing, tempat kerja test lama. Sejak revisi 73 Hub hanya untuk Admin (hub).
 	root, hub string
 }
 
@@ -49,9 +49,9 @@ func setupWb(t *testing.T) wbFixture {
 	return f
 }
 
-// boss: rina dengan mata Direksi, untuk membuka dan menulis Hub; pembuat papan harus akun yang ada.
+// boss: rina dengan mata Admin (revisi 73: hanya Admin membuka dan menulis Hub); pembuat papan harus akun yang ada.
 func (f wbFixture) boss() Actor {
-	return Actor{ID: f.rina.ID, Sub: access.Subject{ID: f.rina.ID, Role: access.RoleDireksi}}
+	return Actor{ID: f.rina.ID, Sub: access.Subject{ID: f.rina.ID, Role: access.RoleAdmin}}
 }
 
 // member: pelaku berperan dan berdivisi, seperti wbActor di httpapi.
@@ -145,13 +145,13 @@ func TestWbPapanBersarang(t *testing.T) {
 	if _, err := f.svc.RenameBoard(ctx, f.nala, jan.Ref.ID, "Tertimpa", 1); !errors.Is(err, ErrStale) {
 		t.Fatalf("versi basi: %v", err)
 	}
-	// Revisi 63 O4: nama Hub NVM hanya diganti Direksi; sejak revisi 68 Manajer bahkan tidak melihat Hub.
+	// Revisi 63 O4: nama Hub NVM hanya diganti Admin (revisi 73); sejak revisi 68 Manajer bahkan tidak melihat Hub.
 	var na *NoAccessError
 	if _, err := f.svc.RenameBoard(ctx, f.nala, f.hub, "Papan tim", 1); !errors.As(err, &na) {
 		t.Fatalf("Manajer mengganti nama Hub: %v", err)
 	}
-	bos := testdb.User(t, f.pool, "bos", "direksi", 0, true)
-	if _, err := f.svc.RenameBoard(ctx, Actor{ID: bos, Sub: access.Subject{ID: bos, Role: access.RoleDireksi}}, f.hub, "Papan tim", 1); err != nil {
+	bos := testdb.User(t, f.pool, "bos", "admin", 0, true)
+	if _, err := f.svc.RenameBoard(ctx, Actor{ID: bos, Sub: access.Subject{ID: bos, Role: access.RoleAdmin}}, f.hub, "Papan tim", 1); err != nil {
 		t.Fatalf("ganti judul papan akar: %v", err)
 	}
 	_, err = f.svc.PatchCards(ctx, f.rina, f.root, []CardPatch{{ID: tahun.ID, Content: json.RawMessage(`{}`), BaseContentVersion: 1}})

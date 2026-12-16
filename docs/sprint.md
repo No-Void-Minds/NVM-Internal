@@ -2046,6 +2046,29 @@ Audit operasi garis (sebelum revisi 55):
 
 **Hasil:** revisi 58 selesai, dirilis ke produksi 2026-12-01 bersama 57a sampai 57d1, commit `ac1cb3a`; migrasi produksi di versi 30, grants tidak berubah.
 
+## Revisi 73: Peran Admin, Direksi, dan cocom
+
+Rancangan, matriks, dan Riwayat kemajuan: `docs/direksi.md`. Migrasi 000042.
+
+- [x] D1 Fondasi: migrasi 000042, trigger, `access` per jenis, `taskRole`, `jadikan-direksi`, divisi akun, query cadangan, `deploy/sql/laporan-direksi-r73.sql`.
+- [x] D2 Admin penuh (backend): tulis Admin di task, Timeline, Whiteboard, Hub; Status hanya Admin; penyetuju cadangan Admin; Aktivitas tertutup untuk Direksi; `from_direksi`.
+- [x] D2 dan D3 UI: navigasi per peran, form task (pilih divisi Admin, PIC Manajer untuk Direksi), kartu kuning "Dari Direksi", Pengguna dan Pengaturan. `uji-r73` lolos.
+- [x] D4 Timeline: pilihan "Tampil di", label "Dari Direksi". `uji-r73` lolos.
+- [x] D5 Whiteboard: Papan Direksi, Admin mengubah Hub, judul "Papan Direksi". `uji-r73` lolos.
+- [ ] D6 Gerbang akhir dan langkah kembali darurat di runbook bagian 10 (pra-deploy, check.sh, regresi E2E termasuk push tiruan, dan audit akses selesai; menunggu `latihan-migrasi.sh` oleh Rifky).
+
+**Keputusan (revisi 73, 2026-12-16, jawaban Rifky atas `docs/direksi.md` bagian 10):**
+
+- Admin manusia menulis di semua divisi tanpa izin (task dengan pilihan divisi wajib, Timeline, Whiteboard, Hub, Aktivitas orang lain), semua diaudit, tetap bukan calon PIC. Akun layanan (cocom) tetap melihat semua dan hanya baca, tercatat di Commerce, tetap melihat Hub (c4), tanpa Status (c6).
+- Direksi: divisi khusus "Direksi" (tepat satu, tidak bisa dinonaktifkan atau dihapus, nama boleh diganti, c11). Akun Direksi selalu di divisi itu dan akun lain tidak bisa masuk (trigger `users_direksi_division`). Direksi melihat Task, Arsip (c1), dan Timeline semua divisi tanpa mengubahnya; tanpa Aktivitas (403 di semua rute, juga kategori Aktivitas di audit log, c5); Whiteboard hanya Papan Direksi.
+- Task Direksi: PIC task hanya Manajer divisi mana pun, langsung aktif tanpa pinjaman; hanya Manajer PIC (dan PIC sub task yang dilibatkannya) yang melihatnya; Manajer PIC memindah seperti Staf; Ready ke Completed disetujui Direksi atau Admin (jawaban b). Task Admin dengan PIC divisi lain tetap lewat pinjaman (c9).
+- Timeline: jadwal Direksi punya scope "Direksi saja" (bawaan, tidak terlihat divisi lain, jawaban a) atau "Seluruh divisi" (tampil di semua divisi, hanya diubah Direksi dan Admin, c3). Kehadiran tidak boleh seluruh divisi; kehadiran Direksi hanya di Timeline Direksi (c12). Important Notes Direksi hanya di divisi Direksi (c13).
+- Permintaan akses: Direksi tidak meminta, divisi Direksi tidak menerima (jawaban a). Penyetuju cadangan untuk divisi tanpa Manajer aktif adalah Admin manusia (c7). Panggil oleh Direksi boleh ke divisi mana pun (c8).
+- Kembali darurat butuh `migrate down` 000042 hanya dengan persetujuan Rifky saat itu, lalu image `:sebelum`; cadangan terakhir restore backup pra-rilis (c14, runbook bagian 10).
+- Papan dan Arsip satu divisi juga memuat task Direksi yang PIC task atau PIC sub task-nya anggota divisi itu, seperti kartu pinjaman revisi 68, sehingga kartu kuning "Dari Direksi" muncul di papan bawaan Manajer PIC; aturan lihat tetap membatasinya ke PIC.
+- Papan Whiteboard divisi Direksi berjudul "Papan " ditambah nama divisi ("Papan Direksi"), ikut berganti bila divisi diganti nama.
+- `latihan-migrasi.sh` menerima sisa turun 000042 yang disengaja (divisi Direksi dan satu baris `org_migration_backup`, masing-masing tepat +1); tabel lain tetap wajib sama persis.
+
 ## Sprint 12x: Hapus data nonaktif (revisi 66)
 
 **Tujuan:** akun, divisi, dan label yang sudah nonaktif bisa dihapus: hilang dari semua daftar, pilihan, filter, dan pencarian untuk selamanya, sementara riwayat lama tetap utuh dengan nama bertanda "(dihapus)". Tanpa tombol pulihkan di UI. Rancangan di `docs/hapus.md`. Dikerjakan sebelum M1 revisi 65.

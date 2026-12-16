@@ -1,5 +1,5 @@
 import { apiGet, apiPost, apiPut, request } from './client'
-import type { AbsenceType, TimelineCategory, TimelineEvent } from '../utils/timeline'
+import type { AbsenceType, TimelineCategory, TimelineEvent, TimelineScope } from '../utils/timeline'
 
 // Timeline (revisi 30). Hak tulis dari server per divisi (revisi 63 O3): can_write untuk isian baru di divisi yang
 // dilihat, can_edit per entri. division kosong berarti semua divisi. Tipe entri ada di utils/timeline.ts supaya
@@ -15,6 +15,8 @@ export type TimelineEventInput = {
   absence_type: AbsenceType | ''
   // Divisi kartu baru; diabaikan server saat mengubah.
   division_id?: number
+  // Revisi 73: hanya jadwal di divisi Direksi yang boleh semua; kehadiran selalu divisi.
+  scope: TimelineScope
 }
 
 export type TimelineNote = {

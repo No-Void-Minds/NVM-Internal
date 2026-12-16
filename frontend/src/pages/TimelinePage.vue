@@ -13,7 +13,7 @@ import { ApiError } from '../api/client'
 import { listPeople, type Person } from '../api/board'
 import { listTimelineEvents } from '../api/timeline'
 import { listDivisions, type DivisionItem } from '../api/divisions'
-import { canSeeDivision, useSessionStore } from '../stores/session'
+import { canSeeDivision, useSessionStore, choosableDivisions } from '../stores/session'
 import { accessVersion, guardDivision, lockedDivision } from '../utils/akses'
 import AccessLocked from '../components/AccessLocked.vue'
 import AccessBanner from '../components/AccessBanner.vue'
@@ -43,7 +43,7 @@ function goMonth(m: string) {
 }
 
 // ?divisi=<id> seperti halaman Aktivitas. Tanpa parameter berarti divisi sendiri; divisi=semua untuk semua divisi.
-// Akun tanpa divisi (Direksi, Admin, AI) melihat semua divisi sebagai bawaan.
+// Akun tanpa divisi (Admin) melihat semua divisi sebagai bawaan.
 const ownDivision = computed(() => session.user?.division_id ?? null)
 const divisionFilter = computed<number | undefined>(() => {
   const v = route.query.divisi
@@ -165,6 +165,11 @@ const people = ref<Person[] | null>(null)
 const panelPeople = computed(() => {
   const d = panelEvent.value?.division_id ?? targetDivision.value
   return people.value?.filter((p) => p.division_id === d) ?? null
+})
+// Revisi 73: kartu di divisi Direksi mendapat pilihan "Tampil di".
+const panelDireksi = computed(() => {
+  const d = panelEvent.value?.division_id ?? targetDivision.value
+  return !!divisions.value.find((x) => x.id === d)?.is_direksi
 })
 const peopleError = ref('')
 async function loadPeople() {
@@ -302,7 +307,11 @@ const navBtn =
             >
               <!-- Revisi 68: tanpa melihat semua divisi, server menjawab divisi sendiri, jadi pilihan ini disembunyikan. -->
               <option v-if="session.user?.sees_all" :value="allDivisions">Semua divisi</option>
-              <option v-for="d in divisions" :key="d.id" :value="d.id">
+              <option
+                v-for="d in choosableDivisions(session.user, 'timeline', divisions)"
+                :key="d.id"
+                :value="d.id"
+              >
                 {{ d.name }}{{ canSeeDivision(session.user, 'timeline', d.id) ? '' : ' (perlu izin)' }}
               </option>
             </select>
@@ -422,6 +431,7 @@ const navBtn =
       :people="panelPeople"
       :people-error="peopleError"
       :division="targetDivision"
+      :direksi="panelDireksi"
       @close="closePanel"
       @saved="onSaved"
     />

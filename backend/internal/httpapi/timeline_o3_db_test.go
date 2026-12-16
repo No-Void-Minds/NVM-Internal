@@ -9,12 +9,13 @@ import (
 	"nvm-internal/internal/testdb"
 )
 
-// o3Team menambah divisi kedua ke taskTeam: Manajer dan Staf Creative, SPV divisi tim, Direksi, dan akun layanan.
+// o3Team menambah divisi kedua ke taskTeam: Manajer dan Staf Creative, SPV divisi tim, Direksi (divisi Direksi,
+// revisi 73), dan akun layanan. Admin (tanpa divisi) mengambil peran Direksi lama: menulis di divisi mana pun.
 type o3Team struct {
 	taskTeam
-	creative                    int64
-	mgrKr, stafKr, spv, direksi *http.Client
-	stafKrID, spvID, direksiID  int64
+	creative, direksiDiv             int64
+	mgrKr, stafKr, spv, boss         *http.Client
+	stafKrID, spvID, adminID, bossID int64
 }
 
 func newO3Team(t *testing.T) o3Team {
@@ -24,14 +25,18 @@ func newO3Team(t *testing.T) o3Team {
 	testdb.User(t, tm.pool, "manajer.kr", "manager", kr, true)
 	stafKrID := testdb.User(t, tm.pool, "staf.kr", "staff", kr, true)
 	spvID := testdb.User(t, tm.pool, "spv.a", "spv", tm.division, true)
-	direksiID := testdb.User(t, tm.pool, "direksi.a", "direksi", 0, true)
+	bossID := testdb.User(t, tm.pool, "direksi.a", "direksi", 0, true)
+	var adminID int64
+	if err := tm.pool.QueryRow(context.Background(), `SELECT id FROM users WHERE username = 'admin.a'`).Scan(&adminID); err != nil {
+		t.Fatal(err)
+	}
 	return o3Team{
-		taskTeam: tm, creative: kr,
+		taskTeam: tm, creative: kr, direksiDiv: testdb.DireksiDivision(t, tm.pool),
 		mgrKr:    tm.login(t, "manajer.kr", testdb.Password),
 		stafKr:   tm.login(t, "staf.kr", testdb.Password),
 		spv:      tm.login(t, "spv.a", testdb.Password),
-		direksi:  tm.login(t, "direksi.a", testdb.Password),
-		stafKrID: stafKrID, spvID: spvID, direksiID: direksiID,
+		boss:     tm.login(t, "direksi.a", testdb.Password),
+		stafKrID: stafKrID, spvID: spvID, adminID: adminID, bossID: bossID,
 	}
 }
 
@@ -79,7 +84,7 @@ func (o o3Team) events(t *testing.T, c *http.Client, query string) (map[int64]o3
 }
 
 // Revisi 63 O3: launching dan produksi di divisi pembuatnya, ditulis pemimpin divisi (Manajer dan SPV divisinya,
-// Direksi, AI) dan Staf divisinya yang punya akses Timeline. Divisi lain hanya dibaca (403).
+// Admin) dan Staf divisinya yang punya akses Timeline. Divisi lain hanya dibaca (403).
 func TestO3TimelinePerDivisi(t *testing.T) {
 	o := newO3Team(t)
 	ev := `{"category":"launching","title":"Rilis","start_date":"2026-11-10"}`
@@ -135,27 +140,27 @@ func TestO3TimelinePerDivisi(t *testing.T) {
 		t.Errorf("Staf Creative menghapus event divisi lain: %d, mau 403", code)
 	}
 
-	// Direksi wajib memilih divisi, lalu menulis di divisi mana pun.
-	if code, _ := o.create(t, o.direksi, "/api/timeline/events", ev); code != http.StatusBadRequest {
-		t.Errorf("Direksi tanpa divisi: %d, mau 400", code)
+	// Admin wajib memilih divisi, lalu menulis di divisi mana pun.
+	if code, _ := o.create(t, o.admin, "/api/timeline/events", ev); code != http.StatusBadRequest {
+		t.Errorf("Admin tanpa divisi: %d, mau 400", code)
 	}
-	code, dk := o.create(t, o.direksi, "/api/timeline/events", fmt.Sprintf(`{"category":"produksi","title":"Syuting","start_date":"2026-11-12","division_id":%d}`, o.creative))
+	code, dk := o.create(t, o.admin, "/api/timeline/events", fmt.Sprintf(`{"category":"produksi","title":"Syuting","start_date":"2026-11-12","division_id":%d}`, o.creative))
 	if code != http.StatusCreated {
-		t.Fatalf("Direksi membuat event Creative: %d", code)
+		t.Fatalf("Admin membuat event Creative: %d", code)
 	}
-	all, canWrite = o.events(t, o.direksi, "")
+	all, canWrite = o.events(t, o.admin, "")
 	if canWrite || !all[own].CanEdit || !all[dk].CanEdit || all[dk].DivisionID != o.creative {
-		t.Errorf("Direksi semua divisi: can_write %v (mau false, harus pilih divisi), event %+v", canWrite, all[dk])
+		t.Errorf("Admin semua divisi: can_write %v (mau false, harus pilih divisi), event %+v", canWrite, all[dk])
 	}
-	if _, canWrite := o.events(t, o.direksi, fmt.Sprintf("&division=%d", o.creative)); !canWrite {
-		t.Error("Direksi melihat Creative: can_write harus true")
+	if _, canWrite := o.events(t, o.admin, fmt.Sprintf("&division=%d", o.creative)); !canWrite {
+		t.Error("Admin melihat Creative: can_write harus true")
 	}
 	// Mengubah tidak memindah divisi kartu, walau division_id dikirim.
-	if code := o.sendJSON(t, o.direksi, http.MethodPut, fmt.Sprintf("/api/timeline/events/%d", dk),
+	if code := o.sendJSON(t, o.admin, http.MethodPut, fmt.Sprintf("/api/timeline/events/%d", dk),
 		fmt.Sprintf(`{"category":"produksi","title":"Syuting ulang","start_date":"2026-11-12","division_id":%d}`, o.division), nil); code != http.StatusNoContent {
-		t.Fatalf("Direksi mengubah event: %d", code)
+		t.Fatalf("Admin mengubah event: %d", code)
 	}
-	if all, _ = o.events(t, o.direksi, ""); all[dk].DivisionID != o.creative {
+	if all, _ = o.events(t, o.admin, ""); all[dk].DivisionID != o.creative {
 		t.Errorf("divisi kartu berubah saat diubah: %d", all[dk].DivisionID)
 	}
 }
@@ -170,7 +175,7 @@ func TestO3KehadiranDivisiOrangnya(t *testing.T) {
 	if code, _ := o.create(t, o.manager, "/api/timeline/events", absent(o.stafKrID)); code != http.StatusForbidden {
 		t.Errorf("Manajer mengisi kehadiran anggota Creative: %d, mau 403", code)
 	}
-	if code, _ := o.create(t, o.manager, "/api/timeline/events", absent(o.direksiID)); code != http.StatusBadRequest {
+	if code, _ := o.create(t, o.manager, "/api/timeline/events", absent(o.adminID)); code != http.StatusBadRequest {
 		t.Errorf("kehadiran akun tanpa divisi: %d, mau 400", code)
 	}
 	code, id := o.create(t, o.spv, "/api/timeline/events", absent(o.picID))
@@ -181,7 +186,7 @@ func TestO3KehadiranDivisiOrangnya(t *testing.T) {
 	if code != http.StatusCreated {
 		t.Fatalf("Manajer Creative mengisi kehadiran anggotanya: %d", code)
 	}
-	all, _ := o.events(t, o.direksi, "")
+	all, _ := o.events(t, o.admin, "")
 	if all[id].DivisionID != o.division || all[kr].DivisionID != o.creative {
 		t.Errorf("divisi kehadiran: %d dan %d, mau divisi orangnya", all[id].DivisionID, all[kr].DivisionID)
 	}
@@ -197,13 +202,13 @@ func TestO3KehadiranDivisiOrangnya(t *testing.T) {
 	if code := o.sendJSON(t, o.manager, http.MethodPut, fmt.Sprintf("/api/timeline/events/%d", id), moved, nil); code != http.StatusNoContent {
 		t.Errorf("Manajer mengubah kehadiran orang yang sudah pindah: %d, mau 204", code)
 	}
-	if all, _ = o.events(t, o.direksi, ""); all[id].DivisionID != o.division {
+	if all, _ = o.events(t, o.admin, ""); all[id].DivisionID != o.division {
 		t.Errorf("kehadiran lama pindah divisi saat diubah: %d", all[id].DivisionID)
 	}
-	// Direksi dengan divisi pilihan yang tidak cocok dengan orangnya: 400.
+	// Admin dengan divisi pilihan yang tidak cocok dengan orangnya: 400.
 	body := fmt.Sprintf(`{"category":"kehadiran","start_date":"2026-11-13","user_id":%d,"absence_type":"sakit","division_id":%d}`, o.stafKrID, o.division)
-	if code, _ := o.create(t, o.direksi, "/api/timeline/events", body); code != http.StatusBadRequest {
-		t.Errorf("Direksi memilih divisi yang bukan divisi orangnya: %d, mau 400", code)
+	if code, _ := o.create(t, o.admin, "/api/timeline/events", body); code != http.StatusBadRequest {
+		t.Errorf("Admin memilih divisi yang bukan divisi orangnya: %d, mau 400", code)
 	}
 }
 
@@ -258,8 +263,8 @@ func TestO3NotesPerDivisi(t *testing.T) {
 	if code := order(o.manager, fmt.Sprintf(`{"ids":[%d],"division_id":%d}`, k1, o.creative)); code != http.StatusForbidden {
 		t.Errorf("urutkan divisi lain: %d, mau 403", code)
 	}
-	if code := order(o.direksi, fmt.Sprintf(`{"ids":[%d]}`, k1)); code != http.StatusBadRequest {
-		t.Errorf("Direksi mengurutkan tanpa divisi: %d, mau 400", code)
+	if code := order(o.admin, fmt.Sprintf(`{"ids":[%d]}`, k1)); code != http.StatusBadRequest {
+		t.Errorf("Admin mengurutkan tanpa divisi: %d, mau 400", code)
 	}
 	if notes, _, _ = list(o.pic, own); notes[0].ID != a2 || notes[0].CanEdit {
 		t.Errorf("urutan baru atau can_edit Staf tanpa akses: %+v", notes)
@@ -288,7 +293,64 @@ func TestO3NotesPerDivisi(t *testing.T) {
 		t.Errorf("catatan ke-51 divisi tim: %d, mau 400", code)
 	}
 	note(o.mgrKr, "K2")
-	if code, _ := o.create(t, o.direksi, "/api/timeline/notes", `{"title":"Tanpa divisi"}`); code != http.StatusBadRequest {
-		t.Errorf("Direksi tanpa divisi: %d, mau 400", code)
+	if code, _ := o.create(t, o.admin, "/api/timeline/notes", `{"title":"Tanpa divisi"}`); code != http.StatusBadRequest {
+		t.Errorf("Admin tanpa divisi: %d, mau 400", code)
+	}
+}
+
+// Revisi 73 keputusan 5 dan jawaban a, c12: Direksi menulis di divisi Direksi saja; jadwal "Seluruh divisi" (scope
+// semua) tampil di Timeline setiap divisi, jadwal "Direksi saja" tidak; kehadiran tidak boleh seluruh divisi; Manajer
+// tidak bisa memakai scope semua; Direksi membaca divisi lain tanpa menulis.
+func TestTimelineDireksi(t *testing.T) {
+	o := newO3Team(t)
+	code, own := o.create(t, o.boss, "/api/timeline/events", `{"category":"launching","title":"Rapat direksi","start_date":"2026-11-10"}`)
+	if code != http.StatusCreated {
+		t.Fatalf("Direksi membuat jadwal: %d", code)
+	}
+	code, all := o.create(t, o.boss, "/api/timeline/events", `{"category":"launching","title":"Rapat umum","start_date":"2026-11-11","scope":"semua"}`)
+	if code != http.StatusCreated {
+		t.Fatalf("Direksi membuat jadwal seluruh divisi: %d", code)
+	}
+	for _, c := range []struct {
+		name string
+		c    *http.Client
+		body string
+		want int
+	}{
+		{"Direksi menulis di Creative", o.boss, fmt.Sprintf(`{"category":"launching","title":"X","start_date":"2026-11-12","division_id":%d}`, o.creative), http.StatusForbidden},
+		{"kehadiran seluruh divisi", o.boss, fmt.Sprintf(`{"category":"kehadiran","start_date":"2026-11-12","user_id":%d,"absence_type":"sakit","scope":"semua"}`, o.bossID), http.StatusBadRequest},
+		{"Manajer memakai scope semua", o.manager, `{"category":"launching","title":"X","start_date":"2026-11-12","scope":"semua"}`, http.StatusBadRequest},
+	} {
+		if code, _ := o.create(t, c.c, "/api/timeline/events", c.body); code != c.want {
+			t.Errorf("%s: %d, mau %d", c.name, code, c.want)
+		}
+	}
+	if code, _ := o.create(t, o.boss, "/api/timeline/events", fmt.Sprintf(`{"category":"kehadiran","start_date":"2026-11-12","user_id":%d,"absence_type":"sakit"}`, o.bossID)); code != http.StatusCreated {
+		t.Errorf("kehadiran Direksi di Timeline Direksi: %d, mau 201", code)
+	}
+
+	mine, canWrite := o.events(t, o.boss, "")
+	if !canWrite || mine[own].DivisionID != o.direksiDiv || !mine[own].CanEdit {
+		t.Errorf("Direksi tanpa filter: can_write %v, jadwal %+v", canWrite, mine[own])
+	}
+	seen, _ := o.events(t, o.manager, "")
+	if _, ok := seen[own]; ok {
+		t.Error("jadwal Direksi saja terlihat Manajer")
+	}
+	if e, ok := seen[all]; !ok || e.CanEdit {
+		t.Errorf("jadwal seluruh divisi di Timeline Manajer: %+v terlihat %v", e, ok)
+	}
+	if code := o.sendJSON(t, o.manager, http.MethodGet, fmt.Sprintf("/api/timeline/events?month=2026-11&division=%d", o.direksiDiv), "", nil); code != http.StatusForbidden {
+		t.Errorf("Manajer membuka Timeline Direksi: %d, mau 403", code)
+	}
+	if code := o.sendJSON(t, o.manager, http.MethodPut, fmt.Sprintf("/api/timeline/events/%d", all), `{"category":"launching","title":"Ganti","start_date":"2026-11-11"}`, nil); code != http.StatusForbidden {
+		t.Errorf("Manajer mengubah jadwal seluruh divisi: %d, mau 403", code)
+	}
+	if _, canWrite := o.events(t, o.boss, fmt.Sprintf("&division=%d", o.creative)); canWrite {
+		t.Error("Direksi melihat Creative: can_write harus false")
+	}
+	// c3: Admin ikut mengubah jadwal seluruh divisi.
+	if code := o.sendJSON(t, o.admin, http.MethodPut, fmt.Sprintf("/api/timeline/events/%d", all), `{"category":"launching","title":"Rapat umum baru","start_date":"2026-11-11","scope":"semua"}`, nil); code != http.StatusNoContent {
+		t.Errorf("Admin mengubah jadwal seluruh divisi: %d, mau 204", code)
 	}
 }

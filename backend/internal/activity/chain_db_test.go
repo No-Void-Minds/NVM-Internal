@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"nvm-internal/internal/access"
 )
 
 // Revisi 33: rantai sambung jam.
@@ -147,8 +149,11 @@ func TestRantaiDitolak(t *testing.T) {
 	if err := f.link(t, f.rio, f.dina.ID, 3, false); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("Staf lain: mau ErrForbidden, dapat %v", err)
 	}
-	if err := f.link(t, f.admin, f.dina.ID, 3, true); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("Admin: mau ErrForbidden, dapat %v", err)
+	// Revisi 73: Admin memimpin semua divisi; Direksi tidak punya Aktivitas.
+	dir := int64(999)
+	asDireksi := Actor{ID: f.admin.ID, Role: access.RoleDireksi, Division: &dir}
+	if err := f.link(t, asDireksi, f.dina.ID, 3, true); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("Direksi: mau ErrForbidden, dapat %v", err)
 	}
 	err = f.svc.Link(context.Background(), f.dina, LinkInput{UserID: f.dina.ID, Date: diLuarRentang, Slot: 2, Linked: true})
 	if !errors.Is(err, ErrForbidden) {

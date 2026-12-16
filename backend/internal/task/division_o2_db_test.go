@@ -9,11 +9,11 @@ import (
 	"nvm-internal/internal/testdb"
 )
 
-// o2 menambah akun lintas divisi ke fixture: Staf dan Manajer Creative, SPV Marketing, Direksi, dan akun layanan.
-// Peran dasar mengikuti httpapi.taskRole: Direksi dan SPV memakai RoleManager, akun layanan RoleAdmin (revisi 68).
+// o2 menambah akun lintas divisi ke fixture: Staf dan Manajer Creative, SPV Marketing, Admin (pusat), dan akun layanan.
+// Peran dasar mengikuti httpapi.taskRole: Admin, Direksi, dan SPV memakai RoleManager, akun layanan RoleAdmin (revisi 68).
 type o2 struct {
 	fixture
-	stafKr, mgrKr, spv, direksi, ai Actor
+	stafKr, mgrKr, spv, pusat, ai Actor
 }
 
 func setupO2(t *testing.T) o2 {
@@ -23,9 +23,10 @@ func setupO2(t *testing.T) o2 {
 	f.stafKr = Actor{ID: testdb.User(t, p, "staf.kr", "staff", f.creative, true), Role: RoleStaff, DivisionID: f.creative}
 	f.mgrKr = Actor{ID: testdb.User(t, p, "manajer.kr", "manager", f.creative, true), Role: RoleManager, DivisionID: f.creative}
 	f.spv = Actor{ID: testdb.User(t, p, "spv.m", "spv", f.marketing, true), Role: RoleManager, DivisionID: f.marketing}
-	f.direksi = Actor{ID: testdb.User(t, p, "direksi.a", "direksi", 0, true), Role: RoleManager}
+	// pusat: Admin manusia, memimpin semua divisi (revisi 73; dulu peran Direksi).
+	f.pusat = Actor{ID: testdb.User(t, p, "admin.pusat", "admin", 0, true), Role: RoleManager}
 	aiID := testdb.User(t, p, "cocom", "manager", f.marketing, true)
-	f.exec(t, `UPDATE users SET is_service = true, division_id = NULL WHERE id = $1`, aiID)
+	f.exec(t, `UPDATE users SET is_service = true WHERE id = $1`, aiID)
 	f.ai = Actor{ID: aiID, Role: RoleAdmin}
 	return f
 }
@@ -35,22 +36,22 @@ func isInvalid(err error) bool {
 	return errors.As(err, &v)
 }
 
-// Divisi task ditetapkan saat dibuat: divisi pembuat, atau pilihan Direksi dan akun layanan.
+// Divisi task ditetapkan saat dibuat: divisi pembuat, atau pilihan Admin dan akun layanan.
 func TestO2DivisiTaskSaatDibuat(t *testing.T) {
 	f := setupO2(t)
 	ctx := context.Background()
 	in := CreateInput{Title: "Poster", Urgency: "low", PICIDs: []int64{f.stafKr.ID}}
 
-	if _, err := f.svc.Create(ctx, f.direksi, in); !isInvalid(err) {
-		t.Errorf("Direksi tanpa pilihan divisi: %v, mau Validation", err)
+	if _, err := f.svc.Create(ctx, f.pusat, in); !isInvalid(err) {
+		t.Errorf("Admin tanpa pilihan divisi: %v, mau Validation", err)
 	}
 	in.DivisionID = f.creative
-	id, err := f.svc.Create(ctx, f.direksi, in)
+	id, err := f.svc.Create(ctx, f.pusat, in)
 	if err != nil {
-		t.Fatalf("Direksi membuat task Creative: %v", err)
+		t.Fatalf("Admin membuat task Creative: %v", err)
 	}
 	if d, _ := f.svc.Get(ctx, id); d.Task.DivisionID != f.creative {
-		t.Errorf("divisi task Direksi %d, mau Creative", d.Task.DivisionID)
+		t.Errorf("divisi task Admin %d, mau Creative", d.Task.DivisionID)
 	}
 	if _, err := f.svc.Create(ctx, f.stafA, in); !isInvalid(err) {
 		t.Errorf("Staf Marketing memilih divisi Creative: %v, mau Validation", err)
@@ -102,7 +103,7 @@ func TestO2PICSatuDivisi(t *testing.T) {
 	}
 }
 
-// Persetujuan Ready: Manajer dan SPV divisi task serta Direksi; Manajer divisi lain tidak.
+// Persetujuan Ready: Manajer dan SPV divisi task serta Admin; Manajer divisi lain tidak.
 func TestO2PersetujuanPerDivisi(t *testing.T) {
 	f := setupO2(t)
 	ctx := context.Background()
@@ -123,7 +124,7 @@ func TestO2PersetujuanPerDivisi(t *testing.T) {
 		{"Manajer Creative", f.mgrKr, false},
 		{"Staf Creative", f.stafKr, false},
 		{"SPV Marketing", f.spv, true},
-		{"Direksi", f.direksi, true},
+		{"Admin", f.pusat, true},
 		{"akun AI", f.ai, false},
 	} {
 		id := ready()
@@ -175,7 +176,7 @@ func TestO2DivisiSeri(t *testing.T) {
 	ctx := context.Background()
 	in := CreateInput{Title: "Rekap", Urgency: "low", PICIDs: []int64{f.stafKr.ID}, DivisionID: f.creative,
 		Schedule: &ScheduleInput{Freq: FreqDaily}}
-	id, err := f.svc.Create(ctx, f.direksi, in)
+	id, err := f.svc.Create(ctx, f.pusat, in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,5 +184,45 @@ func TestO2DivisiSeri(t *testing.T) {
 	if err := f.pool.QueryRow(ctx, `SELECT s.division_id FROM task_series s JOIN tasks t ON t.series_id = s.id
 		WHERE t.id = $1`, id).Scan(&div); err != nil || div != f.creative {
 		t.Errorf("divisi seri %d err %v, mau Creative", div, err)
+	}
+}
+
+// Revisi 73 jawaban b: task Direksi hanya ke Manajer (langsung aktif, tanpa pinjaman); Manajer PIC memindah status
+// seperti Staf, dan Ready ke Completed disetujui Direksi sebagai pemimpin divisi task. Direksi tidak membuat task
+// di divisi lain.
+func TestTaskDireksi(t *testing.T) {
+	f := setupO2(t)
+	ctx := context.Background()
+	dir := testdb.DireksiDivision(t, f.pool)
+	boss := Actor{ID: testdb.User(t, f.pool, "direksi.b", "direksi", 0, true), Role: RoleManager, DivisionID: dir}
+
+	in := CreateInput{Title: "Rencana kuartal", Urgency: "low", PICIDs: []int64{f.stafA.ID}}
+	if _, err := f.svc.Create(ctx, boss, in); !errors.Is(err, errDireksiPIC) {
+		t.Errorf("task Direksi ke Staf: %v, mau errDireksiPIC", err)
+	}
+	in.DivisionID = f.creative
+	in.PICIDs = []int64{f.mgrKr.ID}
+	if _, err := f.svc.Create(ctx, boss, in); !isInvalid(err) {
+		t.Errorf("Direksi membuat task Creative: %v, mau Validation", err)
+	}
+	in.DivisionID = 0
+	id, err := f.svc.Create(ctx, boss, in)
+	if err != nil {
+		t.Fatalf("task Direksi ke Manajer Creative: %v", err)
+	}
+	d, _ := f.svc.Get(ctx, id)
+	if d.Task.DivisionID != dir || len(d.Borrows) != 0 || len(d.Assignees) != 1 || d.Assignees[0].ID != f.mgrKr.ID {
+		t.Fatalf("task Direksi: divisi %d, pinjaman %v, PIC %v", d.Task.DivisionID, d.Borrows, d.Assignees)
+	}
+	for _, to := range []Status{OnProgress, Ready} {
+		if _, err := f.svc.Move(ctx, f.mgrKr, id, f.version(t, id), to, "", nil); err != nil {
+			t.Fatalf("Manajer PIC ke %s: %v", to, err)
+		}
+	}
+	if _, err := f.svc.Move(ctx, f.mgrKr, id, f.version(t, id), Completed, "", nil); !errors.Is(err, ErrForbidden) {
+		t.Errorf("Manajer PIC menyetujui sendiri: %v, mau ErrForbidden", err)
+	}
+	if _, err := f.svc.Move(ctx, boss, id, f.version(t, id), Completed, "", nil); err != nil {
+		t.Errorf("Direksi menyetujui: %v", err)
 	}
 }

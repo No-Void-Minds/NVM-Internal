@@ -612,7 +612,8 @@ WITH RECURSIVE sub AS (
 UPDATE wb_boards SET division_id = sqlc.narg(division_id) WHERE id IN (SELECT id FROM sub);
 
 -- name: ListWbMissingHomes :many
-SELECT d.id, d.name FROM divisions d
+-- name berisi judul papan: papan divisi Direksi disebut "Papan Direksi" (revisi 73 keputusan 8), sama dengan SyncWbHomeTitles.
+SELECT d.id, (CASE WHEN d.is_direksi THEN 'Papan ' || d.name ELSE d.name END)::text AS name FROM divisions d
 WHERE d.is_active AND NOT EXISTS (
   SELECT 1 FROM wb_boards b WHERE b.division_id = d.id AND b.is_division_home AND b.deleted_at IS NULL
 )
@@ -625,10 +626,12 @@ ON CONFLICT (division_id) WHERE is_division_home AND deleted_at IS NULL DO NOTHI
 RETURNING id;
 
 -- name: SyncWbHomeTitles :many
--- Judul papan divisi mengikuti nama divisinya (nama diganti di halaman Divisi). Mengembalikan papan yang berubah.
-UPDATE wb_boards b SET title = d.name, version = b.version + 1
-FROM divisions d
-WHERE b.is_division_home AND b.division_id = d.id AND b.title <> d.name AND b.deleted_at IS NULL AND d.deleted_at IS NULL
+-- Judul papan divisi mengikuti nama divisinya (nama diganti di halaman Divisi); papan divisi Direksi diawali "Papan "
+-- (revisi 73 keputusan 8). Mengembalikan papan yang berubah.
+UPDATE wb_boards b SET title = t.title, version = b.version + 1
+FROM (SELECT id, CASE WHEN is_direksi THEN 'Papan ' || name ELSE name END AS title FROM divisions
+      WHERE deleted_at IS NULL) t
+WHERE b.is_division_home AND b.division_id = t.id AND b.title <> t.title AND b.deleted_at IS NULL
 RETURNING b.id, b.parent_id;
 
 -- name: WbCardsBottom :one

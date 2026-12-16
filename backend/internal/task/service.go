@@ -30,9 +30,9 @@ var idPattern = regexp.MustCompile(`^T-[0-9]{4,8}$`)
 // ValidID dipakai handler untuk menolak ID yang bentuknya salah sebelum menyentuh database.
 func ValidID(id string) bool { return idPattern.MatchString(id) }
 
-// Actor adalah akun yang sedang memakai aplikasi. Role adalah peran dasar di modul task: Direksi, Manajer, dan SPV
-// memakai RoleManager (memimpin), Staf RoleStaff, Admin dan akun layanan RoleAdmin (hanya baca, revisi 68).
-// DivisionID 0 berarti tanpa divisi: Direksi memimpin semua divisi (revisi 63, access.CanLead).
+// Actor adalah akun yang sedang memakai aplikasi. Role adalah peran dasar di modul task: Admin, Direksi, Manajer,
+// dan SPV memakai RoleManager (memimpin), Staf RoleStaff, akun layanan RoleAdmin (hanya baca, revisi 68).
+// DivisionID 0 berarti tanpa divisi: Admin memimpin semua divisi (revisi 73, access.CanLead).
 type Actor struct {
 	ID         int64
 	Role       Role
@@ -77,7 +77,7 @@ type CreateInput struct {
 	DeliverableURL string
 	// Schedule nil atau Freq kosong berarti tidak berulang (revisi 19).
 	Schedule *ScheduleInput
-	// DivisionID: divisi task untuk pelaku tanpa divisi (Direksi dan akun layanan). 0 berarti tidak dipilih.
+	// DivisionID: divisi task untuk pelaku tanpa divisi (Admin). 0 berarti tidak dipilih.
 	DivisionID int64
 }
 
@@ -102,7 +102,7 @@ func (s *Service) clock() time.Time {
 // (revisi 27); Admin tidak, karena Admin mengelola sistem dan tidak mengerjakan task. Pembuatnya tersimpan di
 // requested_by. Sejak revisi 6 PIC task wajib dipilih, dan sub task boleh dikosongkan karena PIC yang akan
 // mengisinya sendiri. Revisi 63 O2: divisi task ditetapkan di sini dan tidak berubah lagi. Pelaku berdivisi
-// membuat task di divisinya; Direksi dan akun layanan memilih divisinya (in.DivisionID).
+// membuat task di divisinya; Admin memilih divisinya (in.DivisionID).
 func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (string, error) {
 	if !CanCreateTask(actor.Role) {
 		return "", errCreateForbidden
@@ -418,8 +418,8 @@ func addTaskPICs(ctx context.Context, q *sqlc.Queries, actorID int64, taskID str
 	return nil
 }
 
-// createDivision menetapkan divisi task baru. Pelaku berdivisi selalu di divisinya; Direksi dan akun layanan
-// (DivisionID 0) wajib memilih divisi aktif.
+// createDivision menetapkan divisi task baru. Pelaku berdivisi selalu di divisinya; Admin (DivisionID 0) wajib
+// memilih divisi aktif.
 func createDivision(ctx context.Context, q *sqlc.Queries, actor Actor, chosen int64) (int64, error) {
 	if actor.DivisionID != 0 {
 		if chosen != 0 && chosen != actor.DivisionID {

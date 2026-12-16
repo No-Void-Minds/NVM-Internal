@@ -62,7 +62,8 @@ func TestCanEdit(t *testing.T) {
 	staf := Actor{ID: 4, Role: access.RoleStaff, Division: &mkt}
 	spv := Actor{ID: 6, Role: access.RoleSPV, Division: &mkt}
 	manajer := Actor{ID: 7, Role: access.RoleManager, Division: &mkt}
-	direksi := Actor{ID: 2, Role: access.RoleDireksi}
+	dir := int64(9)
+	direksi := Actor{ID: 2, Role: access.RoleDireksi, Division: &dir}
 	ai := Actor{ID: 9, Role: access.RoleManager, Service: true}
 	admin := Actor{ID: 1, Role: access.RoleAdmin}
 	const today = "2026-11-18"
@@ -87,12 +88,13 @@ func TestCanEdit(t *testing.T) {
 		{"spv isian divisi lain", spv, 5, &cre, today, false},
 		{"spv isian sendiri hari ini", spv, 6, &mkt, today, true},
 		{"spv isian sendiri 3 hari kerja lalu", spv, 6, &mkt, "2026-11-13", false},
-		{"direksi isian divisi mana pun", direksi, 5, &cre, "2026-10-01", true},
+		// Revisi 73: Direksi tanpa Aktivitas; Admin memimpin semua divisi (jawaban c2).
+		{"direksi isian divisi lain", direksi, 5, &cre, "2026-10-01", false},
 		{"ai isian divisi mana pun", ai, 5, &cre, today, false},
 		{"ai isian sendiri", ai, 9, nil, today, false},
-		{"admin isian orang lain", admin, 4, &mkt, today, false},
+		{"admin isian orang lain", admin, 4, &mkt, "2026-10-01", true},
 		{"admin isian sendiri", admin, 1, nil, today, false},
-		{"orang tanpa divisi", direksi, 1, nil, today, false},
+		{"orang tanpa divisi", manajer, 1, nil, today, false},
 	}
 	for _, c := range cases {
 		if got := CanEdit(c.actor, c.target, c.div, c.date, today); got != c.want {
@@ -110,9 +112,11 @@ func TestCanEdit(t *testing.T) {
 		{"manajer ekspor semua divisi", manajer, nil, false},
 		{"spv ekspor divisinya", spv, &mkt, true},
 		{"staf ekspor divisinya", staf, &mkt, false},
-		{"direksi ekspor semua divisi", direksi, nil, true},
+		{"direksi ekspor semua divisi", direksi, nil, false},
+		{"direksi ekspor divisinya", direksi, &dir, false},
 		{"ai ekspor semua divisi", ai, nil, true},
-		{"admin ekspor", admin, &mkt, false},
+		{"admin ekspor", admin, &mkt, true},
+		{"admin ekspor semua divisi", admin, nil, true},
 	} {
 		if got := CanExport(c.actor, c.div); got != c.want {
 			t.Errorf("%s: dapat %v, mau %v", c.name, got, c.want)

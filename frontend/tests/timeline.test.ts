@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { monthGrid, shiftMonth, weekdayIndex } from '../src/utils/timeline.ts'
+import { direksiLabel, monthGrid, shiftMonth, weekdayIndex } from '../src/utils/timeline.ts'
 
 test('grid mulai Senin dan tanggal 1 jatuh di hari yang benar', () => {
   // 1 November 2026 hari Minggu, jadi grid mulai Senin 26 Oktober.
@@ -20,4 +20,13 @@ test('grid mulai Senin dan tanggal 1 jatuh di hari yang benar', () => {
 test('geser bulan melewati batas tahun', () => {
   assert.equal(shiftMonth('2026-12', 1), '2027-01')
   assert.equal(shiftMonth('2026-01', -1), '2025-12')
+})
+
+// Revisi 73: jadwal Direksi "Seluruh divisi" berlabel "Dari Direksi" di divisi lain, "Seluruh divisi" di divisi
+// Direksi sendiri, dan jadwal biasa tanpa label.
+test('label jadwal Direksi mengikuti scope dan divisi penonton', () => {
+  assert.equal(direksiLabel({ scope: 'semua', division_id: 9 }, 2), 'Dari Direksi')
+  assert.equal(direksiLabel({ scope: 'semua', division_id: 9 }, null), 'Dari Direksi')
+  assert.equal(direksiLabel({ scope: 'semua', division_id: 9 }, 9), 'Seluruh divisi')
+  assert.equal(direksiLabel({ scope: 'divisi', division_id: 9 }, 2), null)
 })

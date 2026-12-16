@@ -15,7 +15,8 @@ export function roleLabel(role: Role): string {
   return labels[role] ?? role
 }
 
-// Direksi, Admin, dan akun layanan tidak berdivisi.
+// Peran yang divisinya dipilih di form. Admin tanpa divisi; Direksi otomatis di divisi Direksi dan akun layanan di
+// Commerce, ditetapkan server (revisi 73).
 export function roleHasDivision(role: Role): boolean {
   return role !== 'direksi' && role !== 'admin'
 }

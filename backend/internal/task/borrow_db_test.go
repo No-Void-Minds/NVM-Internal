@@ -56,7 +56,7 @@ func TestPinjamPICTask(t *testing.T) {
 		t.Fatalf("status %s, mau pending", status)
 	}
 
-	for _, a := range []Actor{f.manager, f.stafKr, f.direksi} {
+	for _, a := range []Actor{f.manager, f.stafKr, f.pusat} {
 		if _, err := f.svc.DecideBorrow(ctx, a, bid, true, ""); !errors.Is(err, ErrBorrowNotFound) {
 			t.Errorf("bukan penyetuju (%d) menyetujui: %v, mau ErrBorrowNotFound", a.ID, err)
 		}
@@ -132,15 +132,15 @@ func TestPinjamManajerDanSubtask(t *testing.T) {
 	if _, status := borrowOf(t, f, idKr, f.stafA.ID); status != "pending" {
 		t.Errorf("PIC Marketing di task Creative: %s, mau pending", status)
 	}
-	// Direksi memilih PIC dari divisi tanpa Manajer: Direksi penyetujunya, jadi langsung disetujui.
+	// Admin memilih PIC dari divisi tanpa Manajer: Admin penyetuju cadangan (revisi 73), jadi langsung disetujui.
 	sales := testdb.Division(t, f.pool, "Sales", true)
 	stafS := testdb.User(t, f.pool, "staf.s", "staff", sales, true)
-	idD, err := f.svc.Create(ctx, f.direksi, CreateInput{Title: "Brosur", Urgency: "low", DivisionID: f.creative, PICIDs: []int64{stafS}})
+	idD, err := f.svc.Create(ctx, f.pusat, CreateInput{Title: "Brosur", Urgency: "low", DivisionID: f.creative, PICIDs: []int64{stafS}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, status := borrowOf(t, f, idD, stafS); status != "approved" {
-		t.Errorf("Direksi untuk divisi tanpa Manajer: %s, mau approved", status)
+		t.Errorf("Admin untuk divisi tanpa Manajer: %s, mau approved", status)
 	}
 
 	sid, err := f.svc.AddSubtask(ctx, f.manager, id, SubtaskFields{Title: "Ilustrasi", PICID: f.stafKr.ID})

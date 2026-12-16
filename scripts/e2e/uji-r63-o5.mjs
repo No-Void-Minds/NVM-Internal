@@ -139,7 +139,8 @@ try {
     await menu(service.name);
     const dlg = p.getByRole("dialog", { name: "Ubah pengguna" });
     expect((await dlg.getByRole("group", { name: "Divisi" }).count()) === 0, `${W} akun layanan tanpa pilihan divisi`, "tampil");
-    expect(await dlg.getByText("Akun layanan tidak terikat divisi.").isVisible(), `${W} keterangan akun layanan`, "tidak tampil");
+    // Revisi 73 (keputusan c10): akun layanan dikunci di Commerce.
+    expect(await dlg.getByText("Akun AI tercatat di Commerce.").isVisible(), `${W} keterangan akun layanan`, "tidak tampil");
     expect((await dlg.getByRole("radio").count()) === 1, `${W} peran akun layanan hanya Manajer`, `${await dlg.getByRole("radio").count()} pilihan`);
     await lay("form akun layanan");
     await p.keyboard.press("Escape");

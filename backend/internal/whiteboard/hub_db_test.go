@@ -20,10 +20,10 @@ type hubClient struct {
 
 func (f wbFixture) hubClient(t *testing.T, h *Hub, a Actor, name string, canWrite bool) hubClient {
 	t.Helper()
-	// Papan uji fixture adalah papan divisi Marketing, yang ditulis anggotanya kecuali Admin.
+	// Pembaca saja memakai akun layanan (cocom) divisi yang sama: sejak revisi 73 Admin ikut menulis.
 	sub := a.Sub
 	if !canWrite {
-		sub = access.Subject{ID: a.ID, Role: access.RoleAdmin}
+		sub = access.Subject{ID: a.ID, Role: access.RoleStaff, Service: true, Division: a.Sub.Division}
 	}
 	c := NewClient(a.ID, name, nil, sub)
 	if !h.Register(c) {
@@ -264,11 +264,11 @@ func TestHubSeret(t *testing.T) {
 	}
 }
 
-// Admin boleh terhubung dan melihat, tetapi lock, grab, draft, dan select ditolak.
-func TestHubAdminHanyaMelihat(t *testing.T) {
+// Akun layanan boleh terhubung dan melihat, tetapi lock, grab, draft, dan select ditolak.
+func TestHubLayananHanyaMelihat(t *testing.T) {
 	f := setupWb(t)
 	h := NewHub(f.svc)
-	adm := f.hubClient(t, h, f.rina, "admin", false)
+	adm := f.hubClient(t, h, f.rina, "cocom", false)
 	other := f.hubClient(t, h, f.nala, "nala", true)
 	adm.do(h, msg{"t": "join", "board": f.root})
 	other.do(h, msg{"t": "join", "board": f.root})
@@ -284,14 +284,14 @@ func TestHubAdminHanyaMelihat(t *testing.T) {
 		adm.do(h, m)
 	}
 	if n := count(adm.drain(), "denied"); n != 4 {
-		t.Fatalf("penolakan Admin %d, mau 4", n)
+		t.Fatalf("penolakan akun layanan %d, mau 4", n)
 	}
 	if got := other.drain(); count(got, "locked")+count(got, "grabbed")+count(got, "select")+count(got, "draft") != 0 {
-		t.Fatalf("tulisan Admin diteruskan: %v", got)
+		t.Fatalf("tulisan akun layanan diteruskan: %v", got)
 	}
 	adm.do(h, msg{"t": "cursor", "x": 10, "y": 20})
 	if last(other.drain(), "cursor") == nil {
-		t.Fatal("kursor Admin tidak terlihat")
+		t.Fatal("kursor akun layanan tidak terlihat")
 	}
 }
 

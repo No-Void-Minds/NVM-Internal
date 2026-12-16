@@ -60,8 +60,20 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (string,
 	return id, err
 }
 
+const divisionIsDireksi = `-- name: DivisionIsDireksi :one
+SELECT coalesce((SELECT is_direksi FROM divisions WHERE id = $1), false)::bool
+`
+
+// Revisi 73: task divisi Direksi adalah task "Dari Direksi" (PIC hanya Manajer, tanpa pinjaman).
+func (q *Queries) DivisionIsDireksi(ctx context.Context, id int64) (bool, error) {
+	row := q.db.QueryRow(ctx, divisionIsDireksi, id)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const getEligiblePICs = `-- name: GetEligiblePICs :many
-SELECT id, division_id, is_service FROM users
+SELECT id, division_id, is_service, role FROM users
 WHERE id = ANY($1::bigint[]) AND is_active AND role IN ('staff', 'spv', 'manager')
 `
 
@@ -69,6 +81,7 @@ type GetEligiblePICsRow struct {
 	ID         int64
 	DivisionID pgtype.Int8
 	IsService  bool
+	Role       access.Role
 }
 
 // PIC hanya akun aktif dengan peran Staf, SPV, atau Manajer (keputusan Sprint 3, revisi 63). Akun layanan ikut
@@ -82,7 +95,12 @@ func (q *Queries) GetEligiblePICs(ctx context.Context, ids []int64) ([]GetEligib
 	items := []GetEligiblePICsRow{}
 	for rows.Next() {
 		var i GetEligiblePICsRow
-		if err := rows.Scan(&i.ID, &i.DivisionID, &i.IsService); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.DivisionID,
+			&i.IsService,
+			&i.Role,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -252,7 +270,15 @@ WHERE NOT t.is_deleted AND t.status = 'completed'
   -- Revisi 68: papan satu divisi juga memuat task divisi lain yang meminjam PIC dari divisi itu.
   AND ($5::bigint IS NULL OR t.division_id = $5::bigint
        OR t.id IN (SELECT b.task_id FROM pic_borrows b WHERE b.division_id = $5::bigint
-                   AND task_borrowed_into(b.task_id, b.division_id)))
+                   AND task_borrowed_into(b.task_id, b.division_id))
+       -- Revisi 73: task Direksi tampil di papan divisi PIC-nya (tanpa pinjaman), dan aturan lihat di bawah tetap
+       -- membatasinya ke PIC task dan PIC sub task.
+       OR (t.division_id IN (SELECT id FROM divisions WHERE is_direksi)
+           AND t.id IN (SELECT a.task_id FROM task_assignees a JOIN users u ON u.id = a.user_id
+                        WHERE u.division_id = $5::bigint
+                        UNION
+                        SELECT st.task_id FROM task_subtasks st JOIN subtask_assignees sa ON sa.subtask_id = st.id
+                        JOIN users u ON u.id = sa.user_id WHERE u.division_id = $5::bigint)))
   -- Revisi 68: aturan lihat (docs/akses.md bagian 3), isi task_visible ditulis sebagai IN tanpa korelasi supaya
   -- tiap subquery dihitung sekali per query; versi per baris membuat papan dua kali lebih lambat di generic plan.
   AND ($6::bool OR t.division_id = ANY($7::bigint[]) OR t.requested_by = $8::bigint
@@ -416,7 +442,15 @@ WHERE NOT t.is_deleted
   -- Revisi 68: papan satu divisi juga memuat task divisi lain yang meminjam PIC dari divisi itu.
   AND ($6::bigint IS NULL OR t.division_id = $6::bigint
        OR t.id IN (SELECT b.task_id FROM pic_borrows b WHERE b.division_id = $6::bigint
-                   AND task_borrowed_into(b.task_id, b.division_id)))
+                   AND task_borrowed_into(b.task_id, b.division_id))
+       -- Revisi 73: task Direksi tampil di papan divisi PIC-nya (tanpa pinjaman), dan aturan lihat di bawah tetap
+       -- membatasinya ke PIC task dan PIC sub task.
+       OR (t.division_id IN (SELECT id FROM divisions WHERE is_direksi)
+           AND t.id IN (SELECT a.task_id FROM task_assignees a JOIN users u ON u.id = a.user_id
+                        WHERE u.division_id = $6::bigint
+                        UNION
+                        SELECT st.task_id FROM task_subtasks st JOIN subtask_assignees sa ON sa.subtask_id = st.id
+                        JOIN users u ON u.id = sa.user_id WHERE u.division_id = $6::bigint)))
   -- Revisi 68: aturan lihat (docs/akses.md bagian 3), isi task_visible ditulis sebagai IN tanpa korelasi supaya
   -- tiap subquery dihitung sekali per query; versi per baris membuat papan dua kali lebih lambat di generic plan.
   AND ($7::bool OR t.division_id = ANY($8::bigint[]) OR t.requested_by = $9::bigint

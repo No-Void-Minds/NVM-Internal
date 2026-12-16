@@ -158,7 +158,7 @@ SELECT b.id, b.task_id, t.title AS task_title, b.subtask_id, s.title AS subtask_
        EXISTS (
   SELECT 1 FROM users me WHERE me.id = $1::bigint AND me.is_active AND NOT me.is_service AND (
     (me.role = 'manager' AND me.division_id = b.division_id)
-    OR (me.role = 'direksi' AND NOT EXISTS (SELECT 1 FROM users m WHERE m.is_active AND NOT m.is_service
+    OR (me.role = 'admin' AND NOT EXISTS (SELECT 1 FROM users m WHERE m.is_active AND NOT m.is_service
           AND m.deleted_at IS NULL AND m.role = 'manager' AND m.division_id = b.division_id)))) AS approver
 FROM pic_borrows b
 JOIN tasks t ON t.id = b.task_id
@@ -171,7 +171,7 @@ LEFT JOIN users du ON du.id = b.decided_by
 WHERE NOT t.is_deleted AND (b.requested_by = $1::bigint OR EXISTS (
   SELECT 1 FROM users me WHERE me.id = $1::bigint AND me.is_active AND NOT me.is_service AND (
     (me.role = 'manager' AND me.division_id = b.division_id)
-    OR (me.role = 'direksi' AND NOT EXISTS (SELECT 1 FROM users m WHERE m.is_active AND NOT m.is_service
+    OR (me.role = 'admin' AND NOT EXISTS (SELECT 1 FROM users m WHERE m.is_active AND NOT m.is_service
           AND m.deleted_at IS NULL AND m.role = 'manager' AND m.division_id = b.division_id)))))
 ORDER BY (b.status = 'pending') DESC, b.created_at DESC
 LIMIT 300
@@ -201,7 +201,7 @@ type ListBorrowsRow struct {
 	Approver         bool
 }
 
-// Halaman Akses: pinjaman yang dibuat pelaku, atau ke divisi yang ia setujui (Manajer divisinya; Direksi untuk
+// Halaman Akses: pinjaman yang dibuat pelaku, atau ke divisi yang ia setujui (Manajer divisinya; Admin untuk
 // divisi tanpa Manajer aktif, sama dengan AccessApprovers).
 func (q *Queries) ListBorrows(ctx context.Context, userID int64) ([]ListBorrowsRow, error) {
 	rows, err := q.db.Query(ctx, listBorrows, userID)

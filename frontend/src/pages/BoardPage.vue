@@ -13,7 +13,13 @@ import { getTask, moveTask, type TaskDetail } from '../api/tasks'
 import { listUsers, type UserItem } from '../api/users'
 import { listLabels, type LabelItem } from '../api/labels'
 import { listDivisions, type DivisionItem } from '../api/divisions'
-import { canListUsers, canSeeDivision, ownsActivityRows, useSessionStore } from '../stores/session'
+import {
+  canListUsers,
+  canSeeDivision,
+  ownsActivityRows,
+  useSessionStore,
+  choosableDivisions,
+} from '../stores/session'
 import { accessVersion, guardDivision, lockedDivision } from '../utils/akses'
 import AccessLocked from '../components/AccessLocked.vue'
 import AccessBanner from '../components/AccessBanner.vue'
@@ -99,15 +105,18 @@ const activeFilterCount = computed(
       query.value.urgency,
       query.value.due,
       query.value.borrowed,
+      query.value.direksi,
     ].filter(Boolean).length,
 )
 // Di "Task saya" isinya sudah pasti milik sendiri, jadi filter PIC baru berguna di "Semua task".
 const showPicFilter = computed(() => query.value.scope !== 'mine')
 // Kunci berupa teks supaya papan hanya dimuat ulang saat filternya benar-benar berubah,
 // bukan setiap kali objek query dibuat ulang.
-// borrowed hanya menyaring di klien, jadi tidak memuat ulang papan.
+// borrowed dan direksi hanya menyaring di klien, jadi tidak memuat ulang papan.
 const queryKey = computed(() =>
-  new URLSearchParams(toRouteQuery({ ...query.value, borrowed: undefined }, managerScope.value)).toString(),
+  new URLSearchParams(
+    toRouteQuery({ ...query.value, borrowed: undefined, direksi: undefined }, managerScope.value),
+  ).toString(),
 )
 
 function routeFor(patch: Partial<BoardQuery>) {
@@ -144,6 +153,7 @@ function clearFilters() {
     urgency: undefined,
     due: undefined,
     borrowed: undefined,
+    direksi: undefined,
   })
 }
 
@@ -156,11 +166,18 @@ const notice = ref<{ kind: 'success' | 'error'; text: string } | null>(null)
 const total = computed(() => columns.value.reduce((n, c) => n + c.count, 0))
 // Revisi 68 P4: saklar "Dipinjam tim lain" hanya tampil bila papan memuat kartu pinjaman atau saklarnya dimatikan.
 const hasBorrowed = computed(() => !!board.value?.columns.some((c) => c.tasks.some((t) => t.borrowed)))
+// Revisi 73: saklar "Dari Direksi" hanya bila papan memuat task Direksi dari divisi lain, atau saklarnya dimatikan.
+const isFromDireksi = (t: BoardTask) => t.from_direksi && t.division.id !== session.user?.division_id
+const hasDireksi = computed(() => !!board.value?.columns.some((c) => c.tasks.some(isFromDireksi)))
 const columns = computed(() => {
   const cols = board.value?.columns ?? []
-  if (query.value.borrowed !== 'hide') return cols
+  if (query.value.borrowed !== 'hide' && query.value.direksi !== 'hide') return cols
   return cols.map((c) => {
-    const tasks = c.tasks.filter((t) => !t.borrowed)
+    const tasks = c.tasks.filter(
+      (t) =>
+        !(query.value.borrowed === 'hide' && t.borrowed) &&
+        !(query.value.direksi === 'hide' && isFromDireksi(t)),
+    )
     return { ...c, tasks, count: c.count - (c.tasks.length - tasks.length) }
   })
 })
@@ -182,7 +199,12 @@ async function load(quiet = false) {
   if (quiet) void loadCounts()
   try {
     board.value = await getBoard(
-      { ...query.value, borrowed: undefined, division: apiDivision(query.value.division, ownDivision.value) },
+      {
+        ...query.value,
+        borrowed: undefined,
+        direksi: undefined,
+        division: apiDivision(query.value.division, ownDivision.value),
+      },
       c.signal,
     )
     loadState.value = 'ready'
@@ -648,8 +670,13 @@ const buttonSecondary =
               @change="pickDivisionFilter($event)"
             >
               <option :value="allDivisionsValue(ownDivision)">Semua divisi</option>
-              <option v-for="d in divisions" :key="d.id" :value="d.id">
-                {{ d.name }}{{ d.is_active ? '' : ' (nonaktif)'
+              <option
+                v-for="d in choosableDivisions(session.user, 'task', divisions)"
+                :key="d.id"
+                :value="d.id"
+              >
+                {{ d.is_direksi && d.id === ownDivision ? 'Task ke Manajer' : d.name
+                }}{{ d.is_active ? '' : ' (nonaktif)'
                 }}{{ canSeeDivision(session.user, 'task', d.id) ? '' : ' (perlu izin)' }}
               </option>
             </select>
@@ -704,6 +731,20 @@ const buttonSecondary =
                 "
               />
               Dipinjam tim lain
+            </label>
+          </div>
+          <div v-if="hasDireksi || query.direksi" class="min-w-0">
+            <label class="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                class="size-5 accent-mark"
+                :checked="!query.direksi"
+                data-testid="filter-direksi"
+                @change="
+                  setQuery({ direksi: ($event.target as HTMLInputElement).checked ? undefined : 'hide' })
+                "
+              />
+              Dari Direksi
             </label>
           </div>
         </FilterToolbar>

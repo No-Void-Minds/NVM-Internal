@@ -19,6 +19,8 @@ type NavItem = {
   label: string
   iconPath: string
   roles?: Role[]
+  // Revisi 73: tampil hanya bila nilai ini true dari server.
+  flag?: 'can_see_status' | 'can_see_aktivitas'
   primary?: boolean
   access?: boolean
 }
@@ -43,6 +45,7 @@ const navItems: NavItem[] = [
     to: '/aktivitas',
     label: 'Aktivitas',
     primary: true,
+    flag: 'can_see_aktivitas',
     iconPath: 'M12 8v4l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18',
   },
   {
@@ -84,8 +87,8 @@ const navItems: NavItem[] = [
     iconPath:
       'M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2M9 12h6M9 16h6',
   },
-  // Revisi 23: Status hanya untuk Admin, di top bar desktop maupun menu Lainnya (keduanya dari visibleNav).
-  { to: '/status', label: 'Status', roles: ['direksi', 'admin'], iconPath: 'M3 12h4l3-8 4 16 3-8h4' },
+  // Revisi 23 dan 73: Status hanya untuk Admin manusia, di top bar desktop maupun menu Lainnya.
+  { to: '/status', label: 'Status', flag: 'can_see_status', iconPath: 'M3 12h4l3-8 4 16 3-8h4' },
   {
     to: '/profil',
     label: 'Profil',
@@ -101,6 +104,7 @@ const visibleNav = computed(() =>
   navItems.filter(
     (item) =>
       (!item.roles || session.hasRole(item.roles)) &&
+      (!item.flag || !!session.user?.[item.flag]) &&
       (!item.access || !!session.user?.can_ask_access || !!session.user?.can_decide_access),
   ),
 )
@@ -117,8 +121,10 @@ function isCurrent(to: string): 'page' | undefined {
 const dashboardUrl = (import.meta.env.VITE_DASHBOARD_URL ?? '').trim()
 const dashboardIcon = 'M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z'
 
-const primaryNav = computed(() => visibleNav.value.filter((i) => i.primary))
-const moreNav = computed(() => visibleNav.value.filter((i) => !i.primary))
+// Revisi 73: tanpa Aktivitas (Direksi), Arsip mengisi tempatnya di bar bawah supaya tetap lima item.
+const isPrimary = (i: NavItem) => i.primary || (i.to === '/arsip' && !session.user?.can_see_aktivitas)
+const primaryNav = computed(() => visibleNav.value.filter(isPrimary))
+const moreNav = computed(() => visibleNav.value.filter((i) => !isPrimary(i)))
 const moreCurrent = computed(() => moreNav.value.some((i) => isCurrent(i.to)))
 
 // Menu Lainnya di ponsel: pola disclosure (tombol dan daftar tautan biasa), jadi cukup Tab, Enter, dan Escape.

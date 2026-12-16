@@ -6,8 +6,14 @@ import type { BoardTask } from '../api/board'
 import { formatDay, formatMoment, isOverdue, statusLabel } from '../utils/task'
 import { readyBlock } from '../utils/subtaskGate'
 import UrgencyLabel from './UrgencyLabel.vue'
+import { useSessionStore } from '../stores/session'
 
 const props = defineProps<{ task: BoardTask }>()
+const session = useSessionStore()
+// Revisi 73: task Direksi di papan orang lain. Di papan Direksi sendiri semua task dari Direksi, jadi tanpa penanda.
+const fromDireksi = computed(
+  () => props.task.from_direksi && props.task.division.id !== session.user?.division_id,
+)
 defineEmits<{ open: [id: string]; move: [task: BoardTask] }>()
 
 const overdue = computed(() => isOverdue(props.task.due_date, props.task.status))
@@ -26,12 +32,26 @@ const percent = computed(() =>
        Pindahkan bisa ditaruh di dalam kartu tanpa menjadi tombol di dalam tombol. -->
   <article
     class="relative rounded-card border p-3 transition-colors md:p-4 duration-150 hover:border-ink has-[h3_button:focus-visible]:outline-2 has-[h3_button:focus-visible]:outline-offset-2 has-[h3_button:focus-visible]:outline-mark"
-    :class="task.borrowed ? 'border-borrowed-line bg-borrowed-bg' : 'border-line bg-surface'"
+    :class="
+      fromDireksi
+        ? 'border-direksi-line bg-direksi-bg'
+        : task.borrowed
+          ? 'border-borrowed-line bg-borrowed-bg'
+          : 'border-line bg-surface'
+    "
     :data-borrowed="task.borrowed ? '' : undefined"
+    :data-direksi="fromDireksi ? '' : undefined"
   >
+    <p v-if="fromDireksi" class="mb-2 text-sm font-medium text-direksi-ink" data-testid="direksi-label">
+      Dari Direksi
+    </p>
     <!-- Revisi 68 P4: task divisi lain yang meminjam PIC dari tim ini. Label teks selalu ada; warna bukan satu-satunya
          pembeda. -->
-    <p v-if="task.borrowed" class="mb-2 text-sm font-medium text-borrowed-ink" data-testid="borrowed-label">
+    <p
+      v-else-if="task.borrowed"
+      class="mb-2 text-sm font-medium text-borrowed-ink"
+      data-testid="borrowed-label"
+    >
       Dari tim {{ task.division.name }}
     </p>
     <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -58,7 +78,8 @@ const percent = computed(() =>
         class="text-left after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
         @click="$emit('open', task.id)"
       >
-        {{ task.title }}<span v-if="task.borrowed" class="sr-only">, dari tim {{ task.division.name }}</span>
+        {{ task.title }}<span v-if="fromDireksi" class="sr-only">, dari Direksi</span
+        ><span v-else-if="task.borrowed" class="sr-only">, dari tim {{ task.division.name }}</span>
       </button>
     </h3>
 

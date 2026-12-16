@@ -14,6 +14,8 @@ const props = defineProps<{
   // PIC aktif yang sudah tersimpan (tidak perlu persetujuan lagi) dan PIC pinjaman yang masih menunggu (id ke divisi).
   active?: number[]
   pending?: Map<number, string>
+  // Revisi 73: task Direksi, PIC Manajer divisi mana pun langsung aktif tanpa persetujuan.
+  noApproval?: boolean
 }>()
 const picked = defineModel<number[]>({ required: true })
 
@@ -41,7 +43,7 @@ function chipNote(id: number): string {
   if (pending) return `menunggu persetujuan ${pending}`
   const u = byId.value.get(id)
   if (!otherDivision(u)) return ''
-  return props.active?.includes(id)
+  return props.active?.includes(id) || props.noApproval
     ? `divisi ${u!.division_name}`
     : `perlu persetujuan Manajer ${u!.division_name}`
 }
@@ -60,7 +62,11 @@ const groups = computed(() => {
     if (!byDivision.has(key))
       byDivision.set(key, {
         key,
-        title: other ? `Divisi ${u.division_name}, perlu persetujuan Manajernya` : 'Divisi task ini',
+        title: !other
+          ? 'Divisi task ini'
+          : props.noApproval
+            ? `Divisi ${u.division_name}`
+            : `Divisi ${u.division_name}, perlu persetujuan Manajernya`,
         other,
         people: [],
       })

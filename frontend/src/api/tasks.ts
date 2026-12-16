@@ -61,6 +61,8 @@ export type TaskSummary = {
   // Revisi 19: null bila tidak berulang.
   series_freq: Freq | null
   occurrence_date: string | null
+  // Revisi 73: task divisi Direksi, kartu kuning "Dari Direksi". Dihitung server.
+  from_direksi: boolean
 }
 
 // Sub task milik pelaku yang sedang tercentang, yang bisa dibuka lagi saat mengembalikan task ke On Progress.

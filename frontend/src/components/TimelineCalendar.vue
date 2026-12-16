@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import TimelineMarker from './TimelineMarker.vue'
+import { useSessionStore } from '../stores/session'
 import { dayLabel, shiftDay, weekStart } from '../utils/activityWeek'
 import {
   eventCovers,
@@ -9,6 +10,7 @@ import {
   monthLabel,
   weekdayIndex,
   type TimelineEvent,
+  direksiLabel,
 } from '../utils/timeline'
 
 // Grid bulan (mulai 768 px). Satu tombol per tanggal dengan roving tabindex: hanya satu tanggal yang masuk
@@ -109,6 +111,9 @@ function onActivate(date: string, e: MouseEvent) {
   emit('open', date, e.currentTarget as HTMLElement)
 }
 
+const session = useSessionStore()
+const label = (ev: TimelineEvent) => direksiLabel(ev, session.user?.division_id ?? null)
+
 function cellLabel(date: string) {
   const list = byDate.value.get(date) ?? []
   const parts = [dayLabel(date)]
@@ -179,9 +184,14 @@ function cellLabel(date: string) {
               v-for="ev in byDate.get(date)!.slice(0, MAX_IN_CELL)"
               :key="ev.id"
               class="flex min-w-0 items-center gap-1 text-xs"
+              :class="label(ev) ? 'rounded-chip border border-direksi-line bg-direksi-bg' : ''"
             >
               <TimelineMarker :event="ev" />
-              <span class="min-w-0 truncate">{{ eventSummary(ev) }}</span>
+              <span class="min-w-0 truncate"
+                ><span v-if="label(ev)" class="font-medium text-direksi-ink"
+                  >{{ label(ev) === 'Dari Direksi' ? 'Direksi' : 'Semua' }}: </span
+                >{{ eventSummary(ev) }}</span
+              >
             </span>
             <span v-if="byDate.get(date)!.length > MAX_IN_CELL" class="text-xs font-medium text-ink-muted">
               +{{ byDate.get(date)!.length - MAX_IN_CELL }} lainnya

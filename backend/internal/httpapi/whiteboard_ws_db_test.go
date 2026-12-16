@@ -78,15 +78,15 @@ func TestWhiteboardWSHandshake(t *testing.T) {
 	if p := wsWait(t, conn, "presence"); len(p["people"].([]any)) != 1 {
 		t.Fatalf("kehadiran %v", p)
 	}
-	// Admin terhubung tetapi tulisannya ditolak.
-	adm, _, err := tm.dialWb(t, tm.admin, tm.srv.URL)
+	// Akun layanan terhubung tetapi tulisannya ditolak.
+	adm, _, err := tm.dialWb(t, tm.service, tm.srv.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	wsSend(t, adm, map[string]any{"t": "join", "board": home})
 	wsSend(t, adm, map[string]any{"t": "select", "ids": []string{}})
 	if d := wsWait(t, adm, "denied"); d["for"] != "select" {
-		t.Fatalf("penolakan Admin %v", d)
+		t.Fatalf("penolakan akun layanan %v", d)
 	}
 }
 
@@ -112,9 +112,9 @@ func TestWhiteboardWSSiaranSetelahCommit(t *testing.T) {
 	if !strings.Contains(mustJSON(ch["cards"]), out.Card.ID) {
 		t.Fatalf("siaran %v", ch)
 	}
-	// Ditolak 409 (versi isi basi) dan 403 (Admin): tidak ada siaran. Lalu satu perubahan sah sebagai penanda.
+	// Ditolak 409 (versi isi basi) dan 403 (akun layanan): tidak ada siaran. Lalu satu perubahan sah sebagai penanda.
 	tm.rawSend(t, tm.pic, http.MethodPost, "/api/whiteboard/boards/"+home+"/cards/patch", `{"cards":[{"id":"`+out.Card.ID+`","content":{"text":"x","level":1},"base_content_version":99}]}`)
-	tm.rawSend(t, tm.admin, http.MethodPost, "/api/whiteboard/boards/"+home+"/cards/patch", `{"cards":[{"id":"`+out.Card.ID+`","x":5}]}`)
+	tm.rawSend(t, tm.service, http.MethodPost, "/api/whiteboard/boards/"+home+"/cards/patch", `{"cards":[{"id":"`+out.Card.ID+`","x":5}]}`)
 	tm.rawSend(t, tm.pic, http.MethodPost, "/api/whiteboard/boards/"+home+"/cards/patch", `{"cards":[{"id":"`+out.Card.ID+`","x":7}]}`)
 	next := wsWait(t, watch, "changed")
 	if !strings.Contains(mustJSON(next["cards"]), `"x":7`) {
