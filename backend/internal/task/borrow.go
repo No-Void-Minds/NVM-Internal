@@ -92,7 +92,7 @@ type BorrowResult struct {
 	UserID int64
 }
 
-// DecideBorrow menyetujui atau menolak PIC pinjaman. Penyetuju: Manajer aktif divisi PIC, atau Direksi bila divisi itu
+// DecideBorrow menyetujui atau menolak PIC pinjaman. Penyetuju: Manajer manusia aktif divisi PIC, atau Admin bila divisi itu
 // tanpa Manajer. Cukup satu. Disetujui: PIC dipasang dan diberi tahu seperti PIC biasa. Ditolak: PIC tidak dipasang,
 // pembuat permintaan diberi tahu alasannya.
 func (s *Service) DecideBorrow(ctx context.Context, actor Actor, id int64, approve bool, note string) (BorrowResult, error) {

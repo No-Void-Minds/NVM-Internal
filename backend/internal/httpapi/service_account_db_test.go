@@ -260,7 +260,6 @@ func TestPagarAkunLayanan(t *testing.T) {
 // menunggu pemeriksaan ulang 60 detik. Berlaku juga untuk akun layanan.
 func TestCabutSemuaSesi(t *testing.T) {
 	tm := newServiceTeam(t)
-	home := tm.wbHome(t, tm.staff)
 	for _, target := range []struct {
 		name string
 		c    *http.Client
@@ -274,7 +273,8 @@ func TestCabutSemuaSesi(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: WebSocket Whiteboard %v", target.name, err)
 		}
-		wsSend(t, wb, map[string]any{"t": "join", "board": home})
+		// Papan divisinya sendiri: akun layanan di Commerce tidak membuka papan divisi lain (revisi 73 keputusan 9).
+		wsSend(t, wb, map[string]any{"t": "join", "board": tm.wbHome(t, target.c)})
 		wsWait(t, wb, "joined")
 		start := time.Now()
 		if code := tm.call(t, tm.manager, http.MethodPost, fmt.Sprintf("/api/users/%d/revoke-sessions", target.id), ""); code != http.StatusNoContent {

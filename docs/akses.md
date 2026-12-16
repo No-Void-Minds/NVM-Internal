@@ -2,6 +2,8 @@
 
 Status: P0 dijawab Rifky 2026-12-11 (bagian "Jawaban P0"); P1 sampai P6 dikerjakan, kemajuannya di "Riwayat keputusan". Ditulis 2026-12-11. Dokumen ini menjadi acuan tahap P1 sampai P6, seperti `docs/organisasi.md` untuk revisi 63. Keputusan boleh berubah, tetapi perubahan dicatat di "Riwayat keputusan" di akhir.
 
+Revisi 73 (`docs/direksi.md` keputusan 9, diubah 2026-12-16) mengubah aturan cocom di dokumen ini: cocom di divisi Commerce hanya melihat divisinya, meminta izin untuk divisi lain seperti Manajer, SPV, dan Staf, tidak membuka Hub, dan tidak pernah diperlakukan sebagai Manajer. Admin manusia satu-satunya yang melihat semua divisi; Direksi melihat Task, Arsip, dan Timeline semua divisi.
+
 Revisi ini membalik dua keputusan revisi 63 (`docs/organisasi.md`, Ringkasan keputusan):
 
 - "Semua orang bisa melihat semua divisi" diganti: hanya Direksi, Admin, dan cocom yang melihat semua divisi. Manajer, SPV, dan Staf melihat divisinya sendiri, dan divisi lain lewat izin.

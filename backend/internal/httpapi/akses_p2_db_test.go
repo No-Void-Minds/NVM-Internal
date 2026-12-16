@@ -193,7 +193,7 @@ func TestAksesP2Pagar(t *testing.T) {
 		{"divisi sendiri", tm.stafA, tm.liveServer.division, `"task"`, officeDate(1), http.StatusBadRequest},
 		{"Direksi", tm.direksi, tm.divB, `"task"`, officeDate(1), http.StatusForbidden},
 		{"Admin", tm.admin, tm.divB, `"task"`, officeDate(1), http.StatusForbidden},
-		{"cocom", tm.cocom, tm.divB, `"task"`, officeDate(1), http.StatusForbidden},
+		{"cocom", tm.cocom, tm.divB, `"task"`, officeDate(1), http.StatusCreated}, // revisi 73 keputusan 9
 		{"90 hari pas", tm.spvA, tm.divB, `"timeline"`, officeDate(90), http.StatusCreated},
 	} {
 		if code, _ := tm.ask(t, tc.c, tc.div, tc.kinds, tc.until); code != tc.want {

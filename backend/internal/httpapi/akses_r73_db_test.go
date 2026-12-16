@@ -11,7 +11,7 @@ import (
 
 // Revisi 73, audit akses per peran lewat API (docs/direksi.md bagian 4): Direksi tidak menyentuh Aktivitas, Status,
 // Hub, papan divisi lain, dan log Aktivitas; membaca task divisi lain tanpa mengubahnya; task Direksi hanya ke
-// Manajer dan hanya terlihat PIC-nya. cocom tidak melihat Status. Admin lolos semuanya.
+// Manajer dan hanya terlihat PIC-nya. cocom tidak melihat Status dan Hub. Admin lolos semuanya.
 func TestAksesR73PerPeran(t *testing.T) {
 	tm := newAksesTeam(t)
 	ctx := context.Background()
@@ -29,7 +29,7 @@ func TestAksesR73PerPeran(t *testing.T) {
 		{"Manajer status Drive", tm.manA, "/api/drive-export/status", http.StatusForbidden},
 		{"Admin status Drive", tm.admin, "/api/drive-export/status", http.StatusOK},
 		{"Admin ekspor Aktivitas", tm.admin, "/api/activities/export?from=2026-12-07&to=2026-12-11", http.StatusOK},
-		{"cocom Hub", tm.cocom, "/api/whiteboard/boards/root", http.StatusOK},
+		{"cocom Hub", tm.cocom, "/api/whiteboard/boards/root", http.StatusForbidden},
 		{"Admin Hub", tm.admin, "/api/whiteboard/boards/root", http.StatusOK},
 		{"Direksi Arsip semua divisi", tm.direksi, "/api/archive", http.StatusOK},
 		{"Direksi Timeline Creative", tm.direksi, fmt.Sprintf("/api/timeline/events?month=2026-12&division=%d", tm.divB), http.StatusOK},
@@ -131,11 +131,7 @@ func TestAksesR73PerPeran(t *testing.T) {
 		t.Errorf("papan Creative Staf memuat task Direksi: %d", code)
 	}
 	for name, c := range map[string]*http.Client{"Staf Creative": tm.stafB, "Manajer Marketing": tm.manA, "cocom": tm.cocom} {
-		code := tm.call(t, c, http.MethodGet, "/api/tasks/"+created.ID, "")
-		if name == "cocom" && code != http.StatusOK {
-			t.Errorf("cocom melihat task Direksi: %d, mau 200 (melihat semua)", code)
-		}
-		if name != "cocom" && code == http.StatusOK {
+		if code := tm.call(t, c, http.MethodGet, "/api/tasks/"+created.ID, ""); code == http.StatusOK {
 			t.Errorf("%s melihat task Direksi", name)
 		}
 	}

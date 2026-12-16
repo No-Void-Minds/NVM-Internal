@@ -51,11 +51,12 @@ SELECT CASE WHEN is_service THEN 'akun AI' ELSE role END AS jenis, username, is_
   (deleted_at IS NOT NULL) AS dihapus, division_id
 FROM users WHERE role = 'direksi' OR is_service
 ORDER BY 1, username;
--- Q8. Manajer per divisi, dengan dan tanpa akun AI. Selisih di Commerce adalah cocom, yang sesudah rilis tercatat di
--- sana tetapi tidak dihitung sebagai Manajer.
+-- Q8. Manajer per divisi, dipisah: manajer_manusia yang dihitung semua query "Manajer divisi" (penyetuju, penerima
+-- notifikasi, calon PIC task Direksi, Panggil), dan akun_layanan yang berperan manager tetapi tidak pernah
+-- diperlakukan sebagai Manajer (revisi 73 keputusan 9). manajer_manusia 0 berarti penyetujunya Admin.
 SELECT d.name AS divisi,
-  count(u.id) FILTER (WHERE NOT u.is_service) AS manajer,
-  count(u.id) AS termasuk_akun_ai
+  count(u.id) FILTER (WHERE NOT u.is_service) AS manajer_manusia,
+  count(u.id) FILTER (WHERE u.is_service) AS akun_layanan
 FROM divisions d LEFT JOIN users u ON u.role = 'manager' AND u.is_active AND u.deleted_at IS NULL
   AND (u.division_id = d.id OR (u.is_service AND lower(d.raw_name) = 'commerce'))
 WHERE d.deleted_at IS NULL

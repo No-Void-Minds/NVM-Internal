@@ -5,7 +5,8 @@
 // terhadap akun Admin; "Cabut semua sesi" oleh Admin memutus REST dan WebSocket akun layanan seketika (halaman
 // Whiteboard-nya kembali ke halaman masuk). Di akhir akun uji dinonaktifkan lagi.
 // Revisi 68: akun layanan hanya bisa melihat dan bukan PIC, jadi membuat task, berkomentar, dan menjadi PIC diuji
-// sebagai penolakan; label AI diuji di kursor Whiteboard, audit log, dan daftar pengguna.
+// sebagai penolakan; label AI diuji di kursor Whiteboard, audit log, dan daftar pengguna. Revisi 73 keputusan 9:
+// akun layanan hanya melihat Commerce, jadi kursornya di papan Marketing butuh izin Whiteboard yang disetujui Manajer.
 //
 // Cara menjalankan (dari scripts/e2e; sesi dari .auth atau variabel DEV_* seperti uji13.mjs, ditambah
 // DEV_ADMIN_USERNAME dan DEV_ADMIN_PASSWORD bila sesi Admin tersimpan tidak sah):
@@ -61,6 +62,8 @@ const DIV = (await sApi.call("GET", "/auth/me")).body.user.division_id;
 const OFF = { on: false, role: "staff", division_id: DIV };
 let cocomID = 0;
 let cocom = null;
+let manApi = null;
+let grantId = 0;
 const holders = [];
 
 try {
@@ -171,6 +174,19 @@ try {
   const cm = await call(cocom, "POST", `/whiteboard/boards/${board}/cards/${note.id}/comments`, { body: "Komentar dari agen AI" });
   expect(cm.status === 403, "akun layanan tidak berkomentar", `${cm.status}`);
 
+  // Revisi 73 keputusan 9: cocom di Commerce tidak melihat papan Marketing tanpa izin; ia meminta izin Whiteboard
+  // seperti peran lain dan Manajer Marketing menyetujuinya.
+  const before = await call(cocom, "GET", `/whiteboard/boards/${board}`);
+  expect(before.status === 403 || before.status === 404, "cocom tanpa izin papan Marketing", `${before.status}`);
+  const until = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date(Date.now() + 864e5));
+  const ask = await call(cocom, "POST", "/akses/requests", { division_id: stafMe.division_id, kinds: ["whiteboard"], until, note: "Uji kursor AI" });
+  expect(ask.status === 201, "cocom meminta izin Whiteboard", `${ask.status} ${JSON.stringify(ask.body)}`);
+  const man2 = await session(browser, BASE, "manajer");
+  manApi = await api(browser, BASE, man2.state);
+  grantId = ask.body?.ids?.[0] ?? 0;
+  const ok = await manApi.call("POST", `/akses/requests/${grantId}/approve`);
+  expect(ok.status === 204, "Manajer menyetujui izin cocom", `${ok.status}`);
+
   const ps = await (await browser.newContext({ storageState: staf.state, viewport: { width: 1280, height: 800 } })).newPage();
   ps.on("pageerror", (e) => errors.push(String(e)));
   await ps.goto(BASE + `/whiteboard/${board}`);
@@ -251,6 +267,10 @@ try {
   expect(errors.length === 0, "galat halaman", errors.join(" | "));
 } finally {
   for (const f of fails) console.log("GAGAL", f);
+  if (manApi) {
+    if (grantId) await manApi.call("POST", `/akses/requests/${grantId}/revoke`);
+    await manApi.ctx.close();
+  }
   if (cocomID) {
     await call(admin, "POST", `/users/${cocomID}/service`, OFF);
     await call(admin, "POST", `/users/${cocomID}/deactivate`);

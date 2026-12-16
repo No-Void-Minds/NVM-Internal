@@ -186,8 +186,8 @@ func (s *Server) linkActivity(c *gin.Context) {
 	c.JSON(http.StatusOK, out)
 }
 
-// exportActivities mengirim .xlsx untuk rentang tanggal. ?division= wajib bagi Manajer dan SPV (divisinya);
-// tanpa divisi berarti semua divisi, hanya untuk Direksi dan akun layanan (revisi 63 O2).
+// exportActivities mengirim .xlsx untuk rentang tanggal. Tanpa ?division= berarti semua divisi bagi Admin dan
+// divisi sendiri bagi yang lain, termasuk akun layanan (revisi 73 keputusan 9).
 func (s *Server) exportActivities(c *gin.Context) {
 	division, ok := s.visibleDivision(c, access.KindAktivitas)
 	if !ok {

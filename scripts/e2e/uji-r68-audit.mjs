@@ -3,7 +3,8 @@
 // (termasuk parameter ganda dan nilai aneh), id langsung (detail dan lampiran task, berkas Aktivitas, papan, berkas,
 // komentar, dan aktivitas Whiteboard), ekspor Aktivitas, pencarian, Tempat sampah, template, daftar Pindahkan,
 // audit log, keputusan izin dan PIC milik divisi lain, dan WebSocket Whiteboard. Akun layanan (cocom) mencoba menulis
-// ke semua jalur tulis utama. Realtime /tasks/ws per izin diuji di TestAksesP3TaskLive.
+// ke semua jalur tulis utama, membaca divisi lain tanpa izin, dan diperlakukan sebagai Manajer (revisi 73 keputusan 9).
+// Realtime /tasks/ws per izin diuji di TestAksesP3TaskLive.
 //
 // Prasyarat: DB dev versi 39, divisi B punya task, papan Whiteboard divisi, dan (sebaiknya) lampiran. Data uji
 // (divisi "UJI R68 AUDIT", akun "uji.r68audit.*", satu permintaan akses yang dibatalkan) dibuat sendiri lalu dihapus.
@@ -39,7 +40,7 @@ function collect(obj, key, out = new Set()) {
 const taskIds = (body) => new Set([...JSON.stringify(body ?? {}).matchAll(/"T-\d{4,}"/g)].map((m) => m[0].slice(1, -1)));
 
 const S = {};
-for (const r of ["admin", "staf", "manajer"]) S[r] = await session(browser, BASE, r);
+for (const r of ["admin", "staf", "manajer", "direksi"]) S[r] = await session(browser, BASE, r);
 const A = {};
 for (const r of Object.keys(S)) A[r] = await api(browser, BASE, S[r].state);
 const users = [];
@@ -283,11 +284,50 @@ try {
   expect(ws.includes("no_access") && !ws.includes("joined") && !ws.includes("presence"), "WS papan B", ws.join(","));
   await wctx.close();
 
-  // Akun layanan: melihat semua, menulis tidak.
-  r = await cocom.call("GET", `/whiteboard/boards/${BHOME}`);
-  expect(r.status === 200, "cocom melihat papan B", `${r.status}`);
+  // Akun layanan (revisi 73 keputusan 9): hanya divisinya (Commerce), divisi lain lewat permintaan, menulis tidak.
+  const cMe = (await cocom.call("GET", "/auth/me")).body.user;
+  const commerce = cMe.division_id;
+  expect(commerce && commerce !== B && !cMe.sees_all && !cMe.can_see_hub && cMe.can_ask_access && !cMe.can_decide_access,
+    "sesi cocom", JSON.stringify({ d: commerce, s: cMe.sees_all, h: cMe.can_see_hub, a: cMe.can_ask_access, k: cMe.can_decide_access }));
+  r = await cocom.call("GET", `/board?division=${commerce}`);
+  expect(r.status === 200, "cocom membaca papan Commerce", `${r.status} ${text(r)}`);
+  for (const [name, url] of [
+    ["papan B", `/board?division=${B}`],
+    ["Whiteboard B", `/whiteboard/boards/${BHOME}`],
+    ["Hub", "/whiteboard/boards/root"],
+    ["Aktivitas B", `/activities?date=${today}&division=${B}`],
+    ["ekspor Aktivitas B", `/activities/export?from=${today}&to=${today}&division=${B}`],
+    ["Timeline B", `/timeline/events?month=${today.slice(0, 7)}&division=${B}`],
+  ]) {
+    r = await cocom.call("GET", url);
+    expect(denied(r), `cocom ${name} tanpa izin`, `${r.status}`);
+  }
   r = await cocom.call("GET", `/tasks/${someTask}`);
-  expect(r.status === 200, "cocom melihat task B", `${r.status}`);
+  expect(denied(r), "cocom task B tanpa izin", `${r.status}`);
+  r = await cocom.call("GET", "/archive");
+  expect(leaks(r).length === 0, "cocom Arsip tanpa task B", leaks(r).join(","));
+  r = await cocom.call("POST", "/akses/requests", { division_id: B, kinds: ["task"], until: today, note: "Rekap" });
+  expect(r.status === 201 && r.body.ids?.length === 1, "cocom meminta akses Task B", `${r.status} ${text(r)}`);
+  const cReq = r.body.ids?.[0];
+  if (cReq) {
+    r = await cocom.call("POST", `/akses/requests/${cReq}/approve`);
+    expect(r.status === 403, "cocom menyetujui permintaannya sendiri", `${r.status}`);
+    r = await cocom.call("POST", `/akses/requests/${cReq}/cancel`);
+    expect(r.status === 204, "cocom membatalkan permintaannya", `${r.status} ${text(r)}`);
+  }
+
+  // Berperan manager, tetapi tidak pernah diperlakukan sebagai Manajer.
+  const cName = cMe.name;
+  r = await A.direksi.call("POST", "/tasks", { title: `E2E audit cocom ${stamp}`, urgency: "low", pic_ids: [cocom.id], label_ids: [], subtasks: [] });
+  expect(r.status === 400, "task Direksi ke cocom ditolak", `${r.status} ${text(r)}`);
+  if (r.status === 201) await A.direksi.call("DELETE", `/tasks/${r.body.id}?version=1`);
+  r = await A.staf.call("GET", `/akses/divisions/${commerce}`);
+  expect(r.status === 200 && !r.body.approvers.includes(cName), "cocom bukan penyetuju akses Commerce", `${r.status} ${text(r)}`);
+  r = await A.admin.call("GET", `/panggil/targets?division=${commerce}`);
+  expect(r.status === 200 && !JSON.stringify(r.body).includes(cMe.username), "cocom tidak di daftar Panggil Commerce", `${r.status}`);
+  r = await A.direksi.call("GET", "/people");
+  const asPic = (r.body?.people ?? r.body ?? []).find?.((p) => p.id === cocom.id);
+  expect(!asPic || asPic.is_service, "calon PIC menandai cocom sebagai akun layanan", JSON.stringify(asPic));
   const d = (await A.admin.call("GET", `/tasks/${someTask}`)).body.task;
   for (const [name, method, url, body] of [
     ["buat task", "POST", "/tasks", { title: "x", urgency: "low", division_id: B, pic_ids: [], label_ids: [], subtasks: [] }],
@@ -296,7 +336,6 @@ try {
     ["kartu Whiteboard", "POST", `/whiteboard/boards/${BHOME}/cards`, { kind: "note", x: 0, y: 0, w: 200, h: 120 }],
     ["catatan Timeline", "POST", "/timeline/notes", { title: "x", body: "", division_id: B }],
     ["acara Timeline", "POST", "/timeline/events", { title: "x", division_id: B }],
-    ["minta akses", "POST", "/akses/requests", { division_id: B, kinds: ["task"], until: today, note: "" }],
     ["label", "POST", "/labels", { name: `uji ${stamp}` }],
   ]) {
     r = await cocom.call(method, url, body);

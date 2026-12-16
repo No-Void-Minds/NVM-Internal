@@ -55,7 +55,7 @@ func TestAksesP3TaskLive(t *testing.T) {
 	id := tm.newTaskB(t, "Brief Creative")
 	want("buat: Staf B", stafB, "task", id)
 	want("buat: Direksi", direksi, "task", id)
-	want("buat: cocom", cocom, "task", id)
+	none("buat: cocom divisi lain", cocom) // revisi 73 keputusan 9
 	none("buat: Staf A divisi lain", stafA)
 
 	version := 1

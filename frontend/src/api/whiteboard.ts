@@ -14,7 +14,7 @@ import type {
 } from '../utils/whiteboard'
 
 // Whiteboard (docs/whiteboard.md). Semua adalah papan: "root" adalah Hub NVM. can_write dari server, per papan
-// (revisi 63 O4): Hub untuk semua kecuali Admin, papan divisi untuk anggotanya, Direksi, dan akun layanan.
+// (revisi 73): Hub dan semua papan untuk Admin, papan divisi untuk anggotanya; akun layanan tidak menulis.
 
 export type Crumb = { id: string; title: string }
 export type SearchResult = { id: string; title: string; path: string }

@@ -29,10 +29,10 @@ export type SessionUser = {
   modify_all: boolean
   modify_divisions: number[]
   assignable_roles: Role[]
-  // Revisi 63 O2: peran dasar task dan Aktivitas. manager untuk Direksi, Manajer, SPV, dan akun layanan, tetapi hak
-  // per task tetap dari can.* dan move_to (dihitung server terhadap divisi task).
+  // Revisi 63 O2 dan 73: peran dasar task dan Aktivitas. manager untuk Admin, Direksi, Manajer, dan SPV; admin untuk
+  // akun layanan (hanya baca). Hak per task tetap dari can.* dan move_to (dihitung server terhadap divisi task).
   task_role: 'admin' | 'manager' | 'staff'
-  // Revisi 68 dan 73, dari server: sees_all untuk Admin dan akun layanan (semua jenis); sees_all_kinds jenis yang
+  // Revisi 68 dan 73, dari server: sees_all hanya untuk Admin manusia (semua jenis); sees_all_kinds jenis yang
   // terlihat untuk semua divisi (Direksi: task, arsip, timeline); grants: izin lihat divisi lain yang berlaku.
   // can_ask_access dan can_decide_access mengatur isi halaman Akses.
   sees_all: boolean
@@ -63,8 +63,8 @@ export function seesAllOf(u: SessionUser | null, kind: AccessKind): boolean {
   return !!u && (u.sees_all || (u.sees_all_kinds ?? []).includes(kind))
 }
 
-// Revisi 73: divisi Direksi tidak menerima permintaan akses dan Timeline "Direksi saja" tertutup, jadi hanya Admin,
-// akun layanan, dan anggota Direksi yang melihatnya di pemilih. Aktivitas tidak punya data Direksi.
+// Revisi 73: divisi Direksi tidak menerima permintaan akses dan Timeline "Direksi saja" tertutup, jadi hanya Admin
+// dan anggota Direksi yang melihatnya di pemilih. Aktivitas tidak punya data Direksi.
 export function choosableDivisions<T extends { id: number; is_direksi?: boolean }>(
   u: SessionUser | null,
   kind: AccessKind,

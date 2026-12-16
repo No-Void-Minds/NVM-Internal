@@ -43,6 +43,11 @@ func serviceReadOnly() gin.HandlerFunc {
 				return
 			}
 		}
+		// Revisi 73 keputusan 9: akun layanan meminta dan membatalkan izin lihat divisi lain seperti peran lain.
+		if path == "/api/akses/requests" || (strings.HasPrefix(path, "/api/akses/requests/") && strings.HasSuffix(path, "/cancel")) {
+			c.Next()
+			return
+		}
 		writeError(c, http.StatusForbidden, CodeForbidden, "Akun AI hanya bisa melihat.")
 	}
 }

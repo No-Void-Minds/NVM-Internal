@@ -202,8 +202,11 @@ func TestAksesP1Task(t *testing.T) {
 		}
 	}
 
-	// Direksi, Admin, dan akun layanan melihat semua tanpa izin.
-	for name, c := range map[string]*http.Client{"direksi": tm.direksi, "admin": tm.admin, "cocom": tm.cocom} {
+	// Direksi dan Admin melihat semua tanpa izin; akun layanan hanya divisinya (revisi 73 keputusan 9).
+	if code := tm.call(t, tm.cocom, http.MethodGet, "/api/tasks/"+id, ""); code == http.StatusOK {
+		t.Error("cocom membaca task B tanpa izin")
+	}
+	for name, c := range map[string]*http.Client{"direksi": tm.direksi, "admin": tm.admin} {
 		if code := tm.call(t, c, http.MethodGet, "/api/tasks/"+id, ""); code != http.StatusOK {
 			t.Errorf("%s detail: %d, mau 200", name, code)
 		}
@@ -285,9 +288,9 @@ func TestAksesP1AkunLayananHanyaLihat(t *testing.T) {
 	if code := tm.call(t, tm.cocom, http.MethodPut, "/api/whiteboard/boards/root", `{"title":"x","version":1}`); code != http.StatusForbidden {
 		t.Errorf("cocom ubah Whiteboard: %d, mau 403", code)
 	}
-	// Melihat semua tetap boleh: daftar pengguna, audit log, ekspor Aktivitas semua divisi.
-	for _, p := range []string{"/api/users", "/api/audit-logs", "/api/whiteboard/boards/root",
-		"/api/activities/export?from=2026-12-07&to=2026-12-11"} {
+	// Melihat tetap boleh: daftar pengguna, audit log divisinya, ekspor Aktivitas divisinya (revisi 73 keputusan 9).
+	for _, p := range []string{"/api/users", "/api/audit-logs",
+		fmt.Sprintf("/api/activities/export?from=2026-12-07&to=2026-12-11&division=%d", tm.division)} {
 		if code := tm.call(t, tm.cocom, http.MethodGet, p, ""); code != http.StatusOK {
 			t.Errorf("cocom %s: %d, mau 200", p, code)
 		}
@@ -373,11 +376,17 @@ func TestAksesP1Whiteboard(t *testing.T) {
 		t.Error("judul papan divisi berubah")
 	}
 
-	// Hub: non-Direksi dialihkan ke papan divisinya; Admin dan akun layanan melihat.
+	// Hub: selain Admin dialihkan ke papan divisinya, termasuk akun layanan (revisi 73 keputusan 9).
 	if st, code := tm.errCode(t, tm.stafA, "/api/whiteboard/boards/root"); st != http.StatusForbidden || code != CodeNoAccess+":home" {
 		t.Errorf("staf A Hub: %d %s, mau 403 no_access dengan home", st, code)
 	}
-	for name, c := range map[string]*http.Client{"admin": tm.admin, "cocom": tm.cocom} {
+	if st, _ := tm.errCode(t, tm.cocom, "/api/whiteboard/boards/root"); st != http.StatusForbidden {
+		t.Errorf("cocom Hub: %d, mau 403", st)
+	}
+	if code := tm.call(t, tm.cocom, http.MethodGet, "/api/whiteboard/files/"+fileB, ""); code == http.StatusOK {
+		t.Error("cocom membuka berkas papan B")
+	}
+	for name, c := range map[string]*http.Client{"admin": tm.admin} {
 		if code := tm.call(t, c, http.MethodGet, "/api/whiteboard/boards/root", ""); code != http.StatusOK {
 			t.Errorf("%s Hub: %d, mau 200", name, code)
 		}

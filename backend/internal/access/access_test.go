@@ -168,7 +168,8 @@ func TestLihatPerDivisi(t *testing.T) {
 	for _, p := range people {
 		s := subjectFor(p.name, p.role, p.service)
 		s.Grants = grants
-		everything := p.name == "admin" || p.name == "ai"
+		// Revisi 73 keputusan 9: akun layanan seperti Manajer, hanya divisinya plus izin; Admin saja yang melihat semua.
+		everything := p.name == "admin"
 		if SeesEverything(s) != everything || CanSeeHub(s) != everything {
 			t.Errorf("%s: semua jenis %v, Hub %v", p.name, SeesEverything(s), CanSeeHub(s))
 		}
@@ -230,7 +231,8 @@ func TestLihatPerDivisi(t *testing.T) {
 		if !CanAskAccess(s) {
 			t.Errorf("%s harus boleh meminta akses", p.name)
 		}
-		if CanApproveAccess(s, d1) != (p.name == "manajer") || CanApproveAccess(s, d2) {
+		if CanApproveAccess(s, d1) != (p.name == "manajer") || CanApproveAccess(s, d2) ||
+			CanApproveAny(s) != (p.name == "manajer") {
 			t.Errorf("%s: hak menyetujui salah", p.name)
 		}
 	}

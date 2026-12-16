@@ -64,7 +64,8 @@ func TestCanEdit(t *testing.T) {
 	manajer := Actor{ID: 7, Role: access.RoleManager, Division: &mkt}
 	dir := int64(9)
 	direksi := Actor{ID: 2, Role: access.RoleDireksi, Division: &dir}
-	ai := Actor{ID: 9, Role: access.RoleManager, Service: true}
+	com := int64(3)
+	ai := Actor{ID: 9, Role: access.RoleManager, Division: &com, Service: true}
 	admin := Actor{ID: 1, Role: access.RoleAdmin}
 	const today = "2026-11-18"
 	cases := []struct {
@@ -114,7 +115,10 @@ func TestCanEdit(t *testing.T) {
 		{"staf ekspor divisinya", staf, &mkt, false},
 		{"direksi ekspor semua divisi", direksi, nil, false},
 		{"direksi ekspor divisinya", direksi, &dir, false},
-		{"ai ekspor semua divisi", ai, nil, true},
+		// Revisi 73 keputusan 9: akun layanan hanya divisinya.
+		{"ai ekspor semua divisi", ai, nil, false},
+		{"ai ekspor divisinya", ai, ai.Division, true},
+		{"ai ekspor divisi lain", ai, &cre, false},
 		{"admin ekspor", admin, &mkt, true},
 		{"admin ekspor semua divisi", admin, nil, true},
 	} {

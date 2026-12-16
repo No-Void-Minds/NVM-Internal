@@ -379,7 +379,7 @@ const parentCrumb = computed(() => crumbs.value.at(-2) ?? null)
 // Pemilih "Papan divisi lain": hanya untuk yang tidak membuka Hub dan bisa meminta izin. Direksi hanya memakai Papan
 // Direksi (revisi 73), jadi tidak mendapatkannya.
 const otherBoards = computed(() => !session.user?.can_see_hub && !!session.user?.can_ask_access)
-// Revisi 68: breadcrumb yang tidak membuka Hub (selain Admin dan akun layanan) berawal dari papan divisi.
+// Revisi 68: breadcrumb yang tidak membuka Hub (selain Admin, revisi 73) berawal dari papan divisi.
 function crumbLink(i: number) {
   return i === 0 && session.user?.can_see_hub
     ? { name: 'whiteboard' }

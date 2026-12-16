@@ -6,7 +6,7 @@ Revisi ini membalik beberapa keputusan lama:
 
 - Admin hanya baca di task (Sprint 4) dan hanya baca di semua modul (revisi 68, `access.ReadOnly`): Admin sekarang mengubah apa pun di semua divisi.
 - Direksi tanpa divisi, melihat dan memimpin semua divisi, dan satu-satunya pengubah Hub NVM (revisi 63 dan 68): Direksi sekarang divisi sendiri, hanya memimpin divisi itu, melihat Task dan Timeline divisi lain tanpa mengubahnya, tidak melihat Aktivitas, dan hanya membuka Papan Direksi di Whiteboard.
-- cocom tanpa divisi (revisi 60, 61, 68): cocom sekarang tercatat di divisi Commerce, tetap melihat semua divisi dan tetap hanya baca.
+- cocom tanpa divisi dan melihat semua divisi (revisi 60, 61, 68): cocom sekarang di divisi Commerce, hanya melihat divisinya (divisi lain lewat permintaan akses), tetap hanya baca.
 
 ## Ringkasan keputusan Rifky (2026-12-16)
 
@@ -26,7 +26,7 @@ Direksi
 
 cocom
 
-9. cocom masuk divisi Commerce sebagai tempat tercatat, tetap melihat semua divisi (hanya baca, untuk rekap), tetap bukan PIC. Aturan revisi 68 lain untuk cocom tidak berubah.
+9. cocom masuk divisi Commerce, tetap hanya baca dan tetap bukan PIC. Diubah Rifky 2026-12-16 sebelum rilis: cocom hanya melihat divisinya sendiri (Commerce); divisi lain lewat permintaan akses seperti peran lain (revisi 68). Perannya `manager`, tetapi akun layanan tidak pernah diperlakukan sebagai Manajer: bukan calon PIC task Direksi, bukan penerima atau penyetuju permintaan akses dan pinjaman, bukan penerima notifikasi pemimpin divisi, tidak memanggil dan tidak dipanggil, tidak dihitung sebagai Manajer di UI, dan tidak melihat task karena PIC pinjaman dari divisinya. Divisi yang Manajernya hanya akun layanan dianggap tanpa Manajer, jadi penyetujunya Admin (c7). Commerce di produksi punya satu Manajer manusia (Q8), jadi dia penyetujunya.
 
 ## 1. Fakta dari kode sekarang
 
@@ -64,20 +64,20 @@ Dibaca 2026-12-16.
 
 | Modul | Admin | Direksi | Manajer | SPV | Staf | cocom |
 |---|---|---|---|---|---|---|
-| Timeline: lihat | Semua divisi **[B: tetap]** | Divisi Direksi; divisi lain satu per tampilan tanpa izin; tanpa "Semua divisi" **[B]** | Divisinya, izin, plus jadwal "Seluruh divisi" **[B]** | sama Manajer **[B]** | sama Manajer **[B]** | Semua divisi |
+| Timeline: lihat | Semua divisi **[B: tetap]** | Divisi Direksi; divisi lain satu per tampilan tanpa izin; tanpa "Semua divisi" **[B]** | Divisinya, izin, plus jadwal "Seluruh divisi" **[B]** | sama Manajer **[B]** | sama Manajer **[B]** | sama Manajer **[B]** |
 | Timeline: ubah | Semua divisi, termasuk jadwal "Seluruh divisi" (pertanyaan c3) **[B]** | Divisi Direksi dan jadwal "Seluruh divisi" **[B]** | Divisinya | Divisinya | Divisinya bila punya akses Timeline (revisi 38) | Tidak |
-| Task: lihat | Semua | Semua lewat filter, hanya lihat **[B: tidak ubah divisi lain]** | Divisinya, izin, terkait, pemimpin PIC pinjaman, task Direksi yang ia PIC-nya **[B]** | Divisinya, izin, terkait | Divisinya, izin, terkait | Semua |
+| Task: lihat | Semua | Semua lewat filter, hanya lihat **[B: tidak ubah divisi lain]** | Divisinya, izin, terkait, pemimpin PIC pinjaman, task Direksi yang ia PIC-nya **[B]** | Divisinya, izin, terkait | Divisinya, izin, terkait | Divisinya, izin; bukan pemimpin PIC pinjaman **[B]** |
 | Task: buat, ubah, pindah, hapus | Semua divisi, pilih divisi saat membuat, tidak bisa jadi PIC **[B]** | Hanya task divisi Direksi; PIC hanya Manajer **[B]** | Divisinya; task Direksi sebagai PIC (aturan Staf, pertanyaan b) **[B]** | Divisinya | Divisinya dan task terkait | Tidak |
-| Arsip | Semua | Semua, hanya lihat (pertanyaan c1) **[B]** | Divisinya, izin, terkait | sama | sama | Semua |
-| Aktivitas: lihat | Semua | Tidak, 403 di semua jalur **[B]** | Divisinya, izin | Divisinya, izin | Divisinya, izin | Semua |
-| Aktivitas: ubah isian orang lain dan ekspor | Lihat dan ekspor semua divisi; ubah isian (pertanyaan c2) **[B]** | Tidak **[B]** | Divisinya | Divisinya | Isiannya sendiri | Ekspor semua, tanpa ubah |
-| Whiteboard: lihat | Semua papan dan Hub **[B: Hub]** | Hanya Papan Direksi **[B]** | Papan divisinya, izin | sama | sama | Semua papan; Hub (pertanyaan c4) |
+| Arsip | Semua | Semua, hanya lihat (pertanyaan c1) **[B]** | Divisinya, izin, terkait | sama | sama | Divisinya, izin **[B]** |
+| Aktivitas: lihat | Semua | Tidak, 403 di semua jalur **[B]** | Divisinya, izin | Divisinya, izin | Divisinya, izin | Divisinya, izin **[B]** |
+| Aktivitas: ubah isian orang lain dan ekspor | Lihat dan ekspor semua divisi; ubah isian (pertanyaan c2) **[B]** | Tidak **[B]** | Divisinya | Divisinya | Isiannya sendiri | Ekspor divisinya, tanpa ubah **[B]** |
+| Whiteboard: lihat | Semua papan dan Hub **[B: Hub]** | Hanya Papan Direksi **[B]** | Papan divisinya, izin | sama | sama | Papan divisinya, izin; tanpa Hub **[B]** |
 | Whiteboard: ubah | Semua papan dan Hub **[B]** | Papan Direksi **[B]** | Papan divisinya | sama | sama | Tidak |
 | Pengguna | Seperti revisi 63 (Manajer, SPV, Staf, AI) | Semua akun termasuk Direksi; memberi peran Direksi memindah akun ke divisi Direksi **[B]** | SPV, Staf, AI | Tidak | Tidak | Tidak |
 | Pengaturan (divisi, label) | Semua | Semua; divisi Direksi tidak bisa dinonaktifkan atau dihapus **[B]** | Label divisinya | Tidak | Tidak | Tidak |
-| Audit Log | Semua | Semua kecuali kategori Aktivitas (pertanyaan c5) **[B]** | Aturan e5 revisi 68 | Tidak | Tidak | Semua |
+| Audit Log | Semua | Semua kecuali kategori Aktivitas (pertanyaan c5) **[B]** | Aturan e5 revisi 68 | Tidak | Tidak | Divisinya, seperti Manajer **[B]** |
 | Status sistem dan status ekspor Drive | Ya | Tidak **[B]** | Tidak | Tidak | Tidak | Tidak (pertanyaan c6) **[B]** |
-| Akses (izin lihat) | Tidak meminta (melihat semua); penyetuju cadangan (pertanyaan c7) **[B]** | Tidak meminta, bukan penyetuju cadangan **[B]** | Meminta; menyetujui ke divisinya | Meminta | Meminta | Tidak |
+| Akses (izin lihat) | Tidak meminta (melihat semua); penyetuju cadangan (pertanyaan c7) **[B]** | Tidak meminta, bukan penyetuju cadangan **[B]** | Meminta; menyetujui ke divisinya | Meminta | Meminta | Meminta; bukan penyetuju **[B]** |
 | Panggil | Memilih divisi mana pun | Memilih divisi mana pun (pertanyaan c8) | Divisinya | Divisinya | Divisinya | Tidak (hanya baca) |
 | Notifikasi | Cadangan permintaan task dan akses divisi tanpa Manajer (pertanyaan c7) **[B]** | Notifikasi task Direksi (Ready, permintaan dari PIC) **[B]** | `pic_task` untuk task Direksi; lainnya tetap | tetap | tetap | Lonceng sendiri saja |
 
@@ -88,7 +88,7 @@ Data yang tetap terbuka untuk semua yang login: daftar divisi, calon PIC, profil
 Satu tempat tetap paket `access`. Inti perubahannya: "melihat semua divisi" jadi per jenis, dan jalur "tanpa divisi memimpin semua" pindah dari Direksi ke Admin.
 
 ```go
-// SeesAllKind: Admin dan akun layanan semua jenis; Direksi hanya Task, Arsip, dan Timeline.
+// SeesAllKind: Admin semua jenis; Direksi hanya Task, Arsip, dan Timeline; akun layanan tidak (keputusan 9).
 func SeesAllKind(s Subject, k Kind) bool
 
 // IsDireksi: peran Direksi manusia. Divisinya selalu divisi Direksi (dijaga trigger, bagian 4).
@@ -97,7 +97,7 @@ func IsDireksi(s Subject) bool
 // CanModify: Admin semua divisi dan Hub; Direksi, Manajer, SPV, Staf hanya divisinya; akun layanan tidak.
 // CanLead: Admin semua divisi; Direksi divisi Direksi; Manajer dan SPV divisinya.
 // ReadOnly: hanya akun layanan.
-// CanSeeHub: Admin (dan akun layanan bila c4 ya).
+// CanSeeHub: Admin saja (c4 diganti keputusan 9 yang diubah).
 // CanSeeStatus: Admin manusia.
 // CanAskAccess: Manajer, SPV, Staf berdivisi selain divisi Direksi.
 ```
@@ -179,7 +179,7 @@ Migrasi tidak menghapus atau memindah task, jadwal, papan, atau isi Hub. Yang be
 
 - **Task lama buatan Direksi** (dibuat di divisi pilihan, PIC Staf atau Manajer divisi itu): tetap di divisi itu dan tetap task biasa, tanpa label "Dari Direksi". Direksi kehilangan hak ubah dan hak pembuat (hak pembuat hanya untuk anggota divisi task, revisi 63 jawaban 4); Manajer divisi itu dan Admin tetap bisa. Q3 mendaftar yang belum Completed supaya Direksi bisa menutup atau menyerahkannya sebelum rilis.
 - **Jadwal lama buatan Direksi**: tetap jadwal divisi tempatnya dibuat (`scope = 'divisi'`). Sesudah rilis Direksi hanya melihatnya; Manajer divisi itu dan Admin yang mengubah. Q4 mendaftarnya. Bila ada yang sebenarnya untuk semua divisi, Direksi membuat ulang sebagai "Seluruh divisi" dan Manajer divisi menghapus salinan lama.
-- **Hub NVM dan papan di dalamnya**: tidak disentuh. Sesudah rilis hanya Admin (dan cocom bila c4) yang membukanya. Direksi kehilangan akses ke papan yang mereka buat di Hub; Q5 mendaftar papan dan kartu Hub buatan Direksi supaya Admin memindahkannya ke Papan Direksi bila masih dipakai.
+- **Hub NVM dan papan di dalamnya**: tidak disentuh. Sesudah rilis hanya Admin yang membukanya. Direksi kehilangan akses ke papan yang mereka buat di Hub; Q5 mendaftar papan dan kartu Hub buatan Direksi supaya Admin memindahkannya ke Papan Direksi bila masih dipakai.
 - **Papan divisi lain yang diubah Direksi**: tetap milik divisinya.
 - **Izin akses dan pinjaman**: Direksi tidak pernah meminta izin (dulu melihat semua). Persetujuan cadangan yang sudah diputus Direksi tetap sah. Permintaan menunggu yang hanya bisa diputus Direksi (divisi tanpa Manajer, Q6) dialihkan ke penyetuju cadangan baru (c7).
 - **Notifikasi lama**: tidak berubah. Notifikasi task yang tidak lagi terlihat tampil "Task divisi lain" seperti revisi 68. Untuk Direksi itu hanya Aktivitas dan Whiteboard, yang memang tidak punya notifikasi task.
@@ -278,7 +278,7 @@ c. **Temuan dari kode:**
    1. **Arsip untuk Direksi.** Keputusan tidak menyebut Arsip. Saran: semua divisi, hanya lihat, sama dengan Task.
    2. **Admin di Aktivitas.** Keputusan 1 menyebut melihat. Saran: Admin melihat dan mengekspor semua divisi, juga mengubah isian orang lain seperti pemimpin divisi, diaudit, supaya "semua hal" konsisten. Admin tetap tanpa baris Aktivitas sendiri.
    3. **Jadwal "Seluruh divisi" oleh Admin.** Keputusan 5 "hanya Direksi" bertabrakan dengan keputusan 1 "Admin semua hal". Saran: Admin juga boleh, diaudit.
-   4. **cocom dan Hub.** Keputusan 8 "Hub hanya Admin" bertabrakan dengan keputusan 9 "aturan revisi 68 cocom tidak berubah" (cocom melihat Hub, jawaban a revisi 68). Saran: cocom tetap melihat Hub, hanya baca.
+   4. **cocom dan Hub.** Keputusan 8 "Hub hanya Admin" bertabrakan dengan keputusan 9 "aturan revisi 68 cocom tidak berubah" (cocom melihat Hub, jawaban a revisi 68). Saran: cocom tetap melihat Hub, hanya baca. Gugur 2026-12-16: keputusan 9 diubah, cocom tidak membuka Hub.
    5. **Audit log Direksi.** Saran: Direksi tetap melihat seluruh audit log kecuali kategori Aktivitas, supaya keputusan 7 tidak bisa diakali lewat nilai lama dan baru di audit.
    6. **Status untuk cocom.** Sekarang cocom melihat Status (revisi 60). Saran: hanya Admin manusia, sesuai keputusan 3; cocom tidak butuh Status untuk rekap.
    7. **Penyetuju cadangan.** Divisi tanpa Manajer aktif sekarang dialihkan ke Direksi (izin akses, pinjaman, permintaan task revisi 64). Saran: Admin manusia aktif, karena Direksi tidak lagi melihat Aktivitas dan Whiteboard divisi lain.
@@ -301,11 +301,12 @@ Ditulis sebagai `deploy/sql/laporan-direksi-r73.sql` di D1 (dijalankan test `Tes
 - Q5. Papan dan kartu di Hub NVM (papan bersama dan kartu langsung di Hub) yang dibuat atau terakhir diubah akun Direksi.
 - Q6. Permintaan akses dan pinjaman yang masih menunggu di divisi tanpa Manajer manusia aktif (yang sekarang hanya bisa diputus Direksi).
 - Q7. Akun Direksi dan akun layanan: jumlah, aktif, divisi sekarang (harus NULL sebelum rilis).
-- Q8. Query "Manajer divisi" yang menghitung akun layanan: jumlah Manajer per divisi dengan dan tanpa akun layanan, supaya selisih Commerce terlihat sebelum cocom masuk.
+- Q8. Manajer per divisi, dipisah: `manajer_manusia` (yang dihitung query "Manajer divisi") dan `akun_layanan` (berperan `manager` tetapi tidak pernah diperlakukan sebagai Manajer). Divisi dengan `manajer_manusia` 0 dilayani Admin sebagai penyetuju cadangan.
 
 ## Riwayat keputusan
 
 - 2026-12-16: P0 ditulis dari keputusan Rifky di revisi 73. Menunggu jawaban bagian 10.
+- 2026-12-16, sesudah commit revisi 73 dan sebelum rilis: Rifky mengubah keputusan 9. cocom hanya melihat Commerce, divisi lain lewat permintaan akses; akun layanan tidak pernah diperlakukan sebagai Manajer walau perannya `manager` (laporan Q8 produksi: Commerce `manajer` 1, `termasuk_akun_ai` 2). Jawaban c4 gugur.
 - 2026-12-16: Rifky menjawab bagian 10: a, b, dan c1 sampai c14 ikut saran. Tambahan c14: runbook bagian 10 memuat langkah kembali darurat lengkap (migrate down 000042 hanya dengan persetujuan Rifky saat itu, image `:sebelum`, cek sesudahnya, restore backup pra-rilis sebagai cadangan terakhir), dilatih di D6 dengan salinan produksi. D1 sampai D6 dikerjakan sekaligus.
 
 ## Riwayat kemajuan
@@ -318,3 +319,4 @@ Dicatat per tahap supaya kerja bisa dilanjutkan kalau sesi putus. Uji backend di
 - 2026-12-16, lanjutan sesudah DB dev 42. Judul papan divisi Direksi jadi "Papan Direksi" (`ListWbMissingHomes` dan `SyncWbHomeTitles`, "Papan " ditambah nama divisi). Celah ditemukan saat menyiapkan E2E: papan bawaan Manajer mengirim `division` divisinya sendiri sehingga task Direksi tidak tampil; filter divisi papan dan Arsip kini juga memuat task Direksi yang PIC task atau PIC sub task-nya di divisi itu (aturan lihat tetap berlaku). `TestAksesR73PerPeran` ditambah judul Papan Direksi dan papan Manajer PIC lawan Staf. E2E baru `scripts/e2e/uji-r73.mjs` (navigasi, form, kartu kuning, saklar, Timeline, Whiteboard; 1280 dan 360, terang dan gelap). Hasil: test httpapi dan whiteboard lolos, `check.sh` lolos. Berhenti: semua sesi `scripts/e2e/.auth` kedaluwarsa (401), menunggu Rifky login ulang dengan DEV_* asli.
 - 2026-12-16, D6 sebagian. Gerbang dari worktree bersih (HEAD ed40df0 ditambah perubahan revisi 73, tanpa CLAUDE.md dan uji-verify.sh): `pra-deploy` PASS 368, FAIL 0, SKIP 0 di skema 42; `check.sh` lolos. E2E di 8082/5175: `uji-r73` 99 lolos; regresi semua `uji-r*` (kecuali push tiruan), `uji-lebar` 326 (360, 768, 1024, 1280), `uji-kursor` 200, `uji-kunci` 48. Skrip lama yang menguji aturan yang berubah disesuaikan: r60 dan o1 (Status hanya Admin manusia, Direksi di divisi Direksi), o2, o3, o4, r68-audit, r68-p4, r68-p5 (pemimpin semua divisi dan pemegang Hub kini Admin), o5 (akun AI di Commerce), r72 (pihak hanya baca kini Direksi di task divisi lain); hasil ulang: r60 34, o1 57, o2 50, o3 47, o4 58, o5 66, ajakan 94, csp 41, r68-audit 144, r68-p4 40, r68-p5 45, r72 68, semua tanpa gagal. Audit keamanan Direksi ditambah ke `TestAksesR73PerPeran`: berkas papan Marketing lewat id langsung 404, WS join papan Marketing dan Hub `no_access`, pencarian Whiteboard tanpa papan Marketing, berkas Aktivitas 403 (API, ekspor, Status, dan Aktivitas sudah di D2). `latihan-migrasi.sh` disesuaikan untuk sisa turun 000042 yang disengaja, logikanya diuji dengan snapshot buatan. Sisa: `uji-r64-n3` dan `uji-r69-panggil` (push tiruan, butuh 8080 mati) dan `latihan-migrasi.sh` (Rifky, SSH).
 - 2026-12-16, D6 uji push tiruan dengan backend 8080 mati dan 8082 memakai `PUSH_TEST_HOSTS`: `uji-r64-n3` 83 lolos, `uji-r69-panggil` 91 lolos. Gerbang kode D6 selesai; sisa `./scripts/latihan-migrasi.sh` oleh Rifky sebelum rilis (runbook bagian 10, daftar periksa rilis revisi 73).
+- 2026-12-16, perubahan keputusan 9 (cocom hanya Commerce). `access.SeesAll`, `SeesEverything`, dan `CanSeeHub` tidak lagi memberi akun layanan semua divisi; `CanAskAccess` memasukkan akun layanan, dan `serviceReadOnly` meloloskan buat dan batal permintaan akses (setuju, tolak, cabut tetap ditolak di service). Ekspor Aktivitas akun layanan hanya divisinya. Semua query "Manajer divisi" sudah menyaring `NOT is_service` sejak D1 (penyetuju akses dan pinjaman, penerima Ready dan pengingat, penanggap permintaan task, daftar Panggil, calon PIC); `taskViewer` dan `/tasks/ws` tidak memberi akun layanan hak pemimpin PIC pinjaman. Laporan Q8 kini memisahkan Manajer manusia dari akun layanan. Test baru `TestAksesR73CocomHanyaDivisinya`; test lama yang mengharapkan cocom melihat semua disesuaikan (`akses_p1`, `p2`, `p3`, `akses_r73`, tabel `access`). E2E `uji-r68-audit` (cocom tanpa izin ditolak di papan, Whiteboard, Hub, Aktivitas, ekspor, Timeline, task, dan Arsip; meminta dan membatalkan izin; bukan PIC task Direksi, bukan penyetuju, tidak di daftar Panggil) dan `uji-r60` (kursor cocom di papan Marketing lewat izin Whiteboard yang disetujui Manajer). Hasil: `gotest ./...` lolos, `pra-deploy` PASS 369, FAIL 0, SKIP 0, `check.sh` lolos, `uji-r73` 99, `uji-r68-audit` 158, `uji-r63-o5` 66, `uji-r60` 37, semua tanpa gagal.
