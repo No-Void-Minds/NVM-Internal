@@ -31,7 +31,8 @@
 // E2E_ONLY=chain (revisi 33: rantai sambung jam di kartu Aktivitas hari ini milik Staf, termasuk melintasi istirahat,
 // 360 dan 1280 px; menulis lalu mengosongkan jam 11.00-12.00 sampai 16.00-17.00 hari ini).
 // E2E_ONLY=centang (revisi 34: PIC task mencentang dan membatalkan centang sub task milik Manajer, nama pencentang
-// tampil, Staf yang tidak terlibat dan Admin melihat kotak mati; membuat dua task uji lalu menghapusnya).
+// tampil, Staf yang tidak terlibat melihat kotak mati; revisi 73: Admin mencentang dan tersimpan, Direksi di task divisi
+// lain dan akun layanan sementara di Commerce melihat kotak mati dan API 403; task dan akun uji dihapus lagi).
 // E2E_ONLY=outputlinks (revisi 35: tiga tautan di Output jam 16.00-17.00 Staf yang disambung ke 17.00-18.00, di kartu
 // papan, tabel /aktivitas, dan dialog detail tanpa gulir horizontal; jam 7 dan 8 Staf dikosongkan sesudahnya).
 // E2E_ONLY=paste (revisi 36: tempel gambar di Hasil dan Arahan sub task masuk ke bagiannya, tempelan teks tetap teks,
@@ -45,7 +46,7 @@
 // task uji milik Manajer per lebar layar lalu menghapusnya).
 // E2E_ONLY=wbdasar, wbkeyboard, wbponsel, wbadmin, atau wb1 untuk keempatnya (Whiteboard W1: papan akar, kartu
 // papan, breadcrumb, alat klik dan seret, catatan, checklist, seret kartu, Tempat sampah, keyboard, layar sentuh,
-// Admin hanya baca; kartu papan uji dipindah ke Tempat sampah di akhir).
+// Admin menulis dan akun layanan hanya baca (revisi 73); kartu papan uji dipindah ke Tempat sampah di akhir).
 // E2E_ONLY=wb2 untuk semua skenario Whiteboard W2 (atau satu per satu: wbhadir, wblangsung, wbseret, wbhapusedit,
 // wbputus, wbundo, wbduatab) ditambah navbar (semua halaman, tiga peran, 768, 1024, 1279, dan 1280 px).
 // E2E_ONLY=wb3 untuk semua skenario Whiteboard W3 (atau satu per satu: wbberkas, wbtautan, wbkolom, wbpenghubung,
@@ -62,6 +63,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { chromium } from "playwright-core";
+import { session as sesiPeran } from "./sesi.mjs";
 
 const BASE = process.env.E2E_BASE || "http://localhost:5173";
 const ONLY = process.env.E2E_ONLY;
@@ -1660,6 +1662,63 @@ async function apiAs(role) {
   return { ctx, call, me };
 }
 
+// Revisi 73: Direksi tidak ada di ROLES (halaman per peran), jadi sesinya diambil dari sesi.mjs (.auth/direksi.json
+// atau DEV_DIREKSI_*) saat skenario pertama membutuhkannya.
+async function pakaiDireksi() {
+  if (!sessions.direksi) sessions.direksi = (await sesiPeran(browser, BASE, "direksi")).state;
+}
+
+// Akun sementara buatan Admin, sudah login dan sudah ganti password. service true: dijadikan akun layanan (cocom),
+// yang oleh trigger revisi 73 dipindah ke Commerce. Hapus dengan hapusSementara.
+async function akunSementara(adm, label, divisionId, service = false) {
+  const username = `uji.u13${label}.${Date.now() % 1000000}`;
+  const temp = `Uji-${Date.now()}-x9`;
+  const r = await adm.call("POST", "/users", {
+    name: `Uji ${label} ${Date.now() % 1000}`, username, role: "staff", division_id: divisionId, password: temp,
+    can_manage_timeline: false, can_manage_notes: false,
+  });
+  if (r.status !== 201) throw new Error(`akun sementara ${label}: ${r.status} ${JSON.stringify(r.body)}`);
+  const id = (r.body?.user ?? r.body).id;
+  const ctx = await browser.newContext();
+  // 429: pembatas login per IP; ditunggu satu jendela lalu diulang.
+  const post = async (url, data) => {
+    for (let i = 0; ; i++) {
+      const res = await ctx.request.post(BASE + url, { headers: { Origin: BASE }, data });
+      if (res.status() !== 429 || i === 2) return res;
+      await new Promise((ok) => setTimeout(ok, 40000));
+    }
+  };
+  const login = await post("/api/auth/login", { username, password: temp });
+  if (login.status() !== 200) throw new Error(`login ${label}: ${login.status()}`);
+  const ch = await post("/api/auth/change-password", { current_password: temp, new_password: `Uji-${Date.now()}-baru-x9` });
+  if (ch.status() >= 300) throw new Error(`ganti password ${label}: ${ch.status()}`);
+  if (service) {
+    const on = await adm.call("POST", `/users/${id}/service`, { on: true });
+    if (on.status >= 300) throw new Error(`akun layanan ${label}: ${on.status} ${JSON.stringify(on.body)}`);
+  }
+  const role = `sementara-${label}`;
+  sessions[role] = await ctx.storageState();
+  await ctx.close();
+  return { id, username, role, api: await apiAs(role) };
+}
+
+async function hapusSementara(adm, akun) {
+  if (!akun) return;
+  await akun.api.ctx.close();
+  delete sessions[akun.role];
+  await adm.call("POST", `/users/${akun.id}/deactivate`);
+  const d = await adm.call("POST", `/users/${akun.id}/delete`, { confirm: akun.username });
+  if (d.status !== 204) info.push(`akun sementara ${akun.username} belum terhapus (${d.status})`);
+}
+
+async function divisiCommerce(adm) {
+  const body = (await adm.call("GET", "/divisions")).body;
+  const list = Array.isArray(body) ? body : (body?.divisions ?? []);
+  const c = list.find((d) => /^commerce$/i.test(d.raw_name ?? d.name));
+  if (!c) throw new Error("divisi Commerce tidak ada di data dev");
+  return c.id;
+}
+
 async function setupRevisionTask(title) {
   const mgr = await apiAs("manajer");
   const staf = await apiAs("staf");
@@ -3143,7 +3202,9 @@ async function checkChain(width) {
 if (ONLY === "chain") for (const w of [360, 1280]) await checkChain(w);
 
 // Revisi 34: centang sub task. Task A: PIC task Staf, sub task dipegang Manajer, jadi Staf boleh mencentang
-// sebagai PIC task. Task B: Staf tidak terlibat sama sekali, jadi kotaknya mati. Admin selalu mati.
+// sebagai PIC task. Task B: Staf tidak terlibat sama sekali, jadi kotaknya mati. Revisi 73: Admin manusia boleh
+// mencentang di semua divisi dan hasilnya tersimpan; Direksi di task divisi lain dan akun layanan (cocom) hanya baca,
+// kotaknya mati dan API menolak 403.
 async function checkCentang(width) {
   const where = (what) => `centang ${width} ${what}`;
   const expect = (cond, w, msg) => {
@@ -3239,17 +3300,91 @@ async function checkCentang(width) {
     } finally {
       await s.ctx.close();
     }
+    const adm = await apiAs("admin");
+    const subA = async () => (await mgr.call("GET", `/tasks/${a}`)).body.task.subtasks[0];
     const ad = await open("admin", width, "terang");
     try {
       await ad.page.goto(BASE + `/task/${a}`);
       await ad.page.waitForLoadState("networkidle");
-      expect(
-        await kotak(ad.page).isDisabled(),
-        "admin",
-        "kotak aktif untuk Admin",
-      );
+      expect(await kotak(ad.page).isEnabled(), "admin", "kotak mati untuk Admin");
+      await kotak(ad.page).focus();
+      await ad.page.keyboard.press("Space");
+      const olehAdmin = await ad.page
+        .getByText(new RegExp(`Dicentang ${adm.me.name}`))
+        .waitFor({ timeout: 8000 })
+        .then(() => true)
+        .catch(() => false);
+      expect(olehAdmin, "admin", `tidak tampil "Dicentang ${adm.me.name}"`);
+      const tersimpan = await subA();
+      expect(tersimpan.done === true, "admin", `centang Admin tidak tersimpan ${JSON.stringify({ done: tersimpan.done, by: tersimpan.done_by })}`);
+      await audit(ad.page, ad.errors, where("detail Admin"));
+      await kotak(ad.page).click();
+      await ad.page.waitForLoadState("networkidle");
+      await ad.page.waitForTimeout(300);
+      expect(!(await kotak(ad.page).isChecked()) && (await subA()).done === false, "admin", "Admin tidak bisa melepas centang");
     } finally {
       await ad.ctx.close();
+    }
+
+    // Direksi melihat task divisi lain tanpa mengubahnya.
+    await pakaiDireksi();
+    const dir = await apiAs("direksi");
+    const dv = await open("direksi", width, "terang");
+    try {
+      await dv.page.goto(BASE + `/task/${a}`);
+      await dv.page.waitForLoadState("networkidle");
+      expect((await kotak(dv.page).count()) === 1, "direksi", "detail task divisi lain tidak terbuka untuk Direksi");
+      expect(await kotak(dv.page).isDisabled(), "direksi", "kotak aktif untuk Direksi di task divisi lain");
+      await audit(dv.page, dv.errors, where("detail Direksi"));
+      const r = await dir.call("PUT", `/tasks/${a}/subtasks/${(await subA()).id}/done`, { done: true });
+      expect(r.status === 403, "direksi", `API centang Direksi ${r.status}, mau 403`);
+      expect((await subA()).done === false, "direksi", "centang Direksi tersimpan");
+    } finally {
+      await dv.ctx.close();
+      await dir.ctx.close();
+    }
+
+    // Akun layanan (cocom) di Commerce: task Commerce buatan Admin terlihat, tetapi hanya baca.
+    let pic = null;
+    let cocom = null;
+    try {
+      const commerce = await divisiCommerce(adm);
+      pic = await akunSementara(adm, "cpic", commerce);
+      cocom = await akunSementara(adm, "cocom", mgr.me.division_id, true);
+      expect(cocom.api.me.is_service && cocom.api.me.division_id === commerce, "cocom", "akun layanan tidak di Commerce");
+      const c = await adm.call("POST", "/tasks", {
+        title: `E2E centang C ${width} ${stamp}`, urgency: "medium", division_id: commerce,
+        pic_ids: [pic.id], label_ids: [], subtasks: [{ title: `E2E centang C ${width} sub`, pic_id: pic.id }],
+      });
+      expect(c.status === 201, "cocom", `Admin membuat task Commerce ${c.status} ${JSON.stringify(c.body)}`);
+      if (c.status === 201) {
+        const cid = c.body.id;
+        made.push(cid);
+        const cd = (await adm.call("GET", `/tasks/${cid}`)).body.task;
+        if (cd.status !== "on_progress") await adm.call("POST", `/tasks/${cid}/move`, { version: cd.version, to: "on_progress", note: "" });
+        const cv = await open(cocom.role, width, "terang");
+        try {
+          await cv.page.goto(BASE + `/task/${cid}`);
+          await cv.page.waitForLoadState("networkidle");
+          expect((await kotak(cv.page).count()) === 1, "cocom", "detail task Commerce tidak terbuka untuk akun layanan");
+          expect(await kotak(cv.page).isDisabled(), "cocom", "kotak aktif untuk akun layanan");
+          await audit(cv.page, cv.errors, where("detail akun layanan"));
+        } finally {
+          await cv.ctx.close();
+        }
+        const sub = (await adm.call("GET", `/tasks/${cid}`)).body.task.subtasks[0];
+        const r = await cocom.api.call("PUT", `/tasks/${cid}/subtasks/${sub.id}/done`, { done: true });
+        expect(r.status === 403, "cocom", `API centang akun layanan ${r.status}, mau 403`);
+        expect((await adm.call("GET", `/tasks/${cid}`)).body.task.subtasks[0].done === false, "cocom", "centang akun layanan tersimpan");
+      }
+    } finally {
+      for (const id of made.splice(2)) {
+        const d = (await adm.call("GET", `/tasks/${id}`)).body?.task;
+        if (d) await adm.call("DELETE", `/tasks/${id}?version=${d.version}`);
+      }
+      await hapusSementara(adm, cocom);
+      await hapusSementara(adm, pic);
+      await adm.ctx.close();
     }
   } finally {
     for (const id of made) {
@@ -4009,7 +4144,7 @@ if (ONLY === "completed")
 // Whiteboard W1 (docs/whiteboard.md). Setiap skenario membuat satu papan uji berjudul unik sebagai kartu di papan
 // akar, bekerja di dalamnya, lalu memindahkan kartu papan itu ke Tempat sampah di akhir (data dev; dihapus permanen
 // job harian setelah 30 hari).
-// Revisi 68: Hub hanya untuk Direksi, jadi papan uji Staf dan Manajer dibuat di papan divisinya. Hub menjawab 403
+// Revisi 68 dan 73: Hub hanya untuk Admin, jadi papan uji Staf dan Manajer dibuat di papan divisinya. Hub menjawab 403
 // no_access berisi papan divisi pelaku.
 async function wbHomeOf(api) {
   const r = await api.call("GET", "/whiteboard/boards/root");
@@ -4495,39 +4630,95 @@ async function checkWbPonsel(width) {
   }
 }
 
-// Admin hanya membaca: tanpa alat tulis, tanpa ubah judul, Tempat sampah tanpa Pulihkan; API tulis 403.
+// Revisi 73: Admin manusia menulis di Whiteboard semua divisi dan memegang Hub: alat tulis, ubah judul, dan Pulihkan
+// tampil, API tulis diterima. Cek hanya baca yang dulu untuk Admin kini untuk akun layanan (cocom) di papan Commerce:
+// tanpa alat tulis, tanpa ubah judul, Tempat sampah tanpa Pulihkan, API tulis 403.
 async function checkWbAdmin(width) {
   const where = (w) => `wbadmin ${width} ${w}`;
   const expect = (cond, w, msg) => {
     checks++;
     if (!cond) fail(where(w), msg);
   };
+  const alatTulis = (page) => page.getByRole("button", { name: /^(Catatan|Judul|Checklist|Papan|Tambah)$/ }).count();
+  const pulihkan = (page) => page.locator("dialog[open]").getByRole("button", { name: /^Pulihkan/ }).count();
+
+  // Admin di papan divisi Staf.
   const { api, card, board } = await wbSetup("staf", `E2E wbadm ${width} ${Date.now()}`);
   await wbCard(api, board, "note", 0, 0, wbNote("Kartu Staf"));
+  const buang = await wbCard(api, board, "note", 300, 0, wbNote("Kartu dibuang"));
+  await api.call("POST", `/whiteboard/boards/${board}/cards/delete`, { ids: [buang.id] });
   const admin = await apiAs("admin");
   const { ctx, page, errors } = await open("admin", width, "terang");
   try {
     await page.goto(BASE + `/whiteboard/${board}`);
     await page.waitForLoadState("networkidle");
-    expect((await page.getByRole("button", { name: /^(Catatan|Judul|Checklist|Papan|Tambah)$/ }).count()) === 0, "papan", "alat tulis tampil untuk Admin");
-    expect((await page.getByRole("button", { name: "Ubah judul papan" }).count()) === 0, "papan", "tombol ubah judul tampil untuk Admin");
+    expect((await alatTulis(page)) > 0, "papan", "alat tulis tidak tampil untuk Admin");
+    expect((await page.getByRole("button", { name: "Ubah judul papan" }).count()) === 1, "papan", "tombol ubah judul tidak tampil untuk Admin");
     expect((await page.locator("[data-card]").count()) === 1, "papan", "kartu tidak terlihat oleh Admin");
     expect(await wbNoScroll(page), "papan", "halaman bisa digulir");
-    await audit(page, errors, where("papan"));
+    await audit(page, errors, where("papan Admin"));
     await wbOpenTrash(page, width);
-    expect((await page.locator("dialog[open]").getByRole("button", { name: /^Pulihkan/ }).count()) === 0, "sampah", "tombol Pulihkan tampil untuk Admin");
-    await audit(page, errors, where("tempat sampah"));
-    const w = await admin.call("POST", `/whiteboard/boards/${board}/cards`, { kind: "note", x: 0, y: 0, w: 240, h: 120 });
-    expect(w.status === 403, "api", `POST kartu oleh Admin ${w.status}`);
-    const d = await admin.call("POST", `/whiteboard/boards/${wbParents.get(card)}/cards/delete`, { ids: [card] });
-    expect(d.status === 403, "api", `hapus kartu papan oleh Admin ${d.status}`);
-    const t = await admin.call("PUT", "/whiteboard/boards/root", { title: "x", version: 1 });
-    expect(t.status === 403, "api", `ganti judul papan akar oleh Admin ${t.status}`);
+    await page.locator("dialog[open]").getByRole("button", { name: /^Pulihkan/ }).first().waitFor({ timeout: 5000 }).catch(() => {});
+    expect((await pulihkan(page)) > 0, "sampah", "tombol Pulihkan tidak tampil untuk Admin");
+    await audit(page, errors, where("tempat sampah Admin"));
+    const w = await admin.call("POST", `/whiteboard/boards/${board}/cards`, { kind: "note", x: 0, y: 300, w: 240, h: 120, content: wbNote("Kartu Admin") });
+    expect(w.status === 201, "api", `POST kartu oleh Admin ${w.status}`);
+    const view = await admin.call("GET", `/whiteboard/boards/${board}`);
+    expect(view.status === 200 && view.body.can_write === true, "api", `can_write Admin di papan Staf ${view.status} ${view.body?.can_write}`);
+    const hub = await admin.call("GET", "/whiteboard/boards/root");
+    expect(hub.status === 200 && hub.body.can_write === true, "hub", `Admin di Hub ${hub.status} can_write ${hub.body?.can_write}`);
   } finally {
     await wbCleanup(api, card);
     await api.ctx.close();
-    await admin.ctx.close();
     await ctx.close();
+  }
+
+  // Akun layanan di papan Commerce buatan Admin.
+  let cocom = null;
+  let cCard = null;
+  let cHome = null;
+  try {
+    const mgr = await apiAs("manajer");
+    const divisiManajer = mgr.me.division_id;
+    await mgr.ctx.close();
+    cocom = await akunSementara(admin, "wbcocom", divisiManajer, true);
+    cHome = await wbHomeOf(cocom.api);
+    const x = 4000 + Math.floor(Math.random() * 4000);
+    const r = await admin.call("POST", `/whiteboard/boards/${cHome}/cards`, { kind: "board", title: `E2E wbadm cocom ${width} ${Date.now()}`, x, y: x, w: 200, h: 120 });
+    expect(r.status === 201, "cocom", `Admin membuat papan di Commerce ${r.status} ${JSON.stringify(r.body)}`);
+    if (r.status === 201) {
+      cCard = r.body.card.id;
+      const cBoard = r.body.card.ref.id;
+      await wbCard(admin, cBoard, "note", 0, 0, wbNote("Kartu Commerce"));
+      const sampah = await wbCard(admin, cBoard, "note", 300, 0, wbNote("Kartu dibuang"));
+      await admin.call("POST", `/whiteboard/boards/${cBoard}/cards/delete`, { ids: [sampah.id] });
+      const cv = await open(cocom.role, width, "terang");
+      try {
+        await cv.page.goto(BASE + `/whiteboard/${cBoard}`);
+        await cv.page.waitForLoadState("networkidle");
+        expect((await alatTulis(cv.page)) === 0, "cocom", "alat tulis tampil untuk akun layanan");
+        expect((await cv.page.getByRole("button", { name: "Ubah judul papan" }).count()) === 0, "cocom", "tombol ubah judul tampil untuk akun layanan");
+        expect((await cv.page.locator("[data-card]").count()) === 1, "cocom", "kartu tidak terlihat oleh akun layanan");
+        expect(await wbNoScroll(cv.page), "cocom", "halaman bisa digulir");
+        await audit(cv.page, cv.errors, where("papan akun layanan"));
+        await wbOpenTrash(cv.page, width);
+        await cv.page.waitForTimeout(500);
+        expect((await pulihkan(cv.page)) === 0, "cocom", "tombol Pulihkan tampil untuk akun layanan");
+        await audit(cv.page, cv.errors, where("tempat sampah akun layanan"));
+      } finally {
+        await cv.ctx.close();
+      }
+      const w = await cocom.api.call("POST", `/whiteboard/boards/${cBoard}/cards`, { kind: "note", x: 0, y: 0, w: 240, h: 120 });
+      expect(w.status === 403, "cocom api", `POST kartu oleh akun layanan ${w.status}`);
+      const d = await cocom.api.call("POST", `/whiteboard/boards/${cHome}/cards/delete`, { ids: [cCard] });
+      expect(d.status === 403, "cocom api", `hapus kartu papan oleh akun layanan ${d.status}`);
+      const t = await cocom.api.call("PUT", "/whiteboard/boards/root", { title: "x", version: 1 });
+      expect(t.status === 403, "cocom api", `ganti judul Hub oleh akun layanan ${t.status}`);
+    }
+  } finally {
+    if (cCard) await admin.call("POST", `/whiteboard/boards/${cHome}/cards/delete`, { ids: [cCard] });
+    await hapusSementara(admin, cocom);
+    await admin.ctx.close();
   }
 }
 
@@ -5242,8 +5433,8 @@ async function checkWbPenghubung(width) {
   }
 }
 
-// Komentar: Staf menulis, lencana jumlah muncul di layar Manajer, Manajer menghapus komentar Staf, Admin hanya
-// membaca (tanpa form).
+// Komentar: Staf menulis, lencana jumlah muncul di layar Manajer, Manajer menghapus komentar Staf. Revisi 73: Admin
+// menulis di semua divisi, jadi membaca komentar dan punya form.
 async function checkWbKomentar(width) {
   const expect = wbExpect("wbkomentar", width);
   const { api, card, board } = await wbSetup("staf", `E2E wbkomen ${width} ${Date.now()}`);
@@ -5270,7 +5461,7 @@ async function checkWbKomentar(width) {
     await pa.locator("[data-testid=wb-comment-badge]").click();
     const pPanel = pa.locator("dialog[open]");
     await pPanel.getByText("Ukuran gambarnya cek lagi").waitFor({ timeout: 10000 }).catch(() => {});
-    expect((await pPanel.getByText("Ukuran gambarnya cek lagi").count()) === 1 && (await pPanel.getByLabel("Komentar baru").count()) === 0, "admin", "Admin tidak bisa membaca atau masih melihat form");
+    expect((await pPanel.getByText("Ukuran gambarnya cek lagi").count()) === 1 && (await pPanel.getByLabel("Komentar baru").count()) === 1, "admin", "Admin tidak bisa membaca atau tidak melihat form");
     await audit(pa, errors, `wbkomentar ${width} admin`);
 
     await pm.locator("[data-testid=wb-comment-badge]").click();
@@ -5778,7 +5969,7 @@ async function checkWbTemplate(width) {
     await wbCard(api, src.board, "heading", 0, 0, { text: "Isi template", level: 1 });
     await wbCard(api, src.board, "checklist", 0, 200, { title: "Langkah", items: [{ id: crypto.randomUUID(), text: "Brief", done: false }] });
     const root = await api.call("PUT", "/whiteboard/boards/root/template", { is_template: true });
-    // Sejak revisi 68 Staf tidak membuka Hub sama sekali (403); bagi Direksi tetap 400.
+    // Sejak revisi 68 Staf tidak membuka Hub sama sekali (403); bagi Admin, pemegang Hub sejak revisi 73, tetap 400.
     expect(root.status === 400 || root.status === 403, "akar", `papan akar dijadikan template: ${root.status}`);
 
     const ps = await wbPage(cs, src.board, errors);

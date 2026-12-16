@@ -43,6 +43,9 @@ export type SessionUser = {
   can_see_aktivitas: boolean
   can_ask_access: boolean
   can_decide_access: boolean
+  // Revisi 74: tombol Dashboard (NVM Launcher) hanya untuk Admin manusia dan anggota manusia Commerce. Server yang
+  // menegakkannya lewat /api/auth/verify?app=dashboard; nilai ini hanya menyembunyikan tombol.
+  can_open_dashboard: boolean
   grants: AccessGrant[]
 }
 

@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"context"
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -20,6 +22,11 @@ func (s *Server) me(c *gin.Context) {
 		return
 	}
 	sub := s.viewer(c)
+	commerce, err := s.commerceID(c.Request.Context())
+	if err != nil {
+		s.internalError(c, err)
+		return
+	}
 	all, divisions := access.ModifyScope(sub)
 	grants := make([]grantJSON, len(sub.Grants))
 	for i, g := range sub.Grants {
@@ -60,6 +67,7 @@ func (s *Server) me(c *gin.Context) {
 		CanSeeAktivitas:    !access.NoAktivitas(sub),
 		CanAskAccess:       access.CanAskAccess(sub),
 		CanDecideAccess:    access.CanApproveAny(sub),
+		CanOpenDashboard:   access.CanOpenDashboard(sub, commerce),
 		Grants:             grants,
 	}})
 }
@@ -96,8 +104,35 @@ func noStore() gin.HandlerFunc {
 
 // verify dipanggil Caddy (forward_auth) untuk dashboard dan studio di PC tim (revisi 5). 401 dan 403 sudah dijawab
 // requireSession dan requirePasswordChanged; sampai di sini berarti sesi sah dan password sudah diganti.
+// ?app=dashboard (revisi 74) menambah aturan Launcher: hanya Admin dan anggota manusia Commerce. Tanpa parameter
+// tetap aturan lama, karena Studio memakai endpoint yang sama dan tidak ikut dibatasi.
 func (s *Server) verify(c *gin.Context) {
+	u := currentUser(c)
+	if c.Query("app") == "dashboard" {
+		commerce, err := s.commerceID(c.Request.Context())
+		if err != nil {
+			s.internalError(c, err)
+			return
+		}
+		if !access.CanOpenDashboard(subjectOf(u), commerce) {
+			writeError(c, http.StatusForbidden, CodeDashboardForbidden, "Dashboard hanya untuk divisi Commerce dan Admin.")
+			return
+		}
+	}
 	// Username untuk log Caddy; bukan rahasia dan sudah terlihat di aplikasi.
-	c.Header("X-NVM-User", currentUser(c).Username)
+	c.Header("X-NVM-User", u.Username)
 	c.Status(http.StatusNoContent)
+}
+
+// CodeDashboardForbidden membedakan tolakan Launcher dari 403 ganti password, supaya halaman login tidak
+// mengalihkan kembali ke dashboard tanpa henti.
+const CodeDashboardForbidden = "dashboard_forbidden"
+
+// commerceID: id divisi Commerce (dikenali dari nama, sama dengan akun layanan), 0 bila tidak ada.
+func (s *Server) commerceID(ctx context.Context) (int64, error) {
+	id, err := sqlc.New(s.pool).GetCommerceDivision(ctx)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	return id, err
 }

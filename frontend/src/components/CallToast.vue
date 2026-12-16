@@ -33,12 +33,8 @@ onBeforeUnmount(() => navigator.serviceWorker?.removeEventListener('message', on
 </script>
 
 <template>
-  <!-- Di atas bar bawah ponsel (5rem) dan di bawah menu serta sheet (z-40 ke atas). -->
-  <div
-    v-if="calls.length"
-    class="fixed inset-x-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-30 flex flex-col gap-2 sm:left-auto sm:w-96 xl:bottom-4"
-    data-testid="panggil-toast"
-  >
+  <!-- Posisinya diatur kolom pemberitahuan di AppShell, bersama banner versi baru (revisi 74). -->
+  <div v-if="calls.length" class="flex flex-col gap-2" data-testid="panggil-toast">
     <div
       v-for="c in calls"
       :key="c.id"

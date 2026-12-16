@@ -82,7 +82,8 @@ func (s *Service) SetSubtaskDone(ctx context.Context, actor Actor, taskID string
 // CheckableSubtasks. Revisi 34: PIC sub task itu, PIC task mana pun, pembuat task (requested_by), dan Manajer,
 // untuk sub task mana pun di task itu. Menggantikan aturan lama: pembuat sub task tidak lagi disebut (biasanya
 // sudah PIC task atau Manajer), dan Manajer tidak lagi dibatasi sub task yang dipegang Manajer lain (revisi 4).
-// Admin selalu ditolak, termasuk bila tercatat sebagai peminta task hasil impor Excel.
+// actor sudah lewat Actor.On: peran admin di sini berarti hanya baca (akun layanan, Direksi di divisi lain), selalu
+// ditolak termasuk bila tercatat sebagai peminta task hasil impor Excel. Admin manusia masuk sebagai manager (revisi 73).
 func canToggle(actor Actor, isOwner, isTaskPIC, isRequester bool) bool {
 	if actor.Role != RoleStaff && actor.Role != RoleManager {
 		return false

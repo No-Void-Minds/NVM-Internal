@@ -169,6 +169,7 @@ Keadaan setelah deploy 2026-11-17 (Zero Trust, Networks, Tunnels):
 | `nvm-server` | VM 192.168.68.69 | `novoidminds.xyz` ke `http://127.0.0.1:8094` |
 | `nvm-tim-pc` | PC tim 192.168.68.68 | `dash.novoidminds.xyz` dan `studio.novoidminds.xyz` ke `http://127.0.0.1:8088` (Caddy, forward_auth ke `https://novoidminds.xyz/api/auth/verify`) |
 
+- Revisi 74: blok `dash.novoidminds.xyz` di Caddyfile PC tim memakai `forward_auth https://novoidminds.xyz { uri /api/auth/verify?app=dashboard ... }`, supaya hanya Admin dan anggota Commerce yang lolos (403 untuk yang lain). Blok `studio.novoidminds.xyz` tetap `uri /api/auth/verify`. Ubah sesudah rilis revisi 74 naik (backend lama mengabaikan `app`, jadi urutan sebaliknya tetap aman tetapi belum membatasi), lalu `caddy reload`.
 - Tulis `127.0.0.1`, bukan `localhost`, karena port hanya terikat di IPv4.
 - Jangan isi HTTP Host Header (Additional application settings, HTTP Settings). Backend membandingkan Origin dengan Host asli (S12-15).
 
@@ -196,6 +197,7 @@ Keadaan setelah deploy 2026-11-17 (Zero Trust, Networks, Tunnels):
    Dari komputer lain di LAN, `http://192.168.68.69:8094` harus gagal tersambung (port hanya di 127.0.0.1).
 6. Console browser bersih dari galat Content-Security-Policy di halaman Papan, Arsip, Profil (unggah foto), Pengguna, dan detail task (pratinjau lampiran gambar dan PDF, yang memakai `blob:`), serta dialog sel di Aktivitas yang Output-nya tautan file Drive (thumbnail dari `drive.google.com` dan `*.googleusercontent.com`).
 7. `https://novoidminds.xyz/api/board` tanpa login: 401 dengan `Cache-Control: no-store`.
+8. Revisi 74: `https://novoidminds.xyz/version.json` menjawab `{"version":"..."}` dengan `Cache-Control: no-store`, dan nilainya sama dengan `<meta name="nvm-version">` di sumber halaman. `https://novoidminds.xyz/api/auth/verify?app=dashboard` 204 untuk Admin dan akun Commerce, 403 untuk akun lain; `https://dash.novoidminds.xyz` dari akun Marketing kembali ke Timeline dengan pemberitahuan "Dashboard hanya untuk divisi Commerce dan Admin."
 
 ## 8. Backup, restore, dan job harian
 

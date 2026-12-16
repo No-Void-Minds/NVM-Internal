@@ -133,6 +133,8 @@ try {
         if (!(await toggle.isVisible())) await p.getByRole("button", { name: /Filter/ }).first().click();
         await toggle.click();
         await p.waitForLoadState("networkidle");
+        // Papan disaring di render berikutnya, beberapa milidetik setelah URL berubah.
+        await p.locator("article", { hasText: TASK }).first().waitFor({ state: "detached", timeout: 3000 }).catch(() => {});
         expect((await p.locator("article", { hasText: TASK }).count()) === 0, w, "saklar tidak menyembunyikan task Direksi");
         expect(p.url().includes("direksi=hide"), w, "saklar tidak tercatat di URL");
       }

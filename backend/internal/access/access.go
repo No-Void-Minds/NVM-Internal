@@ -181,6 +181,16 @@ func CanManageLabel(s Subject, division *int64) bool {
 	return false
 }
 
+// CanOpenDashboard: NVM Launcher (dash.novoidminds.xyz) hanya untuk Admin manusia dan anggota manusia divisi Commerce
+// (revisi 74). Akun layanan tidak, walau tercatat di Commerce; Direksi selalu di divisi Direksi. commerce 0 berarti
+// divisi Commerce tidak ada, jadi hanya Admin.
+func CanOpenDashboard(s Subject, commerce int64) bool {
+	if s.Service {
+		return false
+	}
+	return s.Role == RoleAdmin || (commerce != 0 && s.Division != nil && *s.Division == commerce)
+}
+
 // IsDireksi: akun Direksi manusia. Divisinya selalu divisi Direksi (trigger users_direksi_division).
 func IsDireksi(s Subject) bool { return !s.Service && s.Role == RoleDireksi }
 

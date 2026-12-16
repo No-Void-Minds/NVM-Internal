@@ -21,7 +21,12 @@ for (const record of router.resolve(location.pathname + location.search).matched
 }
 
 // Tunggu pengecekan sesi pertama selesai, supaya layout aplikasi tidak sempat berkedip sebelum halaman Masuk.
-void router.isReady().then(() => app.mount('#app'))
+// Ditolak hanya bila navigasi pertama dibatalkan karena browser sedang pindah ke ?kembali= di luar aplikasi (dashboard,
+// studio); halaman ini segera ditinggalkan, jadi tidak perlu dipasang.
+router
+  .isReady()
+  .then(() => app.mount('#app'))
+  .catch(() => {})
 
 // Revisi 65 M1: service worker di setiap muat (halaman cadangan offline untuk aplikasi yang dipasang). Izin push tetap
 // hanya diminta dari klik tombol (pushDevice.ts). Galat diabaikan: aplikasi tetap jalan tanpa service worker.

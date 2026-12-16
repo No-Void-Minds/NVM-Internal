@@ -242,3 +242,28 @@ func TestLihatPerDivisi(t *testing.T) {
 		t.Error("Admin harus boleh menyetujui, akun layanan tidak")
 	}
 }
+
+// Revisi 74: Launcher hanya Admin manusia dan anggota manusia Commerce.
+func TestCanOpenDashboard(t *testing.T) {
+	com, mkt, dir := int64(5), int64(1), int64(9)
+	for _, c := range []struct {
+		name     string
+		s        Subject
+		commerce int64
+		want     bool
+	}{
+		{"admin", Subject{Role: RoleAdmin}, com, true},
+		{"admin tanpa Commerce", Subject{Role: RoleAdmin}, 0, true},
+		{"staf Commerce", Subject{Role: RoleStaff, Division: &com}, com, true},
+		{"manajer Commerce", Subject{Role: RoleManager, Division: &com}, com, true},
+		{"staf Marketing", Subject{Role: RoleStaff, Division: &mkt}, com, false},
+		{"manajer Marketing", Subject{Role: RoleManager, Division: &mkt}, com, false},
+		{"direksi", Subject{Role: RoleDireksi, Division: &dir}, com, false},
+		{"cocom di Commerce", Subject{Role: RoleManager, Division: &com, Service: true}, com, false},
+		{"Commerce tidak ada", Subject{Role: RoleStaff, Division: &mkt}, 0, false},
+	} {
+		if got := CanOpenDashboard(c.s, c.commerce); got != c.want {
+			t.Errorf("%s: %v, mau %v", c.name, got, c.want)
+		}
+	}
+}

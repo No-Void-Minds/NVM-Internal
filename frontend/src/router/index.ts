@@ -2,8 +2,8 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { setUnauthorizedHandler } from '../api/client'
 import { useSessionStore } from '../stores/session'
 import type { Role } from '../utils/roles'
-import { homeFor, keepKembali } from './home'
-import { returnTarget } from './redirect'
+import { dashboardDenied, homeFor, keepKembali } from './home'
+import { blockedDashboard, returnTarget } from './redirect'
 // Revisi 65 M1: hanya Login dan Timeline (halaman awal) di bundle awal. Halaman lain dimuat saat dibuka, supaya HP
 // kelas bawah tidak mengurai kode semua halaman sebelum layar pertama tampil.
 import LoginPage from '../pages/LoginPage.vue'
@@ -142,6 +142,7 @@ router.beforeEach(async (to) => {
     // Sudah login tetapi dikirim ke sini oleh dashboard (mis. cookie lama): langsung ke tujuan bila sah.
     const target = returnTarget(to.query.kembali)
     if (target && 'external' in target) {
+      if (blockedDashboard(target.external, user.can_open_dashboard)) return dashboardDenied(user)
       window.location.assign(target.external)
       return false
     }

@@ -16,7 +16,9 @@ const firstImage = () => props.cell.files.find((f) => f.mime_type.startsWith('im
 </script>
 
 <template>
-  <div class="min-h-11 px-3 py-2">
+  <!-- Revisi 74: chip tautan (z-10) bisa memenuhi tengah sel di 360 px sehingga ketukan membuka tautan, bukan dialog.
+       Bila ada chip, jalur kanan selebar 3.5rem dibiarkan kosong: di situ tombol sel selalu bisa diketuk (min 44x44). -->
+  <div class="min-h-11 py-2 pl-3" :class="hasLink ? 'pr-14' : 'pr-3'">
     <span v-if="!cell.activity && !cell.output && cell.files.length === 0" class="sr-only">kosong</span>
     <p v-if="cell.activity" class="line-clamp-3 break-words whitespace-pre-line">{{ cell.activity }}</p>
     <template v-if="cell.output">
@@ -54,6 +56,20 @@ const firstImage = () => props.cell.files.find((f) => f.mime_type.startsWith('im
     </p>
     <p v-if="cell.updated_by" class="mt-1 text-xs text-ink-muted">diubah {{ cell.updated_by }}</p>
   </div>
+  <svg
+    v-if="hasLink"
+    aria-hidden="true"
+    viewBox="0 0 24 24"
+    class="pointer-events-none absolute top-1/2 right-4 size-4 -translate-y-1/2 text-ink-muted"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.75"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    data-testid="sel-ubah"
+  >
+    <path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+  </svg>
   <!-- Tombol selebar sel, bukan sel yang diberi role: klik dan Enter sama-sama membuka dialog. -->
   <button
     type="button"

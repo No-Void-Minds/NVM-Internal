@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import UserAvatar from './UserAvatar.vue'
 import ThemeToggle from './ThemeToggle.vue'
 import BrandLogo from './BrandLogo.vue'
 import NotificationBell from './NotificationBell.vue'
 import PushGate from './PushGate.vue'
 import CallToast from './CallToast.vue'
+import VersionBanner from './VersionBanner.vue'
 import AccessRequestDialog from './AccessRequestDialog.vue'
 import TodoPanel from './TodoPanel.vue'
 import PanggilPanel from './PanggilPanel.vue'
@@ -98,6 +99,7 @@ const navItems: NavItem[] = [
 
 const session = useSessionStore()
 const route = useRoute()
+const router = useRouter()
 const { logout, loggingOut, logoutError } = useLogout()
 
 const visibleNav = computed(() =>
@@ -117,8 +119,17 @@ function isCurrent(to: string): 'page' | undefined {
   return route.path === to || route.path.startsWith(`${to}/`) ? 'page' : undefined
 }
 
-// NVM Launcher di PC tim (revisi 5). Kosong di dev: tombol tidak tampil. Aksesnya dijaga Caddy forward_auth ke /api/auth/verify.
+// NVM Launcher di PC tim (revisi 5). Kosong di dev: tombol tidak tampil. Revisi 74: hanya untuk can_open_dashboard
+// (Admin manusia dan anggota manusia Commerce); server menegakkannya lewat /api/auth/verify?app=dashboard.
 const dashboardUrl = (import.meta.env.VITE_DASHBOARD_URL ?? '').trim()
+const showDashboard = computed(() => dashboardUrl !== '' && !!session.user?.can_open_dashboard)
+// Penanda dari router saat ?kembali= ke dashboard diabaikan untuk akun tanpa akses (router/home.ts).
+const dashboardDenied = computed(() => route.query.dashboard === 'ditolak')
+function closeDashboardDenied() {
+  const query = { ...route.query }
+  delete query.dashboard
+  void router.replace({ query })
+}
 const dashboardIcon = 'M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z'
 
 // Revisi 73: tanpa Aktivitas (Direksi), Arsip mengisi tempatnya di bar bawah supaya tetap lima item.
@@ -230,7 +241,7 @@ const contentWidth = computed(() =>
         <NotificationBell v-if="session.user" class="ml-auto" />
         <div v-if="session.user" class="hidden items-center gap-3 xl:flex">
           <a
-            v-if="dashboardUrl"
+            v-if="showDashboard"
             :href="dashboardUrl"
             target="_blank"
             rel="noopener"
@@ -282,10 +293,44 @@ const contentWidth = computed(() =>
       <p v-if="logoutError" role="alert" class="pb-3 text-sm text-danger" :class="gutter">
         {{ logoutError }}
       </p>
+      <div role="status" :class="gutter">
+        <div
+          v-if="dashboardDenied"
+          class="mb-3 flex items-center gap-3 rounded-card border border-line bg-canvas py-1 pr-1 pl-3"
+          data-testid="dashboard-ditolak"
+        >
+          <p class="min-w-0 flex-1 text-sm">Dashboard hanya untuk divisi Commerce dan Admin.</p>
+          <button
+            type="button"
+            class="inline-flex size-11 shrink-0 items-center justify-center rounded-card hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mark"
+            aria-label="Tutup pemberitahuan Dashboard"
+            @click="closeDashboardDenied"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              class="size-5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <path d="M18 6 6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      </div>
     </header>
 
     <PushGate :inner="[gutter, contentWidth]" />
-    <CallToast />
+    <!-- Kolom pemberitahuan: di atas bar bawah ponsel (5rem) dan di bawah menu serta sheet (z-40 ke atas). Banner versi
+         dan toast panggilan ditumpuk di sini supaya tidak saling menutupi; gerbang notifikasi dialog modal di atas semua. -->
+    <div
+      class="fixed inset-x-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-30 flex flex-col gap-2 sm:left-auto sm:w-96 xl:bottom-4"
+    >
+      <VersionBanner />
+      <CallToast />
+    </div>
     <AccessRequestDialog v-if="session.user?.can_ask_access" />
 
     <!-- Padding bawah di mobile memberi ruang untuk bottom nav dan area aman layar. -->
@@ -429,7 +474,7 @@ const contentWidth = computed(() =>
                 Panggil
               </button>
               <a
-                v-if="dashboardUrl"
+                v-if="showDashboard"
                 :href="dashboardUrl"
                 target="_blank"
                 rel="noopener"

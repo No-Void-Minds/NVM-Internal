@@ -1,9 +1,35 @@
-import { defineConfig } from 'vite'
+import { createHash } from 'node:crypto'
+import { defineConfig, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
 
+// Revisi 74: penanda versi build untuk banner "Versi baru". Versinya hash dari nama berkas bundle (nama berkas sudah
+// berisi hash isi), jadi berubah setiap kode berubah tanpa butuh git di dalam image. Ditanam di index.html sebagai
+// <meta name="nvm-version"> dan ditulis ke /version.json, yang disajikan nginx dengan no-store. Hanya saat build:
+// dev tanpa meta, jadi banner tidak pernah muncul di dev.
+function buildVersion(): Plugin {
+  return {
+    name: 'nvm-version',
+    apply: 'build',
+    enforce: 'post',
+    generateBundle(_, bundle) {
+      const html = bundle['index.html']
+      if (!html || html.type !== 'asset') return
+      const names = Object.keys(bundle)
+        .filter((f) => f !== 'index.html')
+        .sort()
+      const version = createHash('sha256').update(names.join('\n')).digest('hex').slice(0, 12)
+      html.source = String(html.source).replace(
+        '</head>',
+        `  <meta name="nvm-version" content="${version}" />\n  </head>`,
+      )
+      this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ version }) + '\n' })
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [vue(), tailwindcss()],
+  plugins: [vue(), tailwindcss(), buildVersion()],
   build: {
     // Font tidak pernah disisipkan sebagai data: URI. CSP produksi font-src 'self' memblokir data:, dan subset kecil
     // JetBrains Mono (di bawah batas 4 KB bawaan Vite) dulu tersisip sehingga gagal dimuat (terlihat di uji wss W2).

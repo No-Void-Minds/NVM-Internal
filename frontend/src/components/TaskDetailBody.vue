@@ -78,6 +78,9 @@ let newPicPrimed = false
 const addingSub = ref(false)
 const addOpen = ref(false)
 const addTrigger = ref<HTMLButtonElement | null>(null)
+// Revisi 74: tujuan fokus setelah ubah label dan pindah status, karena tombol yang ditekan bisa hilang dari DOM.
+const labelsTrigger = ref<HTMLButtonElement | null>(null)
+const actionBar = ref<HTMLElement | null>(null)
 const editingSub = ref<number | null>(null)
 const editForm = ref<SubtaskForm>(emptyForm())
 // Tautan hasil diisi langsung di Detail, tanpa masuk mode Ubah, karena itu yang paling sering
@@ -196,19 +199,21 @@ function messageOf(err: unknown): string {
 }
 
 // Semua aksi lewat sini: setelah berhasil detail dimuat ulang; kalau ditolak karena versi basi (409),
-// detail juga dimuat ulang supaya pengguna langsung melihat keadaan terbaru.
-async function run(action: () => Promise<unknown>, success: string): Promise<boolean> {
+// detail juga dimuat ulang supaya pengguna langsung melihat keadaan terbaru. Revisi 74: muat ulang diam-diam (seperti
+// tautan Deliverable revisi 72), jadi detail tidak berkedip ke skeleton dan fokus tidak jatuh ke awal halaman.
+// reload false untuk hapus: task-nya sudah tidak ada, memuatnya hanya menghasilkan galat 404.
+async function run(action: () => Promise<unknown>, success: string, reload = true): Promise<boolean> {
   if (busy.value) return false
   busy.value = true
   actionError.value = null
   try {
     await action()
     emit('changed', success)
-    await load()
+    if (reload) await load(true)
     return true
   } catch (err) {
     actionError.value = messageOf(err)
-    if (err instanceof ApiError && err.status === 409) await load()
+    if (err instanceof ApiError && err.status === 409) await load(true)
     return false
   } finally {
     busy.value = false
@@ -470,7 +475,19 @@ function startMove(to: TaskStatus) {
     revisionOpen.value = true
     return
   }
-  void run(() => moveTask(t.id, t.version, to), `${t.id} dipindahkan ke ${statusLabel[to]}.`)
+  void run(() => moveTask(t.id, t.version, to), `${t.id} dipindahkan ke ${statusLabel[to]}.`).then((ok) => {
+    if (ok) void focusActions()
+  })
+}
+
+// Setelah pindah status daftar tombol berganti; fokus ke tombol pindah pertama, atau tombol lain di bar aksi.
+async function focusActions() {
+  await nextTick()
+  const bar = actionBar.value
+  const target =
+    bar?.querySelector<HTMLElement>('[data-move]:not([disabled])') ??
+    bar?.querySelector<HTMLElement>('button:not([disabled])')
+  target?.focus()
 }
 
 async function submitRevision() {
@@ -495,8 +512,10 @@ async function submitRevision() {
       ),
     `${t.id} dikembalikan untuk revisi.`,
   )
-  if (ok) revisionOpen.value = false
-  else revisionError.value = actionError.value
+  if (ok) {
+    revisionOpen.value = false
+    await focusActions()
+  } else revisionError.value = actionError.value
 }
 
 // Hanya label divisi task atau label semua divisi yang bisa dipasang, juga oleh Manajer (revisi 63 O2). Label
@@ -532,7 +551,10 @@ async function saveLabels() {
   const t = task.value
   if (!t) return
   const ok = await run(() => setTaskLabels(t.id, t.version, chosenLabels.value), `Label ${t.id} disimpan.`)
-  if (ok) editingLabels.value = false
+  if (!ok) return
+  editingLabels.value = false
+  await nextTick()
+  labelsTrigger.value?.focus()
 }
 
 // Revisi 72: Deliverable berisi daftar tautan. Galatnya tampil di dekat isian, bukan di galat aksi bagian atas.
@@ -617,6 +639,7 @@ async function confirmDelete() {
   const ok = await run(
     () => deleteTask(t.id, t.version, stop),
     stop ? `${t.id} dihapus dan pengulangannya dihentikan.` : `${t.id} dihapus.`,
+    false,
   )
   deleteOpen.value = false
   if (ok) emit('close')
@@ -1520,6 +1543,7 @@ const buttonSecondary =
             <component :is="sectionTag" class="font-semibold">Label</component>
             <button
               v-if="task.can.edit_labels && !editingLabels"
+              ref="labelsTrigger"
               type="button"
               :class="buttonSecondary"
               @click="startLabels"
@@ -1613,6 +1637,7 @@ const buttonSecondary =
          gulir mentok bar tidak berhenti menggantung di atas tepi layar. -->
     <div
       v-if="moves.length || task.can.edit || task.can.delete"
+      ref="actionBar"
       class="sticky z-10 mt-auto border-t border-line bg-surface py-3"
       :class="
         wide
@@ -1647,6 +1672,7 @@ const buttonSecondary =
           :disabled="busy"
           :aria-disabled="m.blocked"
           :aria-describedby="m.blocked ? 'ready-hint' : undefined"
+          data-move
           @click="startMove(m.to)"
         >
           {{ m.label }}

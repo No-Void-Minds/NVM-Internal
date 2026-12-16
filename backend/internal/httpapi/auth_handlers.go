@@ -56,8 +56,8 @@ type sessionUser struct {
 	// TaskRole (revisi 63 O2): peran dasar di task dan Aktivitas: manager (Direksi, Manajer, SPV, akun layanan,
 	// memimpin divisinya atau semua divisi bila tanpa divisi), staff, atau admin. Hak per task tetap dari can.*.
 	TaskRole string `json:"task_role"`
-	// Revisi 68: aturan lihat dari server. Grants: izin lihat divisi lain yang berlaku. SeesAll: Direksi, Admin,
-	// akun layanan. CanAskAccess dan CanDecideAccess menentukan isi halaman Akses.
+	// Revisi 68: aturan lihat dari server. Grants: izin lihat divisi lain yang berlaku. SeesAll: hanya Admin manusia
+	// sejak revisi 73. CanAskAccess dan CanDecideAccess menentukan isi halaman Akses.
 	SeesAll   bool `json:"sees_all"`
 	CanSeeHub bool `json:"can_see_hub"`
 	// Revisi 73: SeesAllKinds, jenis data yang terlihat untuk semua divisi (Direksi: task, arsip, timeline);
@@ -67,7 +67,9 @@ type sessionUser struct {
 	CanSeeAktivitas bool          `json:"can_see_aktivitas"`
 	CanAskAccess    bool          `json:"can_ask_access"`
 	CanDecideAccess bool          `json:"can_decide_access"`
-	Grants          []grantJSON   `json:"grants"`
+	// Revisi 74: tombol Dashboard (NVM Launcher), aturannya sama dengan /api/auth/verify?app=dashboard.
+	CanOpenDashboard bool        `json:"can_open_dashboard"`
+	Grants           []grantJSON `json:"grants"`
 }
 
 type grantJSON struct {
