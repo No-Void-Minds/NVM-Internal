@@ -10,6 +10,10 @@
 //   klik notifikasi tidak memindahkan halaman yang terbuka. Di 1280 dan 360.
 // - Browser: tombol Panggil di bar papan (1280), kartu di bawah To Do (1920), menu Lainnya membuka lembar (360);
 //   state memuat, kosong, galat; pesan 429 di UI; tata letak, tap target, kontras, keyboard; akun layanan tanpa Panggil.
+// - Revisi 75, isi Panggil yang sama di bar, kolom kiri, dan lembar: tanpa kalimat penjelasan dan jumlah ganda, cari
+//   di atas daftar, "Semua anggota divisi" baris pertama, chip pilihan dengan tombol hapus 44 px yang bisa dipakai
+//   lewat keyboard, galat 429 tepat di atas tombol, konfirmasi "Terkirim ke <n> orang, <jam>" lalu pilihan dan pesan
+//   kosong, membuka Panggil di kolom kiri menutup To Do.
 //
 // Data uji (divisi "UJI R69 PANGGIL", akun "uji.r69p.*") dibuat sendiri lalu dihapus, jadi batas kirim tidak bentrok
 // dengan run sebelumnya. Backend uji butuh DB dev versi 40; push tiruan butuh VAPID_* dan
@@ -288,20 +292,47 @@ try {
     await boxB.waitFor({ timeout: 8000 });
     const lay = await layout(p);
     expect(!lay.overflow && lay.small.length === 0, "1280 tata letak panel", JSON.stringify(lay));
+    expect((await panel.getByText("Kirim notifikasi ke anggota divisi").count()) === 0, "1280 tanpa kalimat penjelasan", "masih ada");
+    const allBox = panel.getByRole("checkbox", { name: "Semua anggota divisi", exact: true });
+    expect((await allBox.count()) === 1, "1280 Semua tanpa jumlah ganda", `${await panel.getByRole("checkbox").first().getAttribute("aria-label")}`);
+    // Cari di atas daftar, dan Semua anggota divisi baris pertama daftar.
+    const order = await panel.evaluate((el) => {
+      const search = el.querySelector("input[type=search]")?.getBoundingClientRect().top ?? -1;
+      const list = el.querySelector("[data-testid=panggil-daftar]");
+      return { search, list: list?.getBoundingClientRect().top ?? -1, first: list?.querySelector("li")?.textContent?.trim() };
+    });
+    expect(order.search >= 0 && order.search < order.list && order.first === "Semua anggota divisi", "1280 urutan cari dan daftar", JSON.stringify(order));
     for (const [label, loc] of [
-      ["keterangan", panel.getByText("Kirim notifikasi ke anggota divisi")],
       ["peran", panel.getByText("SPV").first()],
       ["penghitung", panel.getByText("0/200")],
     ]) {
       const k = await contrastOf(loc);
       expect(k >= 4.5, `1280 kontras ${label}`, k.toFixed(2));
     }
+    // Chip pilihan: muncul, dan bisa dihapus lewat keyboard; fokus pindah ke kolom pesan setelah chip terakhir.
+    await boxB.check();
+    const chips = panel.getByRole("list", { name: "Orang dipilih" });
+    const remove = chips.getByRole("button", { name: `Batal pilih ${b.name}` });
+    expect((await remove.count()) === 1, "1280 chip muncul", "tidak ada");
+    const rb = await remove.boundingBox();
+    expect(!!rb && rb.width >= 44 && rb.height >= 44, "1280 tombol hapus chip 44 px", JSON.stringify(rb));
+    await remove.focus();
+    await p.keyboard.press("Enter");
+    expect(!(await boxB.isChecked()) && (await chips.count()) === 0, "1280 chip terhapus lewat Enter", "masih terpilih");
+    expect(await panel.getByLabel("Pesan (opsional)").evaluate((el) => el === document.activeElement), "1280 fokus ke pesan setelah chip habis", "fokus hilang");
     await boxB.check();
     await panel.getByLabel("Pesan (opsional)").fill("Cek papan");
-    await panel.getByRole("button", { name: "Panggil 1 orang" }).click();
+    const send = panel.getByRole("button", { name: "Panggil 1 orang" });
+    const sb = await send.boundingBox();
+    expect(!!sb && sb.y + sb.height <= 720, "1280 tombol Panggil terlihat tanpa menggulir", JSON.stringify(sb));
+    await send.click();
     const alert = panel.getByRole("alert");
     await alert.waitFor({ timeout: 5000 }).catch(() => {});
     expect((await alert.textContent())?.includes("baru saja kamu panggil"), "1280 pesan 429 di UI", await alert.textContent().catch(() => "tidak ada"));
+    // 429 tampil tepat di atas tombol.
+    const ab = await alert.boundingBox();
+    const sb2 = await send.boundingBox();
+    expect(!!ab && !!sb2 && ab.y + ab.height <= sb2.y && sb2.y - (ab.y + ab.height) <= 16, "1280 galat 429 dekat tombol", JSON.stringify([ab, sb2]));
     await p.keyboard.press("Escape");
     expect(await trigger.evaluate((el) => el === document.activeElement), "1280 Escape mengembalikan fokus ke tombol Panggil", "fokus hilang");
     await ctx.close();
@@ -320,12 +351,18 @@ try {
     expect(todoBox && cardBox && cardBox.y >= todoBox.y + todoBox.height - 1, "1920 Panggil di bawah To Do", `${JSON.stringify(todoBox)} ${JSON.stringify(cardBox)}`);
     const head = card.locator("h2 > button");
     if ((await head.getAttribute("aria-expanded")) === "false") await head.click();
+    // Revisi 75: hanya satu panel terbuka, jadi To Do tertutup saat Panggil dibuka.
+    const todoHead = side.locator("h2 > button", { hasText: /^\s*To Do/ });
+    expect((await todoHead.getAttribute("aria-expanded")) === "false", "1920 To Do tertutup saat Panggil terbuka", "masih terbuka");
     await card.getByRole("checkbox", { name: new RegExp(`^${c.name}`) }).check();
+    await card.getByLabel("Pesan (opsional)").fill("Ke ruang rapat");
     await card.getByRole("button", { name: "Panggil 1 orang" }).click();
-    const st = card.getByRole("status").filter({ hasText: "Panggilan terkirim" });
+    const st = card.getByRole("status").filter({ hasText: "Terkirim ke" });
     await st.waitFor({ timeout: 5000 }).catch(() => {});
-    expect((await st.textContent())?.includes(c.name), "1920 status terkirim", await st.textContent().catch(() => "tidak ada"));
-    const k = await contrastOf(st);
+    const stText = ((await st.textContent().catch(() => "")) ?? "").trim();
+    expect(/^Terkirim ke 1 orang, \d{2}\.\d{2}$/.test(stText), "1920 status terkirim", stText || "tidak ada");
+    expect((await card.getByLabel("Pesan (opsional)").inputValue()) === "" && (await card.getByRole("list", { name: "Orang dipilih" }).count()) === 0, "1920 pilihan dan pesan dikosongkan", "masih terisi");
+    const k = await contrastOf(st.locator("p"));
     expect(k >= 4.5, "1920 kontras status", k.toFixed(2));
     await ctx.close();
   }
@@ -338,16 +375,22 @@ try {
     await p.locator("#menu-lainnya").getByRole("button", { name: "Panggil" }).click();
     const sheet = p.getByRole("dialog", { name: "Panggil" });
     await sheet.waitFor({ timeout: 8000 });
-    const all = sheet.getByRole("checkbox", { name: /^Semua anggota divisi \(3 orang\)/ });
+    const all = sheet.getByRole("checkbox", { name: "Semua anggota divisi", exact: true });
     await all.waitFor({ timeout: 8000 });
+    expect((await sheet.getByText(/Semua anggota divisi \(/).count()) === 0, "360 Semua tanpa jumlah ganda", "masih ada");
     await all.check();
-    expect(await sheet.locator("fieldset").evaluate((f) => f.disabled), "360 daftar orang nonaktif saat Semua", "aktif");
-    await sheet.getByRole("button", { name: "Panggil semua (3)" }).click();
-    const st = sheet.getByRole("status").filter({ hasText: "Panggilan terkirim" });
+    const people = sheet.getByTestId("panggil-daftar").getByRole("checkbox");
+    const states = await people.evaluateAll((els) => els.slice(1).map((e) => e.disabled));
+    expect(states.length === 3 && states.every(Boolean), "360 daftar orang nonaktif saat Semua", JSON.stringify(states));
+    const sendAll = sheet.getByRole("button", { name: "Panggil 3 orang" });
+    const sa = await sendAll.boundingBox();
+    expect(!!sa && sa.y + sa.height <= 800, "360 tombol Panggil terlihat di lembar", JSON.stringify(sa));
+    await sendAll.click();
+    const st = sheet.getByRole("status").filter({ hasText: "Terkirim ke 3 orang" });
     await st.waitFor({ timeout: 5000 }).catch(() => {});
     expect(await st.isVisible(), "360 Semua terkirim", "tidak ada status");
     await all.check();
-    await sheet.getByRole("button", { name: "Panggil semua (3)" }).click();
+    await sheet.getByRole("button", { name: "Panggil 3 orang" }).click();
     const al = sheet.getByRole("alert");
     await al.waitFor({ timeout: 5000 }).catch(() => {});
     expect(/Panggil semua lagi dalam \d+ menit/.test((await al.textContent()) ?? ""), "360 pesan batas Semua", await al.textContent().catch(() => "tidak ada"));

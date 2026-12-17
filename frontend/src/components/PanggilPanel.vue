@@ -39,6 +39,11 @@ async function toggle() {
   open.value = true
   listen(true)
   await nextTick()
+  // Revisi 75: panel melayang setinggi sisa layar di bawah pemicunya, supaya daftar nama yang menyusut dan tombol
+  // Panggil di kaki panel tetap terlihat tanpa menggulir halaman.
+  if (!sheet.value && panel.value) {
+    panel.value.style.maxHeight = `${window.innerHeight - panel.value.getBoundingClientRect().top - 16}px`
+  }
   panel.value?.querySelector<HTMLElement>('select, input, button')?.focus()
 }
 
@@ -88,14 +93,14 @@ onBeforeUnmount(() => listen(false))
       ref="panel"
       role="dialog"
       aria-label="Panggil"
-      class="border-line bg-surface shadow-dialog"
+      class="flex flex-col overflow-y-auto border-line bg-surface shadow-dialog"
       :class="
         sheet
-          ? 'fixed inset-x-0 bottom-0 z-50 max-h-[85dvh] overflow-y-auto rounded-t-card border-t px-3 pt-2 pb-[calc(1rem+env(safe-area-inset-bottom))]'
+          ? 'fixed inset-x-0 bottom-0 z-50 max-h-[85dvh] rounded-t-card border-t px-3 pt-2 pb-[calc(1rem+env(safe-area-inset-bottom))]'
           : 'absolute top-full left-0 z-40 mt-1 w-96 max-w-[calc(100vw-2rem)] rounded-card border p-2'
       "
     >
-      <div class="mb-1 flex justify-end">
+      <div class="mb-1 flex shrink-0 justify-end">
         <button
           type="button"
           aria-label="Tutup Panggil"
@@ -115,7 +120,7 @@ onBeforeUnmount(() => listen(false))
           </svg>
         </button>
       </div>
-      <PanggilCard />
+      <PanggilCard class="min-h-0" />
     </div>
   </div>
 </template>

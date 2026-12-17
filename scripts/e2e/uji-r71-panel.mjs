@@ -1,15 +1,19 @@
-// Uji revisi 71: To Do dan Panggil di kolom kiri papan Task sebagai panel lipat (docs/sprint.md revisi 71).
-// - Kolom kiri tampil bila kontainer papan 90rem (1920 px). Di 1920x1080, 1920x1080 dengan 15 to do, dan 1920x720,
-//   dengan Panggil tertutup dan terbuka: kartu tidak tumpang tindih, tidak ada kartu yang isinya terpotong
-//   (scrollHeight <= clientHeight), kepala panel utuh di dalam kartunya, dan kolom kiri bergulir bila isinya lebih
-//   tinggi dari layar, sehingga kartu terbawah bisa dicapai.
-// - 1280x720 dan 1440x900: kolom kiri tersembunyi; To Do dan Panggil lewat tombol di bar, panelnya tidak terpotong.
-// - Panel lipat: bawaan To Do terbuka dan Panggil tertutup, aria-expanded dan aria-controls, klik, Enter, Spasi,
-//   ringkasan "<n> tersisa" dan "<n> orang di divisi", Atur tidak membuka-tutup, Bersihkan ada di dalam panel,
-//   status diingat setelah muat ulang, localStorage yang melempar galat memakai bawaan, panah diam saat
-//   prefers-reduced-motion, tap target, kontras ringkasan Panggil, tanpa gulir horizontal.
+// Uji revisi 71 dan 75: To Do dan Panggil di kolom kiri papan Task sebagai panel lipat (docs/sprint.md revisi 71 dan 75).
+// - Kolom kiri tampil bila kontainer papan 90rem (lebar 1920). Di 1920x1080, 1920x900, dan 1920x720 dengan 15 to do
+//   dan 20 anggota, To Do terbuka atau Panggil terbuka (dengan dan tanpa chip pilihan): kolom kiri tidak bergulir,
+//   kartu tidak tumpang tindih dan tidak terpotong, dan tombol Panggil terlihat utuh tanpa menggulir. Di 1920x560
+//   kolom kirinya yang bergulir dan tombol Panggil tercapai.
+// - 1280x720 dan 1440x900: kolom kiri tersembunyi; To Do dan Panggil lewat tombol di bar, panel tidak terpotong, dan
+//   tombol Panggil di panel bar terlihat tanpa menggulir.
+// - Hanya satu panel terbuka: membuka yang satu menutup yang lain, keduanya boleh tertutup, simpanan lama yang
+//   membuka keduanya jadi To Do saja. Bawaan To Do terbuka, aria-expanded dan aria-controls, klik, Enter, Spasi,
+//   ringkasan, Atur tidak membuka-tutup, status diingat setelah muat ulang, localStorage yang melempar galat memakai
+//   bawaan, panah ke bawah yang berputar dan diam saat prefers-reduced-motion, satu pola kepala untuk kedua panel.
+// - Kartu profil ringkas: foto kecil dan Ubah profil satu baris, hitungan Task saya grid 2x2 dengan label status
+//   tertulis, kontras AA.
 // Data: Manajer dev. To do uji "E2E r71 ..." ditambah sampai 15 yang belum selesai, satu di antaranya dicentang supaya
-// kelompok Selesai muncul, lalu semuanya dihapus lagi lewat API. To do lain milik akun itu tidak disentuh.
+// kelompok Selesai muncul, lalu semuanya dihapus lagi lewat API. Daftar 20 anggota disuntik lewat route
+// /api/panggil/targets karena hanya ukurannya yang diuji; tidak ada panggilan yang dikirim di uji ini.
 // Cara menjalankan (dari scripts/e2e): E2E_BASE=http://localhost:5175 node uji-r71-panel.mjs
 import { chromium } from "playwright-core";
 import { api, contrastOf, layout, realLogins, session } from "./sesi.mjs";
@@ -27,11 +31,23 @@ const S = await session(browser, BASE, "manajer");
 const A = await api(browser, BASE, S.state);
 const added = [];
 
-async function pageAt(width, height, init = {}) {
-  const ctx = await browser.newContext({ storageState: S.state, viewport: { width, height } });
+// 20 anggota tiruan untuk ukuran daftar Panggil. Nama sengaja panjang supaya chip terpotong dan "+n" muncul.
+const PEOPLE = Array.from({ length: 20 }, (_, i) => ({
+  id: 900000 + i,
+  name: `Anggota Uji Panjang ${i + 1}`,
+  username: `uji${i + 1}`,
+  role: "staff",
+  avatar_id: null,
+}));
+
+async function pageAt(width, height, init = {}, opts = {}) {
+  const ctx = await browser.newContext({ storageState: S.state, viewport: { width, height }, ...opts });
   await ctx.addInitScript((v) => {
     for (const [k, x] of Object.entries(v)) localStorage.setItem(k, x);
   }, init);
+  await ctx.route("**/api/panggil/targets*", (r) =>
+    r.fulfill({ json: { pick_division: false, division_id: null, people: PEOPLE } }),
+  );
   const p = await ctx.newPage();
   p.on("pageerror", (e) => errors.push(`${width}x${height} ${e}`));
   p.on("console", (m) => m.type() === "error" && errors.push(`${width}x${height} console: ${m.text()}`));
@@ -59,7 +75,16 @@ async function sideReport(p) {
         headInside: !hr || (hr.top >= r.top - 0.5 && hr.bottom <= r.bottom + 0.5 && hr.height >= 40),
       };
     });
-    return { client: side.clientHeight, scroll: side.scrollHeight, overflowY: getComputedStyle(side).overflowY, cards };
+    const send = side.querySelector("[data-testid=panggil] button[type=submit]");
+    const sr = send && send.offsetParent !== null ? send.getBoundingClientRect() : null;
+    return {
+      client: side.clientHeight,
+      scroll: side.scrollHeight,
+      overflowY: getComputedStyle(side).overflowY,
+      cards,
+      send: sr && { top: sr.top, bottom: sr.bottom, height: sr.height },
+      vh: window.innerHeight,
+    };
   });
 }
 
@@ -94,30 +119,59 @@ try {
   const openCount = items.filter((i) => !i.done).length;
   expect(openCount >= 15, "data", `to do belum selesai ${openCount}, mau minimal 15`);
 
-  // 1. Kolom kiri di 1920, Panggil tertutup dan terbuka, layar tinggi dan pendek.
-  for (const [w, h] of [
-    [1920, 1080],
-    [1920, 720],
-  ]) {
-    for (const panggil of ["0", "1"]) {
-      const W = `${w}x${h} Panggil ${panggil === "1" ? "terbuka" : "tertutup"}`;
-      const { ctx, p } = await pageAt(w, h, { "nvm-panel-panggil": panggil });
+  const sideBtn = (p, name) => p.getByTestId("board-side").locator("h2 > button", { hasText: new RegExp(`^\\s*${name}`) });
+  const expanded = async (btn) => (await btn.getAttribute("aria-expanded")) === "true";
+
+  // 1. Kolom kiri di 1920: tidak bergulir di tinggi 720 sampai 1080, dengan To Do atau Panggil terbuka.
+  for (const h of [1080, 900, 720]) {
+    for (const which of ["todo", "panggil"]) {
+      const W = `1920x${h} ${which === "todo" ? "To Do" : "Panggil"} terbuka`;
+      const init = which === "todo" ? { "nvm-panel-todo": "1", "nvm-panel-panggil": "0" } : { "nvm-panel-todo": "0", "nvm-panel-panggil": "1" };
+      const { ctx, p } = await pageAt(1920, h, init);
       await p.getByTestId("panggil").waitFor({ timeout: 8000 });
       await p.waitForTimeout(400);
-      const rep = await sideReport(p);
+      let rep = await sideReport(p);
       checkSide(rep, W);
-      // Kartu terbawah bisa dicapai dengan menggulir kolom kiri.
-      const side = p.getByTestId("board-side");
-      await side.evaluate((el) => el.scrollTo(0, el.scrollHeight));
-      const last = await p.getByTestId("panggil").boundingBox();
-      expect(!!last && last.y + last.height <= h + 1, W, `Panggil tidak tercapai setelah kolom digulir (${JSON.stringify(last)})`);
+      expect(!!rep && rep.scroll <= rep.client + 1, W, `kolom kiri bergulir (${rep?.scroll} > ${rep?.client})`);
+      if (which === "panggil") {
+        expect(!!rep?.send && rep.send.top >= 0 && rep.send.bottom <= h && rep.send.height >= 44, W, `tombol Panggil tidak terlihat utuh ${JSON.stringify(rep?.send)}`);
+        // Daftar nama satu-satunya area gulir di panel; scrollbar tipis.
+        const list = p.getByTestId("board-side").getByTestId("panggil-daftar");
+        const sc = await list.evaluate((el) => ({ over: el.scrollHeight > el.clientHeight, y: getComputedStyle(el).overflowY, w: getComputedStyle(el).scrollbarWidth }));
+        expect(sc.over && sc.y === "auto" && sc.w === "thin", W, `daftar nama bukan area gulir tipis ${JSON.stringify(sc)}`);
+        // Pilih tiga orang: chip muncul satu baris dan tombol tetap terlihat.
+        for (const n of [1, 2, 3]) await p.getByTestId("board-side").getByRole("checkbox", { name: `Anggota Uji Panjang ${n}`, exact: false }).first().check();
+        await p.waitForTimeout(200);
+        rep = await sideReport(p);
+        expect(!!rep && rep.scroll <= rep.client + 1, `${W} 3 dipilih`, `kolom kiri bergulir (${rep?.scroll} > ${rep?.client})`);
+        expect(!!rep?.send && rep.send.bottom <= h, `${W} 3 dipilih`, `tombol Panggil tidak terlihat ${JSON.stringify(rep?.send)}`);
+        const chips = p.getByTestId("board-side").getByRole("list", { name: "Orang dipilih" });
+        const tops = await chips.locator(":scope > li").evaluateAll((els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().top)))]);
+        expect(tops.length === 1, `${W} 3 dipilih`, `chip lebih dari satu baris ${tops}`);
+      }
       const lay = await layout(p);
       expect(!lay.overflow && lay.small.length === 0, W, `tata letak ${JSON.stringify(lay)}`);
       await ctx.close();
     }
   }
 
-  // 2. 1280x720 dan 1440x900: kolom kiri tersembunyi, panel di bar tidak terpotong.
+  // 1b. Layar lebih pendek: kolom kirinya yang bergulir, panel tidak digencet, dan tombol Panggil tercapai.
+  {
+    const W = "1920x560 Panggil terbuka";
+    const { ctx, p } = await pageAt(1920, 560, { "nvm-panel-todo": "0", "nvm-panel-panggil": "1" });
+    await p.getByTestId("panggil").waitFor({ timeout: 8000 });
+    await p.waitForTimeout(400);
+    const rep = await sideReport(p);
+    checkSide(rep, W);
+    expect(!!rep && rep.scroll > rep.client && rep.overflowY === "auto", W, "kolom kiri tidak bergulir di layar pendek");
+    const side = p.getByTestId("board-side");
+    await side.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    const send = await side.getByTestId("panggil").locator("button[type=submit]").boundingBox();
+    expect(!!send && send.y + send.height <= 560 + 1, W, `tombol Panggil tidak tercapai setelah kolom digulir (${JSON.stringify(send)})`);
+    await ctx.close();
+  }
+
+  // 2. 1280x720 dan 1440x900: kolom kiri tersembunyi, panel di bar tidak terpotong, tombol Panggil terlihat.
   for (const [w, h] of [
     [1280, 720],
     [1440, 900],
@@ -138,6 +192,11 @@ try {
         return { clipped: el.scrollHeight > el.clientHeight + 1 && getComputedStyle(el).overflowY !== "auto", left: r.left, right: r.right };
       });
       expect(!cut.clipped && cut.left >= 0 && cut.right <= w + 1, `${W} panel ${name}`, JSON.stringify(cut));
+      if (name === "Panggil") {
+        await panel.getByRole("checkbox", { name: /^Anggota Uji Panjang 1 / }).check();
+        const send = await panel.locator("button[type=submit]").boundingBox();
+        expect(!!send && send.y >= 0 && send.y + send.height <= h, `${W} panel Panggil`, `tombol Panggil di luar layar ${JSON.stringify(send)}`);
+      }
       await p.keyboard.press("Escape");
     }
     const lay = await layout(p);
@@ -156,11 +215,11 @@ try {
     await p.reload();
     await p.waitForLoadState("networkidle");
     const side = p.getByTestId("board-side");
-    const todoBtn = side.locator("h2 > button", { hasText: /^\s*To Do/ });
-    const callBtn = side.locator("h2 > button", { hasText: /^\s*Panggil/ });
+    const todoBtn = sideBtn(p, "To Do");
+    const callBtn = sideBtn(p, "Panggil");
     await callBtn.waitFor({ timeout: 8000 });
-    expect((await todoBtn.getAttribute("aria-expanded")) === "true", W, "bawaan To Do tidak terbuka");
-    expect((await callBtn.getAttribute("aria-expanded")) === "false", W, "bawaan Panggil tidak tertutup");
+    expect(await expanded(todoBtn), W, "bawaan To Do tidak terbuka");
+    expect(!(await expanded(callBtn)), W, "bawaan Panggil tidak tertutup");
     for (const [btn, label] of [
       [todoBtn, "To Do"],
       [callBtn, "Panggil"],
@@ -169,8 +228,19 @@ try {
       expect(!!id && (await p.locator(`[id="${id}"]`).count()) === 1, W, `aria-controls ${label} tidak menunjuk isi`);
       const box = await btn.boundingBox();
       expect(!!box && box.height >= 44, W, `tinggi kepala ${label} ${box?.height}`);
-      expect((await btn.evaluate((el) => el.closest("h2") !== null)), W, `kepala ${label} tidak di dalam judul`);
+      expect(await btn.evaluate((el) => el.closest("h2") !== null), W, `kepala ${label} tidak di dalam judul`);
+      // Panah ke bawah (bukan ">"), satu pola untuk kedua panel.
+      const d = await btn.locator("svg path").getAttribute("d");
+      expect(d === "m6 9 6 6 6-6", W, `panah ${label} "${d}"`);
     }
+    // Satu pola kepala: kelas tombol dan latar kartu sama untuk To Do dan Panggil.
+    const look = async (btn) =>
+      btn.evaluate((el) => {
+        const card = el.closest("[data-testid=board-side] > *");
+        return { cls: el.className, bg: getComputedStyle(card).backgroundColor, border: getComputedStyle(card).borderTopColor };
+      });
+    const [lt, lc] = [await look(todoBtn), await look(callBtn)];
+    expect(lt.cls === lc.cls && lt.bg === lc.bg && lt.border === lc.border, W, `gaya kepala beda ${JSON.stringify([lt, lc])}`);
     const todoBody = p.locator(`[id="${await todoBtn.getAttribute("aria-controls")}"]`);
     const callBody = p.locator(`[id="${await callBtn.getAttribute("aria-controls")}"]`);
 
@@ -180,46 +250,77 @@ try {
     expect(new RegExp(`^To Do\\s*${openCount} tersisa$`).test(todoSum), W, `ringkasan To Do "${todoSum}", mau "${openCount} tersisa"`);
     await p.waitForFunction(() => !/Memuat/.test(document.querySelector("[data-testid=board-side] [data-testid=panggil] h2")?.textContent ?? ""));
     const callSum = ((await callBtn.textContent()) ?? "").replace(/\s+/g, " ").trim();
-    expect(/^Panggil\s*\d+ orang di divisi$/.test(callSum), W, `ringkasan Panggil "${callSum}"`);
+    expect(/^Panggil\s*20 orang di divisi$/.test(callSum), W, `ringkasan Panggil "${callSum}"`);
     const k = await contrastOf(callBtn.locator("span").nth(1));
     expect(k >= 4.5, W, `kontras ringkasan Panggil ${k.toFixed(2)}`);
 
-    // Klik membuka dan menutup.
+    // Hanya satu panel terbuka: membuka Panggil menutup To Do, dan sebaliknya.
+    // Tailwind v4 memutar lewat properti rotate, bukan transform.
+    const rot = (btn) => btn.locator("svg").evaluate((el) => getComputedStyle(el).rotate);
+    const rotClosed = await rot(callBtn);
     await callBtn.click();
-    expect((await callBtn.getAttribute("aria-expanded")) === "true" && (await callBody.isVisible()), W, "klik tidak membuka Panggil");
-    await callBtn.click();
-    expect((await callBtn.getAttribute("aria-expanded")) === "false" && !(await callBody.isVisible()), W, "klik tidak menutup Panggil");
-    // Keyboard: Enter dan Spasi.
+    expect((await expanded(callBtn)) && (await callBody.isVisible()), W, "klik tidak membuka Panggil");
+    expect(!(await expanded(todoBtn)) && !(await todoBody.isVisible()), W, "To Do tetap terbuka saat Panggil dibuka");
+    await p.waitForTimeout(250);
+    expect((await rot(callBtn)) !== rotClosed, W, "panah Panggil tidak berputar saat terbuka");
+    await todoBtn.click();
+    expect((await expanded(todoBtn)) && !(await expanded(callBtn)) && !(await callBody.isVisible()), W, "membuka To Do tidak menutup Panggil");
+    // Keyboard: Enter menutup To Do (keduanya boleh tertutup), Spasi membuka lagi.
     await todoBtn.focus();
     await p.keyboard.press("Enter");
-    expect((await todoBtn.getAttribute("aria-expanded")) === "false" && !(await todoBody.isVisible()), W, "Enter tidak menutup To Do");
+    expect(!(await expanded(todoBtn)) && !(await todoBody.isVisible()) && !(await expanded(callBtn)), W, "Enter tidak menutup To Do");
     await p.keyboard.press("Space");
-    expect((await todoBtn.getAttribute("aria-expanded")) === "true" && (await todoBody.isVisible()), W, "Spasi tidak membuka To Do");
+    expect((await expanded(todoBtn)) && (await todoBody.isVisible()), W, "Spasi tidak membuka To Do");
     const focusOk = await todoBtn.evaluate((el) => el === document.activeElement && getComputedStyle(el).outlineStyle !== "none");
     expect(focusOk, W, "fokus keyboard di kepala To Do tidak terlihat");
 
     // Atur tidak membuka-tutup; Bersihkan ada di dalam isi panel, bukan di kepala.
     const atur = side.getByRole("button", { name: "Atur", exact: true });
     await atur.click();
-    expect((await todoBtn.getAttribute("aria-expanded")) === "true" && (await atur.getAttribute("aria-pressed")) === "true", W, "Atur memicu buka-tutup");
+    expect((await expanded(todoBtn)) && (await atur.getAttribute("aria-pressed")) === "true", W, "Atur memicu buka-tutup");
     await atur.click();
     const bersih = todoBody.getByRole("button", { name: "Bersihkan", exact: true });
     expect((await bersih.count()) === 1, W, "Bersihkan tidak ada di dalam panel To Do");
 
     // Panah berputar dengan transisi singkat.
-    const arrow = todoBtn.locator("svg");
-    const dur = await arrow.evaluate((el) => parseFloat(getComputedStyle(el).transitionDuration) || 0);
+    const dur = await todoBtn.locator("svg").evaluate((el) => parseFloat(getComputedStyle(el).transitionDuration) || 0);
     expect(dur > 0 && dur <= 0.2, W, `transisi panah ${dur}s`);
 
+    // Kartu profil ringkas: foto kecil dan Ubah profil satu baris, grid 2x2 dengan label status tertulis.
+    const prof = side.locator("> section").first();
+    const avatar = await prof.locator("[aria-hidden=true], img").first().boundingBox();
+    const edit = await prof.getByRole("button", { name: "Ubah profil" }).boundingBox();
+    expect(!!avatar && avatar.height <= 40 && !!edit && Math.abs(edit.y + edit.height / 2 - (avatar.y + avatar.height / 2)) < 12, W, `profil tidak satu baris ${JSON.stringify([avatar, edit])}`);
+    const cells = prof.getByRole("list").getByRole("button");
+    const boxes = await cells.evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), r.height]; }));
+    expect(boxes.length === 4 && new Set(boxes.map((b) => b[0])).size === 2 && new Set(boxes.map((b) => b[1])).size === 2, W, `hitungan bukan grid 2x2 ${JSON.stringify(boxes)}`);
+    expect(boxes.every((b) => b[2] >= 44), W, "sel hitungan di bawah 44 px");
+    for (const [i, label] of ["Requested", "On Progress", "Ready", "Completed"].entries()) {
+      const cell = cells.nth(i);
+      const name = (await cell.textContent()) ?? "";
+      expect(name.includes(label), W, `sel ${i} tanpa label ${label}: "${name}"`);
+      const kc = await contrastOf(cell.locator("span").first());
+      const kn = await contrastOf(cell.locator("span").nth(1));
+      expect(kc >= 4.5 && kn >= 4.5, W, `kontras sel ${label} ${kc.toFixed(2)} / ${kn.toFixed(2)}`);
+    }
+
     // Diingat setelah muat ulang: To Do tertutup, Panggil terbuka.
-    await todoBtn.click();
     await callBtn.click();
     await p.reload();
     await p.waitForLoadState("networkidle");
     await callBtn.waitFor({ timeout: 8000 });
-    expect((await todoBtn.getAttribute("aria-expanded")) === "false" && (await callBtn.getAttribute("aria-expanded")) === "true", W, "status tidak diingat setelah muat ulang");
-    const rep = await sideReport(p);
-    checkSide(rep, `${W} To Do tertutup`);
+    expect(!(await expanded(todoBtn)) && (await expanded(callBtn)), W, "status tidak diingat setelah muat ulang");
+    checkSide(await sideReport(p), `${W} To Do tertutup`);
+    await ctx.close();
+  }
+
+  // 3b. Simpanan lama yang membuka keduanya: hanya To Do yang terbuka.
+  {
+    const W = "simpanan lama";
+    const { ctx, p } = await pageAt(1920, 1080, { "nvm-panel-todo": "1", "nvm-panel-panggil": "1" });
+    const callBtn = sideBtn(p, "Panggil");
+    await callBtn.waitFor({ timeout: 8000 });
+    expect((await expanded(sideBtn(p, "To Do"))) && !(await expanded(callBtn)), W, "dua panel terbuka bersamaan");
     await ctx.close();
   }
 

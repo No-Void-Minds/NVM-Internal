@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, ref, useId } from 'vue'
 import { useTodos } from '../composables/useTodos'
 import type { TodoItem } from '../api/todos'
 import { caretHint } from './whiteboard/caret'
-import { usePanelOpen } from '../composables/usePanelOpen'
+import PanelHead from './PanelHead.vue'
 
 // Kartu To Do (revisi 28). Satu lembar catatan: permukaan krem dengan teks tinta, token yang sama dengan
 // label ID task, dan baris-baris dipisah garis tipis seperti buku bergaris. Dipakai kartu di kolom kiri
@@ -17,10 +17,12 @@ const uid = useId()
 // fill (revisi 48): kartu di kolom kiri papan yang tingginya dibatasi. Daftar item dan bagian Selesai menjadi satu
 // area gulir, sedangkan judul dan baris Tulis to do tetap terlihat. Di luar itu (panel To Do di layar sempit) markupnya
 // sama dengan sebelumnya.
-// collapsible (revisi 71): kartu di kolom kiri papan menjadi panel lipat. Kepalanya tombol buka-tutup dengan
-// ringkasan; isi yang tertutup memakai v-show supaya isian yang sedang ditulis tidak hilang.
+// collapsible (revisi 71): kartu di kolom kiri papan menjadi panel lipat; isi yang tertutup memakai v-show supaya
+// isian yang sedang ditulis tidak hilang. Revisi 75: status buka dipegang BoardPage (v-model:open), karena hanya satu
+// panel kolom kiri yang boleh terbuka.
 const props = defineProps<{ fill?: boolean; collapsible?: boolean }>()
-const panelOpen = props.collapsible ? usePanelOpen('nvm-panel-todo', true) : ref(true)
+const open = defineModel<boolean>('open', { default: true })
+const panelOpen = computed(() => !props.collapsible || open.value)
 const addSlot = `${uid}-tambah`
 
 // Fokus keyboard ke item di luar area terlihat menggulirkan area itu seperlunya.
@@ -74,7 +76,7 @@ const manage = ref(false)
 const doneChoice = ref<boolean | null>(null)
 const doneOpen = computed(() => doneChoice.value ?? doneCount.value <= 3)
 
-const open = computed(() => items.value.filter((i) => !i.done))
+const openItems = computed(() => items.value.filter((i) => !i.done))
 const summary = computed(() => {
   if (state.value !== 'ready') return ''
   if (!items.value.length) return 'Belum ada'
@@ -204,51 +206,36 @@ function titleUrl(title: string): string | null {
 </script>
 
 <template>
-  <!-- Revisi 71: panel terbuka di kolom kiri punya tinggi minimum (kepala, beberapa baris, dan baris Tulis), jadi tidak
-       bisa digencet kartu lain; kalau kolom kurang tinggi, kolomnya yang bergulir. Panel tertutup setinggi kepalanya. -->
+  <!-- Revisi 75: di kolom kiri kartu ini memakai cangkang dan kepala panel yang sama dengan Panggil (PanelHead); lembar
+       krem tinggal di isinya. Panel terbuka mengisi sisa tinggi kolom dengan tinggi minimum, jadi di layar pendek
+       kolomnya yang bergulir, bukan kartunya yang tergencet. -->
   <section
-    class="overflow-hidden rounded-card bg-tag text-tag-ink"
-    :class="[fill ? 'flex flex-col' : '', collapsible ? (panelOpen ? 'min-h-56 flex-auto' : 'shrink-0') : '']"
+    class="overflow-hidden rounded-card"
+    :class="[
+      collapsible ? 'border border-line bg-surface text-ink' : 'bg-tag text-tag-ink',
+      fill ? 'flex flex-col' : '',
+      collapsible ? (panelOpen ? 'min-h-56 flex-auto' : 'shrink-0') : '',
+    ]"
   >
-    <header v-if="collapsible" class="flex items-center gap-1 px-1 pt-1" :class="panelOpen ? '' : 'pb-1'">
-      <h2 class="min-w-0 flex-1">
-        <button
-          type="button"
-          class="flex min-h-11 w-full items-center gap-2 rounded-card px-2 text-left hover:bg-tag-ink/10"
-          :class="focusRing"
-          :aria-expanded="panelOpen"
-          :aria-controls="`${uid}-isi`"
-          @click="panelOpen = !panelOpen"
-        >
-          <span class="font-semibold">To Do</span>
-          <span class="min-w-0 flex-1 truncate text-sm" :class="muted">{{ summary }}</span>
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            class="size-4 shrink-0 transition-transform duration-150 motion-reduce:transition-none"
-            :class="panelOpen ? 'rotate-90' : ''"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.75"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <path d="M9 6l6 6-6 6" />
-          </svg>
-        </button>
-      </h2>
+    <PanelHead
+      v-if="collapsible"
+      title="To Do"
+      :summary="summary"
+      :open="panelOpen"
+      :controls="`${uid}-isi`"
+      @toggle="open = !open"
+    >
       <!-- Atur di luar tombol kepala, jadi menekannya tidak membuka atau menutup panel. -->
       <button
         v-if="panelOpen && items.length"
         type="button"
-        :class="headButton"
         :aria-pressed="manage"
-        class="aria-pressed:bg-tag-ink aria-pressed:text-tag"
+        class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-card px-2 text-sm font-medium hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mark aria-pressed:bg-ink aria-pressed:text-surface"
         @click="manage = !manage"
       >
         Atur
       </button>
-    </header>
+    </PanelHead>
     <header v-else class="flex flex-wrap items-center justify-between gap-x-2 px-3 pt-2">
       <h2 class="font-semibold">To Do</h2>
       <!-- Kartu kosong tidak punya yang bisa diringkas atau diatur, jadi keduanya tidak ditampilkan. -->
@@ -266,7 +253,11 @@ function titleUrl(title: string): string | null {
       </div>
     </header>
 
-    <div v-show="panelOpen" :id="`${uid}-isi`" :class="fill ? 'flex min-h-0 flex-auto flex-col' : ''">
+    <div
+      v-show="panelOpen"
+      :id="`${uid}-isi`"
+      :class="[fill ? 'flex min-h-0 flex-auto flex-col' : '', collapsible ? 'bg-tag text-tag-ink' : '']"
+    >
       <p v-if="error" role="alert" class="mx-3 mt-2 border-l-2 border-tag-ink pl-2 text-sm">
         Gagal: {{ error }}
       </p>
@@ -288,8 +279,13 @@ function titleUrl(title: string): string | null {
           @focusin="revealFocus"
         >
           <ul
-            class="divide-y border-t"
-            :class="[rule, 'divide-tag-ink/60', fill ? '' : 'max-h-[22rem] overflow-y-auto']"
+            class="divide-y"
+            :class="[
+              rule,
+              'divide-tag-ink/60',
+              collapsible ? '' : 'border-t',
+              fill ? '' : 'max-h-[22rem] overflow-y-auto',
+            ]"
           >
             <!-- Kosong: satu kalimat, dan mengkliknya memfokuskan isian di baris bawahnya. Tanpa garis kosong,
              karena garis yang tidak bisa diklik terbaca seperti baris isian yang rusak. aria-label di isian
@@ -301,7 +297,7 @@ function titleUrl(title: string): string | null {
             </li>
 
             <li
-              v-for="(item, i) in open"
+              v-for="(item, i) in openItems"
               :key="item.id"
               draggable="true"
               class="relative px-1"
@@ -448,7 +444,7 @@ function titleUrl(title: string): string | null {
                 <button
                   type="button"
                   :class="iconButton"
-                  :disabled="i >= open.length - 1"
+                  :disabled="i >= openItems.length - 1"
                   :aria-label="`Turunkan ${item.title}`"
                   @click="move(item.id, 1)"
                 >

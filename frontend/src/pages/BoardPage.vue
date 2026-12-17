@@ -51,6 +51,7 @@ import TodoCard from '../components/TodoCard.vue'
 import TodoPanel from '../components/TodoPanel.vue'
 import PanggilCard from '../components/PanggilCard.vue'
 import PanggilPanel from '../components/PanggilPanel.vue'
+import { usePanelOpen } from '../composables/usePanelOpen'
 import ProfileForm from '../components/ProfileForm.vue'
 import { getTaskCounts, type TaskCounts } from '../api/profile'
 import { readyBlock } from '../utils/subtaskGate'
@@ -221,6 +222,14 @@ async function load(quiet = false) {
   }
 }
 watch(queryKey, () => load())
+
+// Revisi 75: di kolom kiri hanya satu panel terbuka; membuka yang satu menutup yang lain. Status tetap diingat per
+// browser (revisi 71). Simpanan lama yang membuka keduanya dirapikan ke To Do, bawaannya.
+const todoOpen = usePanelOpen('nvm-panel-todo', true)
+const callOpen = usePanelOpen('nvm-panel-panggil', false)
+if (todoOpen.value && callOpen.value) callOpen.value = false
+watch(todoOpen, (v) => v && (callOpen.value = false))
+watch(callOpen, (v) => v && (todoOpen.value = false))
 // Izin disetujui, dicabut, atau habis: papan dimuat ulang dengan izin terbaru.
 watch(accessVersion, () => load(!!board.value && !locked.value))
 
@@ -545,10 +554,10 @@ const buttonSecondary =
       <!-- Kolom kiri: kartu profil, lalu kartu To Do. Lebarnya tetap 17rem dan kolom papan memakai
            minmax(0,1fr), jadi daftar yang panjang tidak pernah menyempitkan papan (revisi 28). -->
       <!-- Revisi 48: kolom kiri setinggi sisa layar di bawah header (57 px, padding atas halaman, dan jarak sticky) dan
-           bergulir sendiri tanpa ikut menggulir halaman, supaya To Do bisa dijangkau dari posisi gulir papan mana pun.
-           Kartu profil tidak menyusut; di layar pendek ia ikut tergulir. -->
+           tetap terlihat dari posisi gulir papan mana pun. Revisi 75: tingginya tetap (bukan maksimum), jadi panel
+           yang terbuka mengisi sisanya; kolom baru bergulir kalau layar lebih pendek dari tinggi minimum isinya. -->
       <aside
-        class="sticky top-4 hidden max-h-[calc(100dvh-57px-2.5rem-env(safe-area-inset-bottom))] flex-col gap-4 overflow-y-auto overscroll-contain @min-[90rem]/board:flex"
+        class="sticky top-4 hidden h-[calc(100dvh-57px-2.5rem-env(safe-area-inset-bottom))] flex-col gap-2 overflow-y-auto overscroll-contain @min-[90rem]/board:flex"
         data-testid="board-side"
       >
         <ProfileCard
@@ -561,11 +570,10 @@ const buttonSecondary =
           @pick="pickCount"
           @retry="loadCounts"
         />
-        <!-- Revisi 71: To Do dan Panggil panel lipat. Hanya To Do yang terbuka yang mengisi sisa tinggi, dengan tinggi
-             minimum; kartu lain tidak menyusut, jadi isi yang lebih tinggi dari layar membuat kolom ini bergulir. -->
-        <TodoCard fill collapsible />
-        <!-- Revisi 69: Panggil di bawah To Do. Akun layanan tidak bisa memanggil. -->
-        <PanggilCard v-if="!session.user?.is_service" collapsible class="shrink-0" />
+        <!-- Revisi 71 dan 75: To Do dan Panggil panel lipat, satu terbuka pada satu waktu, dan yang terbuka mengisi sisa
+             tinggi. Panggil di bawah To Do (revisi 69); akun layanan tidak bisa memanggil. -->
+        <TodoCard v-model:open="todoOpen" fill collapsible />
+        <PanggilCard v-if="!session.user?.is_service" v-model:open="callOpen" collapsible />
       </aside>
       <div class="min-w-0">
         <PageHeader title="Papan Task">
