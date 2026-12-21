@@ -112,6 +112,9 @@ export function describeAudit(e: AuditEntry, divisionName: (id: number) => strin
       return `Membuat divisi ${str(after.name)}`
     case 'division_renamed':
       return `Mengganti nama divisi "${str(before.name)}" menjadi "${str(after.name)}"`
+    // Revisi 77: tautan kosong berarti belum diatur.
+    case 'division_dashboard_changed':
+      return `Mengubah tautan Dashboard divisi ${target} dari ${str(before.dashboard_url) || '(kosong)'} menjadi ${str(after.dashboard_url) || '(kosong)'}`
     case 'division_activated':
       return `Mengaktifkan divisi ${target}`
     case 'division_deactivated':

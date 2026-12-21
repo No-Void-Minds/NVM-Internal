@@ -15,6 +15,10 @@ import {
   type DivisionItem,
 } from '../api/divisions'
 import LabelSettings from '../components/LabelSettings.vue'
+import DashboardSettings from '../components/DashboardSettings.vue'
+import { useSessionStore } from '../stores/session'
+
+const session = useSessionStore()
 
 const divisions = ref<DivisionItem[]>([])
 const loadState = ref<'loading' | 'ready' | 'error'>('loading')
@@ -163,7 +167,12 @@ const buttonSecondary =
   <section class="max-w-3xl">
     <PageHeader title="Pengaturan" />
 
-    <div class="mt-6 flex flex-wrap items-center justify-between gap-3">
+    <!-- Revisi 77: paling atas untuk yang berhak mengatur tautan Dashboard divisi. -->
+    <div v-if="session.user?.can_edit_dashboard" class="mt-6 border-b border-line pb-8">
+      <DashboardSettings />
+    </div>
+
+    <div class="mt-8 flex flex-wrap items-center justify-between gap-3">
       <div>
         <h2 class="text-lg font-semibold">Divisi</h2>
         <p class="text-sm text-ink-muted">

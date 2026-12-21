@@ -119,10 +119,28 @@ function isCurrent(to: string): 'page' | undefined {
   return route.path === to || route.path.startsWith(`${to}/`) ? 'page' : undefined
 }
 
-// NVM Launcher di PC tim (revisi 5). Kosong di dev: tombol tidak tampil. Revisi 74: hanya untuk can_open_dashboard
-// (Admin manusia dan anggota manusia Commerce); server menegakkannya lewat /api/auth/verify?app=dashboard.
-const dashboardUrl = (import.meta.env.VITE_DASHBOARD_URL ?? '').trim()
-const showDashboard = computed(() => dashboardUrl !== '' && !!session.user?.can_open_dashboard)
+// Revisi 77: tombol Dashboard untuk semua akun manusia (show_dashboard dari server). Admin tetap ke NVM Launcher
+// (revisi 74, alamat dari VITE_DASHBOARD_URL; kosong di dev berarti tombolnya tidak tampil untuk Admin). Akun lain ke
+// tautan divisinya; Commerce sudah berisi tautan Launcher dari migrasi 000044.
+const launcherUrl = (import.meta.env.VITE_DASHBOARD_URL ?? '').trim()
+const dashboardUrl = computed(() =>
+  session.user?.role === 'admin' ? launcherUrl : (session.user?.dashboard_url ?? ''),
+)
+const showDashboard = computed(
+  () => !!session.user?.show_dashboard && (session.user.role !== 'admin' || launcherUrl !== ''),
+)
+// Tautan kosong: tombol tidak membuka apa pun, hanya pemberitahuan di kolom pemberitahuan (terlihat di semua lebar
+// walau halaman sudah digulir, karena top bar tidak menempel).
+const dashboardEmpty = ref(false)
+function openDashboardEmpty() {
+  closeMore(false)
+  dashboardEmpty.value = true
+}
+const dashboardAttrs = computed(() =>
+  dashboardUrl.value
+    ? { href: dashboardUrl.value, target: '_blank', rel: 'noopener noreferrer' }
+    : { type: 'button' },
+)
 // Penanda dari router saat ?kembali= ke dashboard diabaikan untuk akun tanpa akses (router/home.ts).
 const dashboardDenied = computed(() => route.query.dashboard === 'ditolak')
 function closeDashboardDenied() {
@@ -179,7 +197,10 @@ function onMoreFocusOut(e: FocusEvent) {
 
 watch(
   () => route.fullPath,
-  () => closeMore(false),
+  () => {
+    closeMore(false)
+    dashboardEmpty.value = false
+  },
 )
 
 // Satu sumber padding kiri dan kanan untuk top bar dan wadah konten (Sprint 11c): selebar layar dan tanpa
@@ -240,13 +261,14 @@ const contentWidth = computed(() =>
         <!-- Lonceng tampil di semua lebar (revisi 64); di bawah 1280 px satu-satunya isi kanan top bar. -->
         <NotificationBell v-if="session.user" class="ml-auto" />
         <div v-if="session.user" class="hidden items-center gap-3 xl:flex">
-          <a
+          <component
+            :is="dashboardUrl ? 'a' : 'button'"
             v-if="showDashboard"
-            :href="dashboardUrl"
-            target="_blank"
-            rel="noopener"
-            aria-label="Dashboard (buka di tab baru)"
+            v-bind="dashboardAttrs"
+            :aria-label="dashboardUrl ? 'Dashboard (buka di tab baru)' : 'Dashboard'"
+            data-testid="dashboard-top"
             class="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-card border border-line px-2 text-sm font-medium hover:bg-canvas active:translate-y-px lg:px-3"
+            @click="dashboardUrl || openDashboardEmpty()"
           >
             <svg
               aria-hidden="true"
@@ -261,7 +283,7 @@ const contentWidth = computed(() =>
             </svg>
             <!-- Di lebar md hanya ikon, supaya top bar tujuh item tetap muat; nama aksesibel dari aria-label. -->
             <span class="hidden lg:inline">Dashboard</span>
-          </a>
+          </component>
           <ThemeToggle variant="icon" />
           <!-- Di lebar md foto disembunyikan: tujuh item navigasi, Dashboard, dan tombol mode tidak muat bersamanya di 768 px
 
@@ -329,6 +351,44 @@ const contentWidth = computed(() =>
       class="fixed inset-x-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-30 flex flex-col gap-2 sm:left-auto sm:w-96 xl:bottom-4"
     >
       <VersionBanner />
+      <div role="status">
+        <div
+          v-if="dashboardEmpty"
+          class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-card border border-line bg-surface p-3 text-ink shadow-menu"
+          data-testid="dashboard-kosong"
+        >
+          <p class="min-w-0 flex-1 basis-48 text-sm font-medium break-words">
+            Tautan Dashboard divisi belum diatur.<template v-if="!session.user?.can_edit_dashboard">
+              Minta Manajer mengisinya di Pengaturan.</template
+            >
+          </p>
+          <RouterLink
+            v-if="session.user?.can_edit_dashboard"
+            to="/pengaturan"
+            class="inline-flex min-h-11 shrink-0 items-center rounded-card bg-accent px-4 text-sm font-medium text-on-accent hover:bg-accent-hover active:translate-y-px"
+          >
+            Atur di Pengaturan
+          </RouterLink>
+          <button
+            type="button"
+            class="-m-1 ml-auto inline-flex size-11 shrink-0 items-center justify-center rounded-card hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mark"
+            aria-label="Tutup pemberitahuan Dashboard"
+            @click="dashboardEmpty = false"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              class="size-5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <path d="M18 6 6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      </div>
       <CallToast />
     </div>
     <AccessRequestDialog v-if="session.user?.can_ask_access" />
@@ -473,12 +533,13 @@ const contentWidth = computed(() =>
                 </svg>
                 Panggil
               </button>
-              <a
+              <component
+                :is="dashboardUrl ? 'a' : 'button'"
                 v-if="showDashboard"
-                :href="dashboardUrl"
-                target="_blank"
-                rel="noopener"
-                class="flex min-h-11 items-center gap-3 px-4 text-ink hover:bg-canvas"
+                v-bind="dashboardAttrs"
+                data-testid="dashboard-lainnya"
+                class="flex min-h-11 w-full items-center gap-3 px-4 text-left text-ink hover:bg-canvas"
+                @click="dashboardUrl || openDashboardEmpty()"
               >
                 <svg
                   aria-hidden="true"
@@ -491,8 +552,8 @@ const contentWidth = computed(() =>
                 >
                   <path :d="dashboardIcon" />
                 </svg>
-                Dashboard<span class="sr-only"> (buka di tab baru)</span>
-              </a>
+                Dashboard<span v-if="dashboardUrl" class="sr-only"> (buka di tab baru)</span>
+              </component>
               <ThemeToggle variant="row" />
               <div v-if="session.user" class="mt-1 border-t border-line pt-1">
                 <p class="truncate px-4 pt-1 text-sm text-ink-muted">

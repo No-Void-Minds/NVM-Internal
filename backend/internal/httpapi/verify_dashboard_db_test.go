@@ -61,11 +61,11 @@ func TestVerifyDashboard(t *testing.T) {
 		}
 		var me struct {
 			User struct {
-				CanOpenDashboard bool `json:"can_open_dashboard"`
+				CanOpenLauncher bool `json:"can_open_launcher"`
 			} `json:"user"`
 		}
-		if tm.sendJSON(t, c.c, http.MethodGet, "/api/auth/me", "", &me); me.User.CanOpenDashboard != (c.want == http.StatusNoContent) {
-			t.Errorf("%s: can_open_dashboard %v", c.name, me.User.CanOpenDashboard)
+		if tm.sendJSON(t, c.c, http.MethodGet, "/api/auth/me", "", &me); me.User.CanOpenLauncher != (c.want == http.StatusNoContent) {
+			t.Errorf("%s: can_open_launcher %v", c.name, me.User.CanOpenLauncher)
 		}
 	}
 	// Tanpa sesi tetap 401, supaya Caddy mengarahkan ke halaman login seperti biasa.

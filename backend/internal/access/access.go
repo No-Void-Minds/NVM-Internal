@@ -181,14 +181,29 @@ func CanManageLabel(s Subject, division *int64) bool {
 	return false
 }
 
-// CanOpenDashboard: NVM Launcher (dash.novoidminds.xyz) hanya untuk Admin manusia dan anggota manusia divisi Commerce
+// CanOpenLauncher: NVM Launcher (dash.novoidminds.xyz) hanya untuk Admin manusia dan anggota manusia divisi Commerce
 // (revisi 74). Akun layanan tidak, walau tercatat di Commerce; Direksi selalu di divisi Direksi. commerce 0 berarti
-// divisi Commerce tidak ada, jadi hanya Admin.
-func CanOpenDashboard(s Subject, commerce int64) bool {
+// divisi Commerce tidak ada, jadi hanya Admin. Revisi 77 tidak mengubahnya: tautan Dashboard divisi lain terpisah.
+func CanOpenLauncher(s Subject, commerce int64) bool {
 	if s.Service {
 		return false
 	}
 	return s.Role == RoleAdmin || (commerce != 0 && s.Division != nil && *s.Division == commerce)
+}
+
+// CanEditDashboard (revisi 77): tautan Dashboard divisi diubah Admin untuk divisi mana pun, Manajer manusia untuk
+// divisinya, dan Direksi untuk divisi Direksi (divisinya sendiri, dijaga trigger users_direksi_division). SPV, Staf,
+// dan akun layanan tidak.
+func CanEditDashboard(s Subject, division int64) bool {
+	switch {
+	case s.Service:
+		return false
+	case s.Role == RoleAdmin:
+		return true
+	case s.Role == RoleManager || s.Role == RoleDireksi:
+		return s.Division != nil && *s.Division == division
+	}
+	return false
 }
 
 // IsDireksi: akun Direksi manusia. Divisinya selalu divisi Direksi (trigger users_direksi_division).

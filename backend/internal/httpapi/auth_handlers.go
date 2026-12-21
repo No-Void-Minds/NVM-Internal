@@ -67,8 +67,15 @@ type sessionUser struct {
 	CanSeeAktivitas bool          `json:"can_see_aktivitas"`
 	CanAskAccess    bool          `json:"can_ask_access"`
 	CanDecideAccess bool          `json:"can_decide_access"`
-	// Revisi 74: tombol Dashboard (NVM Launcher), aturannya sama dengan /api/auth/verify?app=dashboard.
-	CanOpenDashboard bool        `json:"can_open_dashboard"`
+	// Revisi 74: akses NVM Launcher, aturannya sama dengan /api/auth/verify?app=dashboard. Revisi 77 mengganti namanya
+	// dari can_open_dashboard, karena tombol Dashboard kini mengikuti tautan divisi; nilai ini tinggal untuk pengaman
+	// ?kembali= ke Launcher.
+	CanOpenLauncher bool `json:"can_open_launcher"`
+	// Revisi 77: tombol Dashboard untuk semua akun manusia. DashboardURL tautan divisinya (kosong berarti belum
+	// diatur); CanEditDashboard menentukan isi pemberitahuan saat tautan kosong.
+	ShowDashboard    bool        `json:"show_dashboard"`
+	DashboardURL     string      `json:"dashboard_url"`
+	CanEditDashboard bool        `json:"can_edit_dashboard"`
 	Grants           []grantJSON `json:"grants"`
 }
 

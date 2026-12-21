@@ -3,8 +3,10 @@
 //   atas bar bawah ponsel, kontras); Tutup lalu muncul lagi di pengecekan berikutnya (pindah halaman, visibilitychange,
 //   tiap 10 menit lewat jam tiruan); Muat ulang memuat versi baru; 500 dan offline diam tanpa galat; gerbang
 //   notifikasi (dialog modal) tetap di atas banner.
-// - Tombol Dashboard per akun (Admin, Direksi, Manajer, Staf, Staf Commerce sementara, akun layanan sementara) di top
-//   bar 1280 dan menu Lainnya 360, sama dengan verify?app=dashboard (204 atau 403), verify biasa tetap 204.
+// - Tautan ke Launcher per akun (Admin, Direksi, Manajer, Staf, Staf Commerce sementara, akun layanan sementara) di top
+//   bar 1280 dan menu Lainnya 360, sama dengan verify?app=dashboard (204 atau 403), verify biasa tetap 204. Sejak
+//   revisi 77 tombol Dashboard tampil untuk semua akun manusia dengan tautan divisinya (uji-r77.mjs); di sini hanya
+//   dihitung tombol yang menuju Launcher, dan /me memakai can_open_launcher.
 // - ?kembali= ke dashboard: akun tanpa akses berhenti di Timeline dengan pemberitahuan, Admin diteruskan, studio tetap.
 // - Sel Aktivitas dengan chip tautan di 320, 360, 390, 412 px: jalur kanan minimal 44x44 mengenai tombol sel, chip
 //   tetap bisa diklik.
@@ -165,7 +167,7 @@ try {
   // 1. Tombol Dashboard dan verify per akun.
   const want = { admin: true, direksi: false, manajer: false, staf: false, commerce: true, layanan: false };
   for (const [who, allowed] of Object.entries(want)) {
-    expect(S[who].user.can_open_dashboard === allowed, `${who} /me`, `can_open_dashboard ${S[who].user.can_open_dashboard}`);
+    expect(S[who].user.can_open_launcher === allowed, `${who} /me`, `can_open_launcher ${S[who].user.can_open_launcher}`);
     const ctx = await browser.newContext({ storageState: S[who].state });
     const v = await ctx.request.get(BASE + "/api/auth/verify?app=dashboard", { maxRedirects: 0 });
     expect(v.status() === (allowed ? 204 : 403), `${who} verify dashboard`, `${v.status()}`);
@@ -177,13 +179,9 @@ try {
     for (const width of [1280, 360]) {
       const w = `${who} ${width}`;
       const { ctx: c, p } = await open(S[who].state, width, "/timeline", w);
-      let count;
-      if (width === 1280) count = await p.locator('a[aria-label="Dashboard (buka di tab baru)"]:visible').count();
-      else {
-        await p.locator("nav.bar-bawah").getByRole("button", { name: "Lainnya" }).click();
-        count = await p.getByRole("link", { name: "Dashboard (buka di tab baru)" }).filter({ visible: true }).count();
-      }
-      expect(count === (allowed ? 1 : 0), w, `tombol Dashboard ${count}`);
+      if (width !== 1280) await p.locator("nav.bar-bawah").getByRole("button", { name: "Lainnya" }).click();
+      const count = await p.locator(`a[href^="${DASH.slice(0, -1)}"]`).filter({ visible: true }).count();
+      expect(count === (allowed ? 1 : 0), w, `tombol Dashboard ke Launcher ${count}`);
       await c.close();
     }
   }
@@ -348,8 +346,9 @@ try {
   for (const width of [320, 360, 390, 412]) {
     const w = `aktivitas ${width}`;
     const { ctx, p } = await open(S.staf.state, width, "/aktivitas", w);
-    // Ponsel: baris orang dilipat; jam-jamnya dibuka dulu.
-    await p.locator(`button[aria-controls="jam-${today}-${S.staf.user.id}"]`).click();
+    // Ponsel: baris orang dilipat, kecuali hanya satu orang yang tampil (revisi 65); dibuka hanya bila masih tertutup.
+    const row = p.locator(`button[aria-controls="jam-${today}-${S.staf.user.id}"]`);
+    if ((await row.getAttribute("aria-expanded")) === "false") await row.click();
     const chip = p.locator(`a[href="${links[0]}"]`).first();
     await chip.waitFor({ timeout: 5000 }).catch(() => {});
     if (!(await chip.isVisible())) {

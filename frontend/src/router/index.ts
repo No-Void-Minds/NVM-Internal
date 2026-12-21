@@ -142,7 +142,7 @@ router.beforeEach(async (to) => {
     // Sudah login tetapi dikirim ke sini oleh dashboard (mis. cookie lama): langsung ke tujuan bila sah.
     const target = returnTarget(to.query.kembali)
     if (target && 'external' in target) {
-      if (blockedDashboard(target.external, user.can_open_dashboard)) return dashboardDenied(user)
+      if (blockedDashboard(target.external, user.can_open_launcher)) return dashboardDenied(user)
       window.location.assign(target.external)
       return false
     }

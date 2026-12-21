@@ -1,4 +1,4 @@
-// Test unit pengaman ?kembali= ke dashboard (revisi 74): akun tanpa can_open_dashboard tidak dikirim balik ke
+// Test unit pengaman ?kembali= ke dashboard (revisi 74): akun tanpa can_open_launcher tidak dikirim balik ke
 // dashboard, karena verify?app=dashboard menolaknya dan Caddy mengirimnya ke login lagi (putaran tanpa henti).
 //   cd frontend && npm run test:unit
 import { test } from 'node:test'

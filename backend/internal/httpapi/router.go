@@ -173,6 +173,8 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 	// Revisi 66: hapus data nonaktif dengan konfirmasi ketik ulang; tanpa pulihkan.
 	manage.POST("/users/:id/delete", s.deleteUser)
 	app.GET("/divisions", s.listDivisions)
+	app.GET("/divisions/:id/dashboard", s.divisionDashboard)
+	app.PUT("/divisions/:id/dashboard", s.setDivisionDashboard)
 	manage.POST("/divisions", s.createDivision)
 	manage.PUT("/divisions/:id", s.renameDivision)
 	manage.POST("/divisions/:id/deactivate", s.setDivisionActive(false))

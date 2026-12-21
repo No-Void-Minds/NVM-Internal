@@ -28,6 +28,14 @@ func (s *Server) me(c *gin.Context) {
 		return
 	}
 	all, divisions := access.ModifyScope(sub)
+	// Akun layanan tidak punya tombol Dashboard, jadi tautan divisinya juga tidak dikirim.
+	dashboardURL, own := "", int64(0)
+	if !u.IsService {
+		dashboardURL = u.DivisionDashboardUrl
+	}
+	if sub.Division != nil {
+		own = *sub.Division
+	}
 	grants := make([]grantJSON, len(sub.Grants))
 	for i, g := range sub.Grants {
 		grants[i] = grantJSON{Kind: g.Kind, Division: g.Division, Until: g.Until}
@@ -67,7 +75,10 @@ func (s *Server) me(c *gin.Context) {
 		CanSeeAktivitas:    !access.NoAktivitas(sub),
 		CanAskAccess:       access.CanAskAccess(sub),
 		CanDecideAccess:    access.CanApproveAny(sub),
-		CanOpenDashboard:   access.CanOpenDashboard(sub, commerce),
+		CanOpenLauncher:    access.CanOpenLauncher(sub, commerce),
+		ShowDashboard:      !u.IsService,
+		DashboardURL:       dashboardURL,
+		CanEditDashboard:   access.CanEditDashboard(sub, own),
 		Grants:             grants,
 	}})
 }
@@ -114,7 +125,7 @@ func (s *Server) verify(c *gin.Context) {
 			s.internalError(c, err)
 			return
 		}
-		if !access.CanOpenDashboard(subjectOf(u), commerce) {
+		if !access.CanOpenLauncher(subjectOf(u), commerce) {
 			writeError(c, http.StatusForbidden, CodeDashboardForbidden, "Dashboard hanya untuk divisi Commerce dan Admin.")
 			return
 		}

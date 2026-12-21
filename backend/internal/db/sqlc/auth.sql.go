@@ -85,6 +85,7 @@ func (q *Queries) GetPasswordHash(ctx context.Context, id int64) (string, error)
 
 const getSessionUser = `-- name: GetSessionUser :one
 SELECT u.id, u.name, u.username, u.role, u.division_id, COALESCE(d.name, '')::text AS division_name,
+       COALESCE(d.dashboard_url, '')::text AS division_dashboard_url,
        u.is_active, u.must_change_password, u.token_version, u.job_title, u.avatar_id,
        u.can_manage_timeline, u.can_manage_notes, u.is_service,
        COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', r.kind, 'division', r.division_id, 'until', r.until))
@@ -97,21 +98,22 @@ WHERE u.id = $1
 `
 
 type GetSessionUserRow struct {
-	ID                 int64
-	Name               string
-	Username           string
-	Role               access.Role
-	DivisionID         pgtype.Int8
-	DivisionName       string
-	IsActive           bool
-	MustChangePassword bool
-	TokenVersion       int32
-	JobTitle           pgtype.Text
-	AvatarID           pgtype.UUID
-	CanManageTimeline  bool
-	CanManageNotes     bool
-	IsService          bool
-	Grants             []byte
+	ID                   int64
+	Name                 string
+	Username             string
+	Role                 access.Role
+	DivisionID           pgtype.Int8
+	DivisionName         string
+	DivisionDashboardUrl string
+	IsActive             bool
+	MustChangePassword   bool
+	TokenVersion         int32
+	JobTitle             pgtype.Text
+	AvatarID             pgtype.UUID
+	CanManageTimeline    bool
+	CanManageNotes       bool
+	IsService            bool
+	Grants               []byte
 }
 
 // grants: izin lihat yang berlaku (aturannya sama dengan ListActiveGrants), ikut di sini supaya aturan lihat tidak
@@ -126,6 +128,7 @@ func (q *Queries) GetSessionUser(ctx context.Context, id int64) (GetSessionUserR
 		&i.Role,
 		&i.DivisionID,
 		&i.DivisionName,
+		&i.DivisionDashboardUrl,
 		&i.IsActive,
 		&i.MustChangePassword,
 		&i.TokenVersion,

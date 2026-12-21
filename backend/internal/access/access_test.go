@@ -244,7 +244,7 @@ func TestLihatPerDivisi(t *testing.T) {
 }
 
 // Revisi 74: Launcher hanya Admin manusia dan anggota manusia Commerce.
-func TestCanOpenDashboard(t *testing.T) {
+func TestCanOpenLauncher(t *testing.T) {
 	com, mkt, dir := int64(5), int64(1), int64(9)
 	for _, c := range []struct {
 		name     string
@@ -262,7 +262,33 @@ func TestCanOpenDashboard(t *testing.T) {
 		{"cocom di Commerce", Subject{Role: RoleManager, Division: &com, Service: true}, com, false},
 		{"Commerce tidak ada", Subject{Role: RoleStaff, Division: &mkt}, 0, false},
 	} {
-		if got := CanOpenDashboard(c.s, c.commerce); got != c.want {
+		if got := CanOpenLauncher(c.s, c.commerce); got != c.want {
+			t.Errorf("%s: %v, mau %v", c.name, got, c.want)
+		}
+	}
+}
+
+// Revisi 77: tautan Dashboard divisi diubah Admin (semua divisi), Manajer manusia (divisinya), Direksi (divisi Direksi).
+func TestCanEditDashboard(t *testing.T) {
+	com, mkt, dir := int64(5), int64(1), int64(9)
+	for _, c := range []struct {
+		name     string
+		s        Subject
+		division int64
+		want     bool
+	}{
+		{"admin divisi lain", Subject{Role: RoleAdmin}, mkt, true},
+		{"admin divisi Direksi", Subject{Role: RoleAdmin}, dir, true},
+		{"manajer divisinya", Subject{Role: RoleManager, Division: &mkt}, mkt, true},
+		{"manajer divisi lain", Subject{Role: RoleManager, Division: &mkt}, com, false},
+		{"direksi divisi Direksi", Subject{Role: RoleDireksi, Division: &dir}, dir, true},
+		{"direksi divisi lain", Subject{Role: RoleDireksi, Division: &dir}, mkt, false},
+		{"spv divisinya", Subject{Role: RoleSPV, Division: &mkt}, mkt, false},
+		{"staf divisinya", Subject{Role: RoleStaff, Division: &mkt}, mkt, false},
+		{"akun layanan Manajer", Subject{Role: RoleManager, Division: &com, Service: true}, com, false},
+		{"akun layanan Admin", Subject{Role: RoleAdmin, Service: true}, com, false},
+	} {
+		if got := CanEditDashboard(c.s, c.division); got != c.want {
 			t.Errorf("%s: %v, mau %v", c.name, got, c.want)
 		}
 	}

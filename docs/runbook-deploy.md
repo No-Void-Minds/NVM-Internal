@@ -963,6 +963,24 @@ docker exec -i -e PGOPTIONS="-c default_transaction_read_only=on" nvm-internal-p
 
 Kembali darurat: `rilis.sh --kembali` saja. Tautan kedua dan seterusnya yang ditambah sesudah rilis tidak terlihat di image lama (tetap tersimpan di tabel baru); tautan pertama tetap terbaca. `migrate down` hanya bila skema 43 sendiri bermasalah, dan itu menghapus tautan kedua dan seterusnya.
 
+### Daftar periksa rilis revisi 77 (tautan Dashboard per divisi)
+
+Rilis ini menaikkan 000044 (produksi 43 ke 44): kolom `divisions.dashboard_url`, Commerce diisi `https://dash.novoidminds.xyz` (tautan Launcher yang sama dengan `VITE_DASHBOARD_URL`). Tidak ada tabel baru, jadi daftar DELETE grants tetap tujuh belas tabel. Caddyfile PC tim tidak berubah: `verify?app=dashboard` tetap hanya Admin dan Commerce.
+
+- [ ] Job CI `pra-deploy` commit target hijau (termasuk `TestTurunNaik000044` dan `TestDashboardDivisiR77`).
+- [ ] `./deploy/rilis.sh --uji`, lalu `./deploy/rilis.sh`. Versi sesudahnya 44, tidak dirty.
+- [ ] Sesudah rilis, cek hanya baca: Commerce berisi tautan Launcher, divisi lain kosong.
+
+```bash
+docker exec -i -e PGOPTIONS="-c default_transaction_read_only=on" nvm-internal-postgres \
+  psql -U nvm_internal_migrator -d nvm_internal_prod -Atc \
+  "SELECT raw_name, dashboard_url FROM divisions WHERE deleted_at IS NULL ORDER BY id"
+```
+
+- [ ] Akun Commerce: tombol Dashboard membuka Launcher di tab baru. Akun divisi lain: pemberitahuan "Tautan Dashboard divisi belum diatur." sampai Manajernya mengisi di Pengaturan.
+
+Tab yang masih memakai bundle lama tidak menampilkan tombol Dashboard sampai dimuat ulang (field `can_open_dashboard` diganti `can_open_launcher`); banner versi baru sudah meminta muat ulang. Kembali darurat: `rilis.sh --kembali` saja, image lama tidak membaca kolom baru. `migrate down` membuang semua tautan Dashboard divisi (nilainya tetap ada di audit log).
+
 ### Darurat (manual)
 
 Hanya bila `rilis.sh` tidak bisa dipakai, misalnya GitHub API tidak bisa dihubungi saat perbaikan mendesak. Langkah ini tidak mengecek CI, jadi jalankan `./scripts/pra-deploy.sh` di laptop dulu.

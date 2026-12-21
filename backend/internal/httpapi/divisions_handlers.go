@@ -102,3 +102,40 @@ func (s *Server) deleteDivision(c *gin.Context) {
 	}
 	c.Status(http.StatusNoContent)
 }
+
+type dashboardRequest struct {
+	URL string `json:"url"`
+}
+
+// divisionDashboard dan setDivisionDashboard (revisi 77) ada di grup app, bukan manage, karena Direksi juga berhak
+// untuk divisi Direksi. Haknya dicek di account.Service.
+func (s *Server) divisionDashboard(c *gin.Context) {
+	id, ok := pathID(c)
+	if !ok {
+		return
+	}
+	v, err := s.accounts.DivisionDashboard(c.Request.Context(), s.actor(c), id)
+	if err != nil {
+		s.writeAccountError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"url": v})
+}
+
+func (s *Server) setDivisionDashboard(c *gin.Context) {
+	id, ok := pathID(c)
+	if !ok {
+		return
+	}
+	var req dashboardRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		writeError(c, http.StatusBadRequest, CodeBadRequest, "Isian tidak terbaca.")
+		return
+	}
+	v, err := s.accounts.SetDivisionDashboard(c.Request.Context(), s.actor(c), id, req.URL)
+	if err != nil {
+		s.writeAccountError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"url": v})
+}

@@ -9,7 +9,7 @@ GROUP BY d.id
 ORDER BY d.deleted_at IS NOT NULL, d.is_active DESC, lower(d.name);
 
 -- name: GetDivisionForUpdate :one
-SELECT id, name, is_active, is_direksi FROM divisions WHERE id = @id AND deleted_at IS NULL FOR UPDATE;
+SELECT id, name, is_active, is_direksi, dashboard_url FROM divisions WHERE id = @id AND deleted_at IS NULL FOR UPDATE;
 
 -- name: CountActiveDivisionUsers :one
 SELECT count(*)::int FROM users WHERE division_id = @id::bigint AND is_active;
@@ -43,3 +43,9 @@ RETURNING id, raw_name, color;
 
 -- name: GetDivisionName :one
 SELECT name FROM divisions WHERE id = @id AND deleted_at IS NULL;
+
+-- name: GetDivisionDashboard :one
+SELECT dashboard_url FROM divisions WHERE id = @id AND deleted_at IS NULL;
+
+-- name: SetDivisionDashboard :exec
+UPDATE divisions SET dashboard_url = @url WHERE id = @id;

@@ -42,7 +42,7 @@ const dashboardHost = hostOf(import.meta.env?.VITE_DASHBOARD_URL)
 
 // Revisi 74: verify?app=dashboard menolak (403) pengguna di luar Commerce dan Admin, lalu Caddy mengirimnya ke
 // /?kembali=<dashboard>. Kalau aplikasi langsung kembali ke sana, browser berputar tanpa henti; karena itu tujuan
-// dashboard diabaikan untuk akun tanpa can_open_dashboard. Studio tidak terkena.
+// dashboard diabaikan untuk akun tanpa can_open_launcher. Studio tidak terkena.
 export function blockedDashboard(href: string, canOpen: boolean, host: string = dashboardHost): boolean {
   return !canOpen && host !== '' && hostOf(href) === host
 }

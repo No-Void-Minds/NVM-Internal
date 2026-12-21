@@ -310,6 +310,8 @@ func (s *Server) writeAccountError(c *gin.Context, err error) {
 		writeError(c, http.StatusNotFound, CodeNotFound, "Divisi tidak ditemukan.")
 	case errors.Is(err, account.ErrServiceNoDelete):
 		writeError(c, http.StatusForbidden, CodeForbidden, "Akun layanan tidak bisa menghapus data. Hapus hanya oleh Direksi, Admin, atau Manajer.")
+	case errors.Is(err, account.ErrDashboardForbidden):
+		writeError(c, http.StatusForbidden, CodeForbidden, "Tautan Dashboard divisi ini hanya bisa diubah Manajer divisinya, Direksi untuk divisi Direksi, atau Admin.")
 	case errors.Is(err, account.ErrDivisionNameTaken):
 		writeError(c, http.StatusConflict, CodeConflict, "Nama divisi sudah dipakai.")
 	default:

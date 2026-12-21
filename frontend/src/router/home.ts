@@ -13,7 +13,7 @@ export function homeFor(user: SessionUser | null): RouteLocationRaw {
 export async function goAfterLogin(router: Router, kembali: unknown, user: SessionUser | null) {
   const target = returnTarget(kembali)
   if (target && 'external' in target) {
-    if (blockedDashboard(target.external, !!user?.can_open_dashboard)) {
+    if (blockedDashboard(target.external, !!user?.can_open_launcher)) {
       await router.replace(dashboardDenied(user))
       return
     }

@@ -67,15 +67,27 @@ func (q *Queries) CreateDivision(ctx context.Context, name string) (int64, error
 	return id, err
 }
 
+const getDivisionDashboard = `-- name: GetDivisionDashboard :one
+SELECT dashboard_url FROM divisions WHERE id = $1 AND deleted_at IS NULL
+`
+
+func (q *Queries) GetDivisionDashboard(ctx context.Context, id int64) (string, error) {
+	row := q.db.QueryRow(ctx, getDivisionDashboard, id)
+	var dashboard_url string
+	err := row.Scan(&dashboard_url)
+	return dashboard_url, err
+}
+
 const getDivisionForUpdate = `-- name: GetDivisionForUpdate :one
-SELECT id, name, is_active, is_direksi FROM divisions WHERE id = $1 AND deleted_at IS NULL FOR UPDATE
+SELECT id, name, is_active, is_direksi, dashboard_url FROM divisions WHERE id = $1 AND deleted_at IS NULL FOR UPDATE
 `
 
 type GetDivisionForUpdateRow struct {
-	ID        int64
-	Name      string
-	IsActive  bool
-	IsDireksi bool
+	ID           int64
+	Name         string
+	IsActive     bool
+	IsDireksi    bool
+	DashboardUrl string
 }
 
 func (q *Queries) GetDivisionForUpdate(ctx context.Context, id int64) (GetDivisionForUpdateRow, error) {
@@ -86,6 +98,7 @@ func (q *Queries) GetDivisionForUpdate(ctx context.Context, id int64) (GetDivisi
 		&i.Name,
 		&i.IsActive,
 		&i.IsDireksi,
+		&i.DashboardUrl,
 	)
 	return i, err
 }
@@ -225,5 +238,19 @@ type SetDivisionActiveParams struct {
 
 func (q *Queries) SetDivisionActive(ctx context.Context, arg SetDivisionActiveParams) error {
 	_, err := q.db.Exec(ctx, setDivisionActive, arg.IsActive, arg.ID)
+	return err
+}
+
+const setDivisionDashboard = `-- name: SetDivisionDashboard :exec
+UPDATE divisions SET dashboard_url = $1 WHERE id = $2
+`
+
+type SetDivisionDashboardParams struct {
+	Url string
+	ID  int64
+}
+
+func (q *Queries) SetDivisionDashboard(ctx context.Context, arg SetDivisionDashboardParams) error {
+	_, err := q.db.Exec(ctx, setDivisionDashboard, arg.Url, arg.ID)
 	return err
 }

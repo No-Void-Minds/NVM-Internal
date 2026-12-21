@@ -2046,6 +2046,29 @@ Audit operasi garis (sebelum revisi 55):
 
 **Hasil:** revisi 58 selesai, dirilis ke produksi 2026-12-01 bersama 57a sampai 57d1, commit `ac1cb3a`; migrasi produksi di versi 30, grants tidak berubah.
 
+## Revisi 77: Tautan Dashboard per divisi
+
+Migrasi 000044 (produksi 43 ke 44). Rilis di `docs/runbook-deploy.md`, "Daftar periksa rilis revisi 77".
+
+- [x] 1 Data: kolom `divisions.dashboard_url` (kosong berarti belum diatur, CHECK https dan 2.000 karakter sebagai pagar terakhir). Commerce diisi `https://dash.novoidminds.xyz`. Down membuang kolomnya. Grants tetap (tidak ada tabel baru).
+- [x] 2 Hak ubah di server (`access.CanEditDashboard`): Admin semua divisi, Manajer manusia divisinya, Direksi divisi Direksi. SPV, Staf, akun layanan, dan Manajer divisi lain 403. Audit `division_dashboard_changed` dengan nilai lama dan baru.
+- [x] 3 Validasi server (`account.CleanDashboardURL`): https dengan host, maksimal 2.000 karakter, spasi di tepi dibuang, boleh dikosongkan. `javascript:`, `data:`, `http:`, skema lain, dan tautan tanpa host 400 di field `url`.
+- [x] 4 Pengaturan: bagian "Dashboard divisi" paling atas untuk `can_edit_dashboard` (`DashboardSettings.vue`): isian, Simpan, Kosongkan, pratinjau host tujuan, galat di bawah isian, state memuat dan galat. Admin memilih divisi dulu.
+- [x] 5 Tombol Dashboard (top bar dan menu Lainnya): semua akun manusia termasuk Direksi, akun layanan tidak. Admin ke Launcher. Tautan terisi: tab baru, `rel="noopener noreferrer"`. Kosong: tidak membuka apa pun, pemberitahuan di kolom pemberitahuan.
+- [x] 6 `verify?app=dashboard` dan aturan Launcher revisi 74 tidak berubah.
+- [x] 7 `can_open_dashboard` diganti nama `can_open_launcher` (arti sama, dipakai pengaman `?kembali=`).
+- Uji: `TestCanEditDashboard`, `TestCanOpenLauncher`, `TestDashboardDivisiR77`, `TestVerifyDashboard`, `TestTurunNaik000044`, `frontend/tests/dashboardReturn.test.ts`, `scripts/e2e/uji-r77.mjs`, `uji-r74.mjs`.
+
+**Keputusan (revisi 77, 2026-12-21):**
+
+- Rute `GET` dan `PUT /api/divisions/:id/dashboard` ada di grup `app`, bukan `manage`, karena Direksi juga berhak. Membaca tautan divisi lain lewat rute ini mengikuti hak ubah; anggota biasa hanya menerima tautan divisinya lewat `/api/auth/me` (`show_dashboard`, `dashboard_url`, `can_edit_dashboard`). Akun layanan menerima `show_dashboard` false dan tautan kosong.
+- Hak dicek sebelum validasi, jadi akun tanpa hak selalu 403 apa pun isiannya. Divisi yang dihapus 404; divisi nonaktif tetap bisa diatur Admin.
+- Commerce diisi dari migrasi dengan alamat Launcher produksi yang ditulis langsung (migrasi tidak membaca env build frontend). Kalau `VITE_DASHBOARD_URL` produksi berubah, tautan Commerce diubah lewat Pengaturan.
+- Admin tidak berdivisi, jadi tombolnya tetap ke `VITE_DASHBOARD_URL`; kosong (dev) berarti tombol Admin tidak tampil, sama dengan revisi 74.
+- Pemberitahuan tautan kosong tampil di kolom pemberitahuan bawah (bersama banner versi dan toast panggilan), karena top bar tidak menempel dan tombol di menu Lainnya ponsel ada di bawah layar. Hilang saat ditutup atau pindah halaman. "Atur di Pengaturan" hanya untuk `can_edit_dashboard`.
+- Tautan baru langsung dipakai tombol Dashboard pengatur di tab itu; anggota lain mendapatkannya saat `/api/auth/me` dimuat lagi (muat ulang atau buka ulang aplikasi).
+- Tanpa warna baru: pemberitahuan memakai pola banner versi (surface, line, accent), galat isian memakai `danger`.
+
 ## Revisi 76: Hasil sub task banyak tautan, detail task rapi, profil sidebar, Whiteboard lebih nyaman
 
 Migrasi 000043 (produksi 42 ke 43). Rilis di `docs/runbook-deploy.md`, "Daftar periksa rilis revisi 76".
@@ -2629,6 +2652,7 @@ Masih terbuka: uji restart Windows di PC tim (S14-18), salinan backup ke luar VM
 | 74 | 2026-12-16 | Banner versi baru untuk PWA yang tidak pernah ditutup (`/version.json` no-store, dicek saat terlihat, pindah halaman, tiap 10 menit, tanpa muat ulang otomatis); tombol Dashboard dan `verify?app=dashboard` hanya untuk Admin manusia dan anggota manusia Commerce (Caddyfile Launcher perlu `?app=dashboard`); jalur ketuk 44 px di sel Aktivitas yang berchip tautan; ubah label dan pindah status di detail task tanpa skeleton dan fokus tetap | Revisi 74 (di atas Revisi 73) |
 | 75 | 2026-12-17 | Kolom kiri papan Task: kartu profil ringkas dengan Task saya 2x2, To Do dan Panggil satu pola kepala panel dan hanya satu terbuka, panel terbuka mengisi sisa tinggi tanpa gulir kolom di 1920x720 sampai 1920x1080, isi Panggil dirombak (cari di atas, Semua baris pertama, chip pilihan, pesan dan tombol menempel di kaki, konfirmasi dengan jam) dan dipakai juga di panel bar dan lembar ponsel | Revisi 75 (di atas Revisi 74) |
 | 76 | 2026-12-18 | Hasil sub task banyak tautan (migrasi 000043, pola Deliverable revisi 72, komponen `LinkList` bersama); detail task satu pola bagian (`SectionHead`, aksi bagian di kepala, kelola task terpisah dari pindah status); kepala kartu profil kembali seperti sebelum revisi 75 dengan ajakan jabatan; Whiteboard: kartu yang diedit bisa diseret dari tepinya, teks bebas lewat klik dua kali, bilah format menempel di kartu, seret halus dengan bayangan saat diangkat, panduan sejajar dan jarak, tombol lipat mind map hanya saat terpilih, titik latar 48 px | Revisi 76 (di atas Revisi 75) |
+| 77 | 2026-12-21 | Tautan Dashboard per divisi (migrasi 000044, Commerce berisi tautan Launcher): diatur Admin, Manajer divisinya, dan Direksi untuk divisi Direksi di Pengaturan; tombol Dashboard untuk semua akun manusia, tautan kosong memunculkan pemberitahuan; Admin tetap ke Launcher; `can_open_dashboard` menjadi `can_open_launcher` | Revisi 77 (di atas Revisi 76) |
 | 33b | 2026-11-20 | Poles tampilan kartu Aktivitas: tombol rantai pindah ke celah antar isian dan jadi ikon kecil tanpa bingkai, tombol mati tidak dirender, jam tersambung menyatu dengan jam kepalanya, status simpan punya baris tetap, Tambah berkas di sel tabel tanpa bingkai | Sprint 12c |
 | 5 | 2026-11-16 | NVM-Internal publik di `https://novoidminds.xyz`, bukan LAN-only. NVM Launcher (`https://dash.novoidminds.xyz`) dan Remotion Studio (`https://studio.novoidminds.xyz`) di PC tim dijaga Caddy forward_auth ke NVM-Internal, jadi hanya akun NVM-Internal yang sudah login yang bisa masuk | Sprint 12 (kode) dan 14 (pemasangan) |
 

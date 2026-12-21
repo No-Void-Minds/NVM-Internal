@@ -341,14 +341,15 @@ type DailyActivity struct {
 }
 
 type Division struct {
-	ID        int64
-	RawName   string
-	IsActive  bool
-	CreatedAt pgtype.Timestamptz
-	DeletedAt pgtype.Timestamptz
-	DeletedBy pgtype.Int8
-	Name      string
-	IsDireksi bool
+	ID           int64
+	RawName      string
+	IsActive     bool
+	CreatedAt    pgtype.Timestamptz
+	DeletedAt    pgtype.Timestamptz
+	DeletedBy    pgtype.Int8
+	Name         string
+	IsDireksi    bool
+	DashboardUrl string
 }
 
 type DriveExport struct {

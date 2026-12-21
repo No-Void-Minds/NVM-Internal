@@ -35,3 +35,13 @@ export function setDivisionActive(id: number, active: boolean) {
 export function deleteDivision(id: number, confirm: string) {
   return apiPost<void>(`/divisions/${id}/delete`, { confirm })
 }
+
+// Revisi 77: tautan Dashboard divisi. Server menolak (403) akun yang tidak berhak mengubahnya, juga untuk membaca.
+export async function getDivisionDashboard(id: number): Promise<string> {
+  return (await apiGet<{ url: string }>(`/divisions/${id}/dashboard`)).url
+}
+
+// Kosong berarti dikosongkan. Server merapikan spasi di tepi dan mengembalikan nilai yang disimpan.
+export async function setDivisionDashboard(id: number, url: string): Promise<string> {
+  return (await apiPut<{ url: string }>(`/divisions/${id}/dashboard`, { url })).url
+}

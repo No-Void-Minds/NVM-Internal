@@ -26,6 +26,8 @@ var Categories = map[string][]string{
 	},
 	"division": {
 		"division_created", "division_renamed", "division_activated", "division_deactivated", "division_deleted",
+		// Revisi 77: tautan Dashboard divisi, dengan nilai lama dan baru.
+		"division_dashboard_changed",
 	},
 	"label": {
 		"label_created", "label_updated", "label_activated", "label_deactivated", "label_deleted",

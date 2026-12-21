@@ -26,6 +26,7 @@ WHERE id = @id;
 -- grants: izin lihat yang berlaku (aturannya sama dengan ListActiveGrants), ikut di sini supaya aturan lihat tidak
 -- menambah satu round trip di setiap request (revisi 68 P6, papan task).
 SELECT u.id, u.name, u.username, u.role, u.division_id, COALESCE(d.name, '')::text AS division_name,
+       COALESCE(d.dashboard_url, '')::text AS division_dashboard_url,
        u.is_active, u.must_change_password, u.token_version, u.job_title, u.avatar_id,
        u.can_manage_timeline, u.can_manage_notes, u.is_service,
        COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', r.kind, 'division', r.division_id, 'until', r.until))
