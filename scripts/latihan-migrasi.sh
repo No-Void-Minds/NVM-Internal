@@ -153,6 +153,14 @@ else
   echo "$Z: TIDAK SESUAI (ada perbedaan di luar papan wb_* atau jumlah baris berubah)"
   ok=0
 fi
+# 000043: setiap tautan hasil lama harus menjadi tautan pertama sub task-nya di kedua naik (baris ada bila Z >= 43).
+for f in "$Z-naik" "$Z-naik2"; do
+  hilang=$(sed -nE 's/^subtask_result_links\.tautan_lama_hilang\|([0-9]+)$/\1/p' "$DIR/$f.txt")
+  if [ -n "$hilang" ] && [ "$hilang" != 0 ]; then
+    echo "$f: $hilang tautan hasil lama hilang atau berubah"
+    ok=0
+  fi
+done
 echo "-- $A-awal lawan $Z-naik"
 diff "$DIR/$A-awal.txt" "$DIR/$Z-naik.txt" || true
 

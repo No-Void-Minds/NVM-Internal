@@ -94,3 +94,70 @@ func TestTurunNaik000043(t *testing.T) {
 		t.Fatal("tautan javascript diterima CHECK")
 	}
 }
+
+// Latihan migrasi 42 ke 43 dengan dump produksi: hash subtask_result_links naik pertama dan kedua berbeda. Test ini
+// membuktikan bedanya hanya created_at (DEFAULT now(), waktu mulai transaksi migrasi): isi lain sama per baris
+// termasuk id dan urutannya, dan setiap tautan lama ada dengan alamat yang sama (sesudah btrim).
+func TestNaikUlang000043HanyaCreatedAt(t *testing.T) {
+	pool := Pool(t)
+	ctx := context.Background()
+	mkt := Division(t, pool, "Marketing", true)
+	staf := User(t, pool, "staf.m", "staff", mkt, true)
+	if _, err := pool.Exec(ctx, `INSERT INTO tasks (id, title, urgency, division_id, requested_by) VALUES
+		('T-0001', 'Poster', 'low', $1, $2)`, mkt, staf); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO task_subtasks (task_id, title, position) VALUES
+		('T-0001', 'A', 0), ('T-0001', 'B', 1), ('T-0001', 'C', 2), ('T-0001', 'D', 3)`); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	run := func(name string) {
+		t.Helper()
+		if _, err := tx.Exec(ctx, downSQL(t, name)); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	// Rumus hash sama dengan scripts/latihan-migrasi.sql, dengan created_at juga dikecualikan.
+	snapshot := func() (n int, hash string, lost int, nowCreated bool) {
+		t.Helper()
+		err := tx.QueryRow(ctx, `SELECT count(*), md5(coalesce(string_agg((to_jsonb(l) - '{updated_at,created_at}'::text[])::text,
+			chr(10) ORDER BY (to_jsonb(l) - '{updated_at,created_at}'::text[])::text), '')), bool_and(created_at = now())
+			FROM subtask_result_links l`).Scan(&n, &hash, &nowCreated)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = tx.QueryRow(ctx, `SELECT count(*) FROM task_subtasks s WHERE btrim(s.deliverable_url) <> ''
+			AND (SELECT l.url FROM subtask_result_links l WHERE l.subtask_id = s.id ORDER BY l.id LIMIT 1)
+			IS DISTINCT FROM btrim(s.deliverable_url)`).Scan(&lost)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	// Keadaan versi 42 seperti dump produksi: tautan hanya di kolom lama, satu dengan spasi di tepi.
+	run("000043_subtask_result_links.down.sql")
+	if _, err := tx.Exec(ctx, `UPDATE task_subtasks SET deliverable_url = CASE title
+		WHEN 'A' THEN 'https://drive.google.com/a' WHEN 'C' THEN '  https://contoh.id/c  '
+		WHEN 'D' THEN 'http://contoh.id/d' ELSE '' END WHERE task_id = 'T-0001'`); err != nil {
+		t.Fatal(err)
+	}
+	run("000043_subtask_result_links.up.sql")
+	n1, h1, lost1, now1 := snapshot()
+	run("000043_subtask_result_links.down.sql")
+	run("000043_subtask_result_links.up.sql")
+	n2, h2, lost2, now2 := snapshot()
+	if n1 != 3 || n2 != 3 || h1 != h2 {
+		t.Fatalf("isi naik pertama dan kedua beda: %d %s lawan %d %s", n1, h1, n2, h2)
+	}
+	if lost1 != 0 || lost2 != 0 {
+		t.Fatalf("tautan lama hilang atau berubah: %d dan %d", lost1, lost2)
+	}
+	if !now1 || !now2 {
+		t.Fatal("created_at tautan pindahan bukan now() transaksi migrasi")
+	}
+}

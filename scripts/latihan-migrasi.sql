@@ -4,8 +4,10 @@
 --
 -- Hash isi mengecualikan kolom yang memang berubah setiap kali baris di-UPDATE oleh migrasi, walaupun nilainya
 -- dikembalikan: updated_at (trigger set_updated_at) di semua tabel, serta version, seq, dan resync_seq di wb_boards
--- (000035 menaikkannya supaya klien memuat ulang papan). Selain itu, isi versi 31 sebelum naik harus sama persis
--- dengan versi 31 sesudah turun.
+-- (000035 menaikkannya supaya klien memuat ulang papan), serta created_at di subtask_result_links (000043 mengisinya
+-- dengan now() transaksi migrasi, jadi naik pertama dan kedua pasti beda; id, subtask_id, url, dan created_by tetap
+-- dibandingkan, dibuktikan TestNaikUlang000043HanyaCreatedAt). Selain itu, isi versi sebelum naik harus sama persis
+-- dengan versi itu sesudah turun.
 --
 -- Pakai: psql -X -At -v ON_ERROR_STOP=1 -d <db> -f scripts/latihan-migrasi.sql > snapshot-<tahap>.txt
 SET default_transaction_read_only = on;
@@ -16,9 +18,20 @@ SELECT format(
   'SELECT %L || ''|'' || count(*) || ''|'' || md5(coalesce(string_agg((to_jsonb(t) - %L::text[])::text, chr(10) ORDER BY (to_jsonb(t) - %L::text[])::text), '''')) FROM %I t',
   'tabel|' || tablename, x, x, tablename)
 FROM pg_tables,
-  LATERAL (SELECT CASE tablename WHEN 'wb_boards' THEN '{updated_at,version,seq,resync_seq}' ELSE '{updated_at}' END AS x) e
+  LATERAL (SELECT CASE tablename
+    WHEN 'wb_boards' THEN '{updated_at,version,seq,resync_seq}'
+    WHEN 'subtask_result_links' THEN '{updated_at,created_at}'
+    ELSE '{updated_at}' END AS x) e
 WHERE schemaname = 'public' AND tablename <> 'schema_migrations'
 ORDER BY tablename
+\gexec
+
+-- 000043: sub task yang tautan lamanya (sesudah btrim) tidak menjadi tautan hasil pertama. Harus 0; hanya ada sesudah
+-- tabelnya dibuat.
+SELECT format(
+  'SELECT %L || count(*) FROM task_subtasks s WHERE btrim(s.deliverable_url) <> '''' AND (SELECT l.url FROM subtask_result_links l WHERE l.subtask_id = s.id ORDER BY l.id LIMIT 1) IS DISTINCT FROM btrim(s.deliverable_url)',
+  'subtask_result_links.tautan_lama_hilang|')
+WHERE to_regclass('public.subtask_result_links') IS NOT NULL
 \gexec
 
 -- Kolom yang diubah migrasi, sebagai hitungan per nilai (id, bukan nama).
