@@ -97,19 +97,21 @@ func classOf(r Role, service bool) class {
 
 // manages: kelas akun yang boleh dikelola setiap kelas pelaku. Direksi semua kelas termasuk Direksi lain. Sekretaris
 // (revisi 78 poin 6) dikelola Direksi dan Admin, dan mengelola Manajer, SPV, dan Staf saja (akun AI tidak, e1).
+// Admin manusia mengelola semua kelas termasuk Direksi dan Admin lain (revisi 79), pengecualian dari aturan level;
+// akun sendiri tetap ditolak di CanManageAccount dan batas Admin terakhir dijaga service.
 var manages = map[class][]class{
 	classDireksi:    {classDireksi, classSekretaris, classAdmin, classManager, classAI, classSPV, classStaff},
 	classSekretaris: {classManager, classSPV, classStaff},
-	classAdmin:      {classSekretaris, classManager, classAI, classSPV, classStaff},
+	classAdmin:      {classDireksi, classSekretaris, classAdmin, classManager, classAI, classSPV, classStaff},
 	classManager:    {classAI, classSPV, classStaff},
 }
 
 // assigns: peran yang boleh diberikan setiap kelas pelaku, saat membuat akun atau mengganti peran. Tidak ada yang
-// memberi peran setara atau di atas levelnya, kecuali Direksi memberi Direksi; Admin memberi Sekretaris (revisi 78).
+// memberi peran setara atau di atas levelnya, kecuali Direksi memberi Direksi dan Admin memberi semua peran (revisi 79).
 var assigns = map[class][]Role{
 	classDireksi:    {RoleDireksi, RoleSekretaris, RoleAdmin, RoleManager, RoleSPV, RoleStaff},
 	classSekretaris: {RoleManager, RoleSPV, RoleStaff},
-	classAdmin:      {RoleSekretaris, RoleManager, RoleSPV, RoleStaff},
+	classAdmin:      {RoleDireksi, RoleSekretaris, RoleAdmin, RoleManager, RoleSPV, RoleStaff},
 	classManager:    {RoleSPV, RoleStaff},
 }
 
@@ -159,9 +161,10 @@ func CanSetService(s Subject, t Account) bool {
 	return has(manages[classOf(s.Role, false)], classAI)
 }
 
-// Keeper: akun yang dihitung untuk batas "minimal satu Direksi atau Admin manusia aktif".
+// Keeper: akun yang dihitung untuk batas "minimal satu Admin manusia aktif" (revisi 79). Admin kini bisa mengelola
+// semua akun, jadi selama satu Admin ada, selalu ada yang bisa memulihkan akun lain.
 func Keeper(r Role, service bool) bool {
-	return !service && (r == RoleDireksi || r == RoleAdmin)
+	return !service && r == RoleAdmin
 }
 
 // CanSeeAudit: Direksi, Sekretaris, Admin, Manajer, dan akun layanan. Batas barisnya di handler audit log.

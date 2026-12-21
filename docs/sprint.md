@@ -2046,6 +2046,16 @@ Audit operasi garis (sebelum revisi 55):
 
 **Hasil:** revisi 58 selesai, dirilis ke produksi 2026-12-01 bersama 57a sampai 57d1, commit `ac1cb3a`; migrasi produksi di versi 30, grants tidak berubah.
 
+## Revisi 79: Admin mengelola semua akun
+
+Tanpa migrasi. Rancangan di `docs/direksi.md` bagian Revisi 79.
+
+- [x] Server: Admin manusia mengelola dan memberi semua peran (Direksi, Sekretaris, Admin lain, Manajer, SPV, Staf, AI); batas menjadi minimal satu Admin manusia aktif; akun sendiri tetap ditolak.
+- [x] UI: halaman Pengguna mengikuti `can_manage` dan `assignable_roles` dari server, tanpa perubahan kode.
+- [x] Uji: Go (`access_test.go`, `TestLastKeeperProtected`, `TestAdminKelolaSemuaAkun`), E2E `uji-r79` ponsel dan desktop, regresi `uji-r78`, `uji-r63-o1`, `uji-r66`.
+
+**Keputusan (revisi 79, 2026-12-21):** Admin manusia pengecualian dari aturan level revisi 63. Direksi tetap mengelola Admin (jawaban Rifky atas pertentangan poin 1 dan bagian Uji); Sekretaris tidak. "Minimal satu Direksi atau Admin manusia aktif" menjadi "minimal satu Admin manusia aktif" (409).
+
 ## Revisi 78: Sekretaris dan beberapa divisi direksi
 
 Migrasi 000045 (produksi 43 ke 45 bersama revisi 77). Rancangan lengkap di `docs/direksi.md` bagian Revisi 78. Rilis di `docs/runbook-deploy.md`, "Daftar periksa rilis revisi 77 dan 78".
@@ -2323,7 +2333,7 @@ Rancangan, matriks, dan Riwayat kemajuan: `docs/direksi.md`. Migrasi 000042.
 - Urutan level Direksi > Admin > Manajer > SPV > Staf. Direksi mengelola semua akun kecuali dirinya; Admin: Manajer, SPV, Staf, AI; Manajer: SPV, Staf, AI di semua divisi; AI: SPV dan Staf; SPV dan Staf tidak ada. Berlaku untuk semua aksi kelola akun dan penanda layanan.
 - Tidak ada yang mengubah akun, peran, atau penandanya sendiri dari halaman Pengguna (403). Tidak ada yang memberi peran setara atau di atas perannya, kecuali Direksi memberi Direksi (403).
 - Akun layanan tidak mengubah penanda siapa pun (403). Menyalakan penanda menjadikan akun Manajer tanpa divisi. Mematikan wajib membawa peran yang boleh diberikan pelaku dan divisinya (400 bila kosong).
-- Minimal satu Direksi atau Admin manusia aktif (409).
+- Minimal satu Direksi atau Admin manusia aktif (409). Revisi 79: minimal satu Admin manusia aktif.
 - Direksi, Admin, dan akun layanan tidak berdivisi; Manajer, SPV, Staf wajib berdivisi (400, field `division_id`). Divisi yang dikirim untuk Direksi dan Admin diabaikan.
 - Peran modul sementara sampai O2: Direksi seperti Manajer, SPV seperti Staf di task, Aktivitas, Timeline, Whiteboard. Akses tambahan Timeline dan Notes tetap hanya untuk Staf (CHECK `users_access_staff_only`).
 - PIC task boleh Staf, SPV, atau Manajer aktif. Divisi task baru dari PIC pertama yang berdivisi, atau divisi pembuat; ditolak bila keduanya tidak berdivisi.
@@ -2664,6 +2674,7 @@ Masih terbuka: uji restart Windows di PC tim (S14-18), salinan backup ke luar VM
 | 74 | 2026-12-16 | Banner versi baru untuk PWA yang tidak pernah ditutup (`/version.json` no-store, dicek saat terlihat, pindah halaman, tiap 10 menit, tanpa muat ulang otomatis); tombol Dashboard dan `verify?app=dashboard` hanya untuk Admin manusia dan anggota manusia Commerce (Caddyfile Launcher perlu `?app=dashboard`); jalur ketuk 44 px di sel Aktivitas yang berchip tautan; ubah label dan pindah status di detail task tanpa skeleton dan fokus tetap | Revisi 74 (di atas Revisi 73) |
 | 75 | 2026-12-17 | Kolom kiri papan Task: kartu profil ringkas dengan Task saya 2x2, To Do dan Panggil satu pola kepala panel dan hanya satu terbuka, panel terbuka mengisi sisa tinggi tanpa gulir kolom di 1920x720 sampai 1920x1080, isi Panggil dirombak (cari di atas, Semua baris pertama, chip pilihan, pesan dan tombol menempel di kaki, konfirmasi dengan jam) dan dipakai juga di panel bar dan lembar ponsel | Revisi 75 (di atas Revisi 74) |
 | 76 | 2026-12-18 | Hasil sub task banyak tautan (migrasi 000043, pola Deliverable revisi 72, komponen `LinkList` bersama); detail task satu pola bagian (`SectionHead`, aksi bagian di kepala, kelola task terpisah dari pindah status); kepala kartu profil kembali seperti sebelum revisi 75 dengan ajakan jabatan; Whiteboard: kartu yang diedit bisa diseret dari tepinya, teks bebas lewat klik dua kali, bilah format menempel di kartu, seret halus dengan bayangan saat diangkat, panduan sejajar dan jarak, tombol lipat mind map hanya saat terpilih, titik latar 48 px | Revisi 76 (di atas Revisi 75) |
+| 79 | 2026-12-21 | Admin manusia mengelola semua akun termasuk Direksi, Sekretaris, dan Admin lain; minimal satu Admin manusia aktif; akun sendiri tetap tidak lewat halaman Pengguna | Revisi 79 (di atas Revisi 78) |
 | 78 | 2026-12-21 | Sekretaris dan beberapa divisi direksi (migrasi 000045): Direksi menjadi Creative Marketing, divisi direksi baru dari Pengaturan, daftar divisi yang boleh dilihat per divisi direksi (diatur Admin dan Direksi divisinya), divisi direksi saling lihat, peran Sekretaris (hak Direksi tanpa kelola Direksi dan daftar lihat), PIC task Direksi dari daftar lihat dengan label "Dari <nama> (<peran>)", jadwal Seluruh divisi hanya ke daftar | Revisi 78 (di atas Revisi 77) |
 | 77 | 2026-12-21 | Tautan Dashboard per divisi (migrasi 000044, Commerce berisi tautan Launcher): diatur Admin, Manajer divisinya, dan Direksi untuk divisi Direksi di Pengaturan; tombol Dashboard untuk semua akun manusia, tautan kosong memunculkan pemberitahuan; Admin tetap ke Launcher; `can_open_dashboard` menjadi `can_open_launcher` | Revisi 77 (di atas Revisi 76) |
 | 33b | 2026-11-20 | Poles tampilan kartu Aktivitas: tombol rantai pindah ke celah antar isian dan jadi ikon kecil tanpa bingkai, tombol mati tidak dirender, jam tersambung menyatu dengan jam kepalanya, status simpan punya baris tetap, Tambah berkas di sel tabel tanpa bingkai | Sprint 12c |

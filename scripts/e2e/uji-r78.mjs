@@ -33,7 +33,7 @@ const S = {
   manajer: await session(browser, BASE, "manajer"),
 };
 const aApi = await api(browser, BASE, S.admin.state);
-// Akun Direksi hanya dibuat dan dihapus Direksi (Admin tidak mengelola Direksi).
+// Akun Direksi dibuat dan dihapus lewat Direksi (sejak revisi 79 Admin juga bisa).
 const dApi = await api(browser, BASE, S.direksi.state);
 const stamp = Date.now();
 const users = [];

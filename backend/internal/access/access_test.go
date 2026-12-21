@@ -23,26 +23,30 @@ var (
 		{"ai", RoleManager, true},
 	}
 	// pelaku > sasaran yang boleh dikelola. Revisi 78: Sekretaris dibuat dan dikelola Direksi dan Admin; Sekretaris
-	// mengelola Manajer, SPV, dan Staf saja (akun AI tidak, jawaban e1).
+	// mengelola Manajer, SPV, dan Staf saja (akun AI tidak, jawaban e1). Revisi 79: Admin manusia mengelola semua
+	// kelas, termasuk Direksi dan Admin lain; Sekretaris tetap tidak mengelola Admin.
 	manageAllowed = map[string]bool{
 		"direksi>direksi": true, "direksi>sekretaris": true, "direksi>admin": true, "direksi>manajer": true,
 		"direksi>spv": true, "direksi>staf": true, "direksi>ai": true,
 		"sekretaris>manajer": true, "sekretaris>spv": true, "sekretaris>staf": true,
-		"admin>sekretaris": true, "admin>manajer": true, "admin>spv": true, "admin>staf": true, "admin>ai": true,
+		"admin>direksi": true, "admin>sekretaris": true, "admin>admin": true, "admin>manajer": true, "admin>spv": true,
+		"admin>staf": true, "admin>ai": true,
 		"manajer>spv": true, "manajer>staf": true, "manajer>ai": true,
 	}
 	assignAllowed = map[string]bool{
 		"direksi>direksi": true, "direksi>sekretaris": true, "direksi>admin": true, "direksi>manager": true,
 		"direksi>spv": true, "direksi>staff": true,
 		"sekretaris>manager": true, "sekretaris>spv": true, "sekretaris>staff": true,
-		"admin>sekretaris": true, "admin>manager": true, "admin>spv": true, "admin>staff": true,
+		"admin>direksi": true, "admin>sekretaris": true, "admin>admin": true, "admin>manager": true, "admin>spv": true,
+		"admin>staff": true,
 		"manajer>spv": true, "manajer>staff": true,
 	}
 	// Penanda layanan: pelaku manusia yang mengelola kelas AI, terhadap sasaran yang boleh dikelolanya.
 	serviceAllowed = map[string]bool{
 		"direksi>direksi": true, "direksi>sekretaris": true, "direksi>admin": true, "direksi>manajer": true,
 		"direksi>spv": true, "direksi>staf": true, "direksi>ai": true,
-		"admin>sekretaris": true, "admin>manajer": true, "admin>spv": true, "admin>staf": true, "admin>ai": true,
+		"admin>direksi": true, "admin>sekretaris": true, "admin>admin": true, "admin>manajer": true, "admin>spv": true,
+		"admin>staf": true, "admin>ai": true,
 		"manajer>spv": true, "manajer>staf": true, "manajer>ai": true,
 	}
 )

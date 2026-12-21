@@ -57,7 +57,7 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const upload = (url, who = "staf") =>
   A[who].ctx.request.post(BASE + "/api" + url, { headers: { Origin: BASE }, multipart: { file: { name: "uji.png", mimeType: "image/png", buffer: PNG } } });
 
-// Akun Direksi dibuat dan dihapus Direksi; Admin tidak mengelola Direksi.
+// Akun Direksi dibuat dan dihapus lewat Direksi (sejak revisi 79 Admin juga bisa).
 async function makeUser(role, label, division = divId) {
   const username = `uji.r68audit.${label}.${stamp}`;
   const temp = crypto.randomBytes(12).toString("base64url");

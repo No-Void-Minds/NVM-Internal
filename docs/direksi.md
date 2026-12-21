@@ -357,6 +357,8 @@ Keputusan e1 sampai e10 disetujui Rifky 2026-12-21.
 
 ## R78-2. Matriks per peran yang berubah
 
+Baris akun Direksi dan Admin di tabel ini diganti revisi 79 (Admin mengelola semua akun), lihat bagian Revisi 79.
+
 Lihat (L), ubah (U), minta akses (M). "Daftar" = divisi biasa di daftar divisi direksi pelaku. "Direksi lain" = divisi direksi lain yang belum dihapus.
 
 | Data | Direksi | Sekretaris | Admin | Manajer, SPV, Staf | cocom |
@@ -441,3 +443,36 @@ Down: lihat e8. Grants: `direksi_views` masuk daftar DELETE di `deploy/sql/10-gr
 - Q5. Divisi biasa nonaktif atau sudah dihapus: tidak masuk daftar lihat, jadi Direksi kehilangan lihat Task, Arsip, dan Timeline-nya sesudah rilis. (Produksi masih skema 43 saat laporan dijalankan, jadi laporan tidak memakai `direksi_views`; isinya diperiksa TestTurunNaik000045.)
 - Q6. Task belum Completed di divisi direksi yang PIC utamanya bukan Manajer di divisi biasa aktif (task tetap jalan; PIC baru nanti harus Manajer dari divisi di daftar lihat).
 - Q7. Jadwal `semua` yang belum lewat: id, judul, divisi direksi, jumlah divisi penerima (sama dengan jumlah baris Q3).
+
+# Revisi 79: Admin mengelola semua akun (2026-12-21)
+
+## R79-1. Keputusan
+
+1. Admin manusia boleh membuat, mengubah, mengganti peran, mengganti divisi, mereset password, mencabut sesi, menonaktifkan, dan menghapus akun dengan peran apa pun: Direksi, Sekretaris, Admin lain, Manajer, SPV, Staf, dan akun layanan. Pengecualian dari aturan level revisi 63, hanya untuk Admin.
+2. Peran lain tetap memakai aturan level revisi 63 dan aturan Sekretaris revisi 78. Direksi tetap mengelola Admin (jawaban Rifky 2026-12-21, karena bagian Uji permintaan revisi 79 menyebut "Direksi tidak bisa mengelola Admin" yang bertentangan dengan poin 1). Sekretaris tetap tidak mengelola Admin.
+3. Pengaman untuk semua peran termasuk Admin: akun sendiri tidak dinonaktifkan, dihapus, atau diturunkan perannya (halaman Pengguna menolak akun sendiri sama sekali, `ErrSelf`); minimal satu Admin manusia aktif (409 "Harus ada minimal satu Admin manusia yang aktif."), menggantikan "minimal satu Direksi atau Admin manusia aktif" revisi 63; Direksi dan Sekretaris wajib di divisi direksi (trigger revisi 78); minimal satu divisi direksi aktif.
+
+## R79-2. Matriks kelola akun (menggantikan baris akun di R78-2)
+
+| Sasaran | Direksi | Sekretaris | Admin | Manajer | SPV, Staf, cocom |
+|---|---|---|---|---|---|
+| Akun Direksi | kelola, beri peran | tidak | kelola, beri peran | tidak | tidak |
+| Akun Sekretaris | kelola, beri peran | tidak | kelola, beri peran | tidak | tidak |
+| Akun Admin lain | kelola, beri peran | tidak | kelola, beri peran | tidak | tidak |
+| Akun Manajer | kelola, beri peran | kelola, beri peran | kelola, beri peran | tidak | tidak |
+| Akun SPV, Staf | kelola, beri peran | kelola, beri peran | kelola, beri peran | kelola, beri peran | tidak |
+| Akun AI | kelola | tidak (e1) | kelola | kelola | tidak |
+| Akun sendiri | tidak (Profil) | tidak | tidak | tidak | tidak |
+
+## R79-3. Server dan data
+
+- `access`: kelas Admin di `manages` dan `assigns` mencakup semua kelas dan peran. Akun layanan berperan Admin tetap kelas AI, jadi tidak ikut. `Keeper` hanya Admin manusia; `LockActiveKeepers` mengunci Admin manusia aktif saja.
+- Tanpa migrasi: batas Admin terakhir dijaga service, tidak ada trigger yang menghitung pengelola.
+- Halaman Pengguna tidak berubah: menu baris mengikuti `can_manage` dan `can_set_service`, pilihan peran mengikuti `assignable_roles`.
+- Audit memakai jalur yang sama (`user_created`, `user_updated`, `user_deactivated`, `user_deleted`, dan seterusnya), pelaku tercatat di `user_id`.
+- Produksi: sebelum rilis pastikan ada minimal satu Admin manusia aktif (`SELECT id, username FROM users WHERE role = 'admin' AND is_active AND NOT is_service AND deleted_at IS NULL;`). Bila kosong, Direksi aktif terakhir tetap bisa dinonaktifkan sesudah rilis, dan hapus akun ditolak sampai ada Admin.
+
+## R79-4. Uji
+
+- Go: tabel `access_test.go` (Admin ke semua kelas), `TestLastKeeperProtected` (Admin terakhir, Direksi bukan penjaga), `TestAdminKelolaSemuaAkun` (buat, ganti peran dan divisi, reset password, cabut sesi, nonaktif, hapus Direksi dan Admin lain, audit pelaku, akun sendiri ditolak, Sekretaris tidak mengelola Admin).
+- E2E: `uji-r79` sebagai Admin di 1280 dan 360 (aksi pada akun Direksi tampil dan jalan); regresi `uji-r78`, `uji-r63-o1`, `uji-r66`.

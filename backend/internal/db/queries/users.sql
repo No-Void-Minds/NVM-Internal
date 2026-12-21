@@ -8,11 +8,11 @@ WHERE u.deleted_at IS NULL
 ORDER BY u.is_active DESC, lower(u.name);
 
 -- name: LockActiveKeepers :many
--- Mengunci semua baris Direksi dan Admin manusia aktif (revisi 63; sebelumnya Admin dan Manajer), selalu sebelum
+-- Mengunci semua baris Admin manusia aktif (revisi 79; revisi 63 Direksi dan Admin), selalu sebelum
 -- mengunci akun sasaran dan dalam urutan id yang sama, supaya dua aksi bersamaan tidak sama-sama lolos cek pengelola
 -- terakhir dan tidak saling menunggu.
 SELECT id FROM users
-WHERE is_active AND role IN ('direksi', 'admin') AND NOT is_service
+WHERE is_active AND role = 'admin' AND NOT is_service
 ORDER BY id
 FOR UPDATE;
 

@@ -44,7 +44,7 @@ try {
   // Revisi 73: Direksi di divisi Direksi dan hanya mengubah divisinya sendiri.
   expect(d.role === "direksi" && d.division_name === "Creative Marketing" && !("module_role" in d) && d.modify_all === false, "me Direksi", JSON.stringify(d));
   expect(same(d.assignable_roles, ["direksi", "sekretaris", "admin", "manager", "spv", "staff"]), "Direksi memberi semua peran", d.assignable_roles);
-  expect(me.admin.division_id === null && same(me.admin.assignable_roles, ["sekretaris", "manager", "spv", "staff"]), "me Admin", JSON.stringify(me.admin));
+  expect(me.admin.division_id === null && same(me.admin.assignable_roles, ["direksi", "sekretaris", "admin", "manager", "spv", "staff"]), "me Admin", JSON.stringify(me.admin));
   expect(same(me.manajer.assignable_roles, ["spv", "staff"]) && me.manajer.division_id !== null, "me Manajer", JSON.stringify(me.manajer));
   expect(me.staf.assignable_roles.length === 0, "me Staf", JSON.stringify(me.staf));
   const DIV = me.manajer.division_id;
@@ -53,8 +53,10 @@ try {
   const users = (await A.manajer.call("GET", "/users")).body.users;
   const otherManager = users.find((u) => u.role === "manager" && !u.is_service && u.id !== me.manajer.id && u.status !== "nonaktif");
   for (const [name, who, method, url, data, re] of [
-    ["Admin nonaktifkan Direksi", "admin", "POST", `/users/${d.id}/deactivate`, undefined, LEVEL],
-    ["Admin membuat Direksi", "admin", "POST", "/users", { name: "X", username: "uji.x.direksi", role: "direksi", division_id: null, password: "rahasia-1" }, ROLE_DENIED],
+    // Revisi 79: Admin mengelola semua akun, jadi yang ditolak hanya akunnya sendiri; aturan level dicek lewat Manajer.
+    ["Admin menonaktifkan dirinya", "admin", "POST", `/users/${me.admin.id}/deactivate`, undefined, /kunmu sendiri/i],
+    ["Manajer menonaktifkan Direksi", "manajer", "POST", `/users/${d.id}/deactivate`, undefined, LEVEL],
+    ["Manajer membuat Direksi", "manajer", "POST", "/users", { name: "X", username: "uji.x.direksi", role: "direksi", division_id: null, password: "rahasia-1" }, ROLE_DENIED],
     ["Manajer reset Admin", "manajer", "POST", `/users/${me.admin.id}/reset-password`, { password: "rahasia-1" }, LEVEL],
     ["Manajer membuat Manajer", "manajer", "POST", "/users", { name: "X", username: "uji.x.manajer", role: "manager", division_id: DIV, password: "rahasia-1" }, ROLE_DENIED],
     ["Direksi menonaktifkan dirinya", "direksi", "POST", `/users/${d.id}/deactivate`, undefined, /kunmu sendiri/i],
@@ -126,17 +128,17 @@ try {
     expect((await p.getByText("Halaman tidak ditemukan").count()) > 0, `${W} Status tertutup untuk Direksi`, p.url());
     await dc.close();
 
-    // 5. Admin: tiga peran, Direksi dan Admin tanpa menu.
+    // 5. Admin (revisi 79): semua peran, menu tampil di baris Direksi.
     const ac = await ctxOf("admin");
     const pa = await ac.newPage();
     pa.on("pageerror", (e) => errors.push(`${W} ${e}`));
     await pa.goto(BASE + "/pengguna");
     await rowOf(pa, d.username).first().waitFor({ timeout: 10000 });
-    expect((await rowOf(pa, d.username).first().getByRole("button", { name: /Aksi/ }).count()) === 0, `${W} Admin tanpa menu Direksi`, "menu tampil");
+    expect((await rowOf(pa, d.username).first().getByRole("button", { name: /Aksi/ }).count()) === 1, `${W} Admin punya menu Direksi`, "menu tidak tampil");
     await pa.getByRole("button", { name: "Tambah pengguna" }).click();
     await pa.locator("input[name=user-role]").first().waitFor({ state: "attached", timeout: 5000 });
     const av = await pa.locator("input[name=user-role]").evaluateAll((els) => els.map((e) => e.value));
-    expect(same(av, ["sekretaris", "manager", "spv", "staff"]), `${W} pilihan peran Admin`, av);
+    expect(same(av, ["direksi", "sekretaris", "admin", "manager", "spv", "staff"]), `${W} pilihan peran Admin`, av);
     await ac.close();
 
     // 6. Manajer: Manajer lain tanpa menu; SPV uji tampil berlabel SPV; dialog Matikan akun layanan.

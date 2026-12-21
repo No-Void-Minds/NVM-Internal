@@ -86,7 +86,7 @@ Catatan:
 Pesan galat (400 atau 409):
 - "Nonaktifkan akun ini dulu sebelum menghapusnya."
 - "Akun layanan tidak bisa dihapus."
-- "Harus ada minimal satu Direksi atau Admin manusia aktif."
+- "Harus ada minimal satu Direksi atau Admin manusia aktif." (Revisi 79: "Harus ada minimal satu Admin manusia yang aktif.", penjaganya hanya Admin manusia.)
 - "Ketik username {username} persis untuk menghapus." (divisi dan label: "Ketik nama ... persis untuk menghapus.")
 - "Divisi ini masih punya {n} akun. Pindahkan atau hapus akunnya dulu."
 - "Divisi ini masih punya {n} task yang belum Completed."

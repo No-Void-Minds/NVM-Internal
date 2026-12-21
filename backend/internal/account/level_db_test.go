@@ -40,8 +40,10 @@ func TestAturanLevelAkun(t *testing.T) {
 		target int64
 		want   error
 	}{
-		{"Admin ke Admin", asAdmin, admin2, ErrNotManageable},
-		{"Admin ke Direksi", asAdmin, direksi, ErrNotManageable},
+		// Revisi 79: Admin manusia mengelola semua akun, termasuk Admin lain dan Direksi.
+		{"Admin ke Admin", asAdmin, admin2, nil},
+		{"Admin ke Direksi", asAdmin, direksi, nil},
+		{"Admin ke dirinya", asAdmin, f.admin, ErrSelf},
 		{"Manajer ke Manajer", asManajer, manajer2, ErrNotManageable},
 		{"Manajer ke Admin", asManajer, f.admin, ErrNotManageable},
 		{"AI ke Manajer", asAI, manajer2, ErrNotManageable},
@@ -70,7 +72,8 @@ func TestAturanLevelAkun(t *testing.T) {
 		t.Errorf("AI cabut sesi Admin: %v", err)
 	}
 
-	// Membuat dan memberi peran: tidak setara atau di atas pelaku, kecuali Direksi memberi Direksi.
+	// Membuat dan memberi peran: tidak setara atau di atas pelaku, kecuali Direksi memberi Direksi dan Admin memberi semua
+	// peran (revisi 79).
 	create := func(a Actor, user string, role access.Role) error {
 		_, err := f.svc.Create(ctx, a, CreateInput{Name: user, Username: user, Role: role, Division: &mk, Password: "sementara1"})
 		return err
@@ -78,8 +81,9 @@ func TestAturanLevelAkun(t *testing.T) {
 	if err := create(asManajer, "manajer.c", access.RoleManager); !errors.Is(err, ErrRoleNotAllowed) {
 		t.Errorf("Manajer membuat Manajer: %v", err)
 	}
-	if err := create(asAdmin, "direksi.x", access.RoleDireksi); !errors.Is(err, ErrRoleNotAllowed) {
-		t.Errorf("Admin membuat Direksi: %v", err)
+	if _, err := f.svc.Create(ctx, asAdmin, CreateInput{Name: "direksi.x", Username: "direksi.x",
+		Role: access.RoleDireksi, Division: &direksiDiv, Password: "sementara1"}); err != nil {
+		t.Errorf("Admin membuat Direksi (revisi 79): %v", err)
 	}
 	if err := create(asManajer, "spv.b", access.RoleSPV); err != nil {
 		t.Errorf("Manajer membuat SPV: %v", err)

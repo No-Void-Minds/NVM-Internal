@@ -993,6 +993,8 @@ Sebelum rilis, di laptop:
 Sebelum rilis, di VM (hanya baca):
 
 - [ ] Laporan `deploy/sql/laporan-r78.sql` (perintah di kepala berkas). Q1 tepat satu baris bernama Direksi dan aktif; Q2 dan Q4 kosong; Q3 berisi divisi yang akan dilihat Creative Marketing (cocokkan dengan Rifky); Q5 divisi nonaktif yang tidak ikut dilihat; Q6 task Direksi yang PIC-nya bukan Manajer divisi aktif (dicatat, tidak menghalangi); Q7 jadwal Seluruh divisi yang akan sampai ke divisi Q3.
+- [ ] Revisi 79 (bila ikut rilis ini): minimal satu Admin manusia aktif, karena sesudah rilis hanya Admin yang dihitung penjaga. Kosong berarti jadikan satu akun Admin dulu lewat Direksi sebelum rilis:
+  `docker exec -e PGOPTIONS="-c default_transaction_read_only=on" nvm-internal-postgres psql -U nvm_internal_migrator -d nvm_internal_prod -Atc "SELECT id, username FROM users WHERE role = 'admin' AND is_active AND NOT is_service AND deleted_at IS NULL"`
 
 Rilis:
 

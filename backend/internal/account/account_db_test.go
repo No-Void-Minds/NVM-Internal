@@ -3,6 +3,7 @@ package account
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -90,34 +91,113 @@ func TestCannotDeactivateSelf(t *testing.T) {
 	}
 }
 
-// Revisi 63: minimal satu Direksi atau Admin manusia aktif (menggantikan "Admin atau Manajer").
+// Revisi 79: minimal satu Admin manusia aktif (revisi 63 menghitung Direksi juga). Direksi tidak lagi dihitung.
 func TestLastKeeperProtected(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
+	a2 := testdb.User(t, f.pool, "admin.b", "admin", 0, true)
 	d1 := testdb.User(t, f.pool, "direksi.a", "direksi", 0, true)
-	d2 := testdb.User(t, f.pool, "direksi.b", "direksi", 0, true)
-	// Pelaku Direksi yang nonaktif hanya dipakai untuk memanggil servis; sesinya tidak diuji di sini.
-	d3 := testdb.User(t, f.pool, "direksi.c", "direksi", 0, false)
-	act := func(id int64) Actor { return Actor{ID: id, Role: access.RoleDireksi} }
+	direksi := Actor{ID: d1, Role: access.RoleDireksi}
 
-	// Tiga penjaga aktif (Admin, dua Direksi): menonaktifkan dua di antaranya boleh.
-	for _, target := range []int64{f.admin, d2} {
-		if err := f.svc.SetActive(ctx, act(d1), target, false); err != nil {
-			t.Fatalf("menonaktifkan penjaga %d dari beberapa: %v", target, err)
+	// Dua Admin aktif: menonaktifkan salah satunya boleh.
+	if err := f.svc.SetActive(ctx, direksi, a2, false); err != nil {
+		t.Fatalf("menonaktifkan Admin dari dua: %v", err)
+	}
+	// Tinggal satu Admin: menonaktifkan, menurunkan, atau menjadikannya akun layanan ditolak, juga oleh Direksi.
+	if err := f.svc.SetActive(ctx, direksi, f.admin, false); !errors.Is(err, ErrLastKeeper) {
+		t.Fatalf("menonaktifkan Admin terakhir: err %v, mau ErrLastKeeper", err)
+	}
+	_, err := f.svc.Update(ctx, direksi, f.admin, UpdateInput{Name: "Admin A", Role: access.RoleManager, Division: &f.marketing})
+	if !errors.Is(err, ErrLastKeeper) {
+		t.Fatalf("menurunkan Admin terakhir: err %v, mau ErrLastKeeper", err)
+	}
+	// Direksi bukan penjaga lagi: Direksi aktif terakhir boleh dinonaktifkan Admin.
+	if err := f.svc.SetActive(ctx, f.actor(), d1, false); err != nil {
+		t.Fatalf("menonaktifkan Direksi terakhir oleh Admin: %v", err)
+	}
+	// Mengaktifkan Admin kedua membuka lagi jalan menurunkan Admin pertama.
+	if err := f.svc.SetActive(ctx, f.actor(), a2, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Update(ctx, Actor{ID: a2, Role: access.RoleAdmin}, f.admin,
+		UpdateInput{Name: "Admin A", Role: access.RoleManager, Division: &f.marketing}); err != nil {
+		t.Fatalf("menurunkan Admin saat ada Admin lain: %v", err)
+	}
+}
+
+// Revisi 79: Admin manusia mengelola Direksi, Sekretaris, dan Admin lain, tetapi tidak akunnya sendiri; audit
+// mencatat Admin sebagai pelaku. Sekretaris tetap tidak mengelola Admin.
+func TestAdminKelolaSemuaAkun(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	dir := testdb.DireksiDivision(t, f.pool)
+	d := testdb.User(t, f.pool, "direksi.k", "direksi", dir, true)
+	sek := testdb.User(t, f.pool, "sekretaris.k", "sekretaris", dir, true)
+	a2 := testdb.User(t, f.pool, "admin.k", "admin", 0, true)
+	admin := f.actor()
+
+	// Buat Direksi baru dan Admin baru.
+	nd, err := f.svc.Create(ctx, admin, CreateInput{Name: "Direksi Baru", Username: "direksi.baru",
+		Role: access.RoleDireksi, Division: &dir, Password: "sementara123"})
+	if err != nil {
+		t.Fatalf("Admin membuat Direksi: %v", err)
+	}
+	if _, err := f.svc.Create(ctx, admin, CreateInput{Name: "Admin Baru", Username: "admin.baru",
+		Role: access.RoleAdmin, Password: "sementara123"}); err != nil {
+		t.Fatalf("Admin membuat Admin: %v", err)
+	}
+	// Direksi tetap wajib di divisi direksi, juga saat dibuat Admin.
+	if _, err := f.svc.Create(ctx, admin, CreateInput{Name: "Direksi Salah", Username: "direksi.salah",
+		Role: access.RoleDireksi, Division: &f.marketing, Password: "sementara123"}); err == nil {
+		t.Fatal("Admin menaruh Direksi di divisi biasa")
+	}
+	// Ganti peran Direksi ke Sekretaris dan Sekretaris ke Manajer (divisi biasa).
+	if _, err := f.svc.Update(ctx, admin, d, UpdateInput{Name: "Direksi K", Role: access.RoleSekretaris, Division: &dir}); err != nil {
+		t.Fatalf("Admin mengganti peran Direksi: %v", err)
+	}
+	if _, err := f.svc.Update(ctx, admin, sek, UpdateInput{Name: "Sekretaris K", Role: access.RoleManager, Division: &f.marketing}); err != nil {
+		t.Fatalf("Admin mengganti peran dan divisi Sekretaris: %v", err)
+	}
+	// Reset password, cabut sesi, nonaktif, dan hapus akun Direksi dan Admin lain.
+	for _, id := range []int64{nd, a2} {
+		if err := f.svc.ResetPassword(ctx, admin, id, "sementara456"); err != nil {
+			t.Fatalf("reset password %d: %v", id, err)
+		}
+		if err := f.svc.RevokeSessions(ctx, admin, id); err != nil {
+			t.Fatalf("cabut sesi %d: %v", id, err)
+		}
+		if err := f.svc.SetActive(ctx, admin, id, false); err != nil {
+			t.Fatalf("nonaktif %d: %v", id, err)
+		}
+		username := scalar[string](t, f.pool, `SELECT username FROM users WHERE id = $1`, id)
+		if err := f.svc.Delete(ctx, admin, id, username); err != nil {
+			t.Fatalf("hapus %d: %v", id, err)
 		}
 	}
-	// Tinggal d1: menonaktifkan atau menurunkannya ditolak.
-	if err := f.svc.SetActive(ctx, act(d3), d1, false); !errors.Is(err, ErrLastKeeper) {
-		t.Fatalf("menonaktifkan penjaga terakhir: err %v, mau ErrLastKeeper", err)
+	// Audit mencatat Admin sebagai pelaku untuk aksi terhadap Direksi.
+	if n := scalar[int](t, f.pool, `SELECT count(*)::int FROM audit_logs WHERE user_id = $1 AND entity_id = $2
+		AND action IN ('user_created', 'user_deactivated', 'user_deleted')`, f.admin, strconv.FormatInt(nd, 10)); n != 3 {
+		t.Fatalf("audit aksi Admin terhadap Direksi: %d, mau 3", n)
 	}
-	_, err := f.svc.Update(ctx, act(d3), d1, UpdateInput{Name: "Direksi A", Role: access.RoleManager, Division: &f.marketing})
-	if !errors.Is(err, ErrLastKeeper) {
-		t.Fatalf("menurunkan penjaga terakhir: err %v, mau ErrLastKeeper", err)
+
+	// Akun sendiri: nonaktif, turun peran, dan hapus ditolak.
+	if err := f.svc.SetActive(ctx, admin, f.admin, false); !errors.Is(err, ErrSelf) {
+		t.Fatalf("Admin menonaktifkan dirinya: %v", err)
 	}
-	// Manajer aktif tidak lagi dihitung penjaga.
-	testdb.User(t, f.pool, "manajer.a", "manager", f.marketing, true)
-	if err := f.svc.SetActive(ctx, act(d3), d1, false); !errors.Is(err, ErrLastKeeper) {
-		t.Fatalf("Manajer dihitung penjaga: err %v", err)
+	if _, err := f.svc.Update(ctx, admin, f.admin, UpdateInput{Name: "Admin A", Role: access.RoleStaff, Division: &f.marketing}); !errors.Is(err, ErrSelf) {
+		t.Fatalf("Admin menurunkan dirinya: %v", err)
+	}
+	if err := f.svc.Delete(ctx, admin, f.admin, "admin.a"); !errors.Is(err, ErrSelf) {
+		t.Fatalf("Admin menghapus dirinya: %v", err)
+	}
+
+	// Sekretaris tetap tidak mengelola Admin; Direksi tetap boleh (aturan level revisi 63).
+	sek2 := testdb.User(t, f.pool, "sekretaris.l", "sekretaris", dir, true)
+	if err := f.svc.SetActive(ctx, Actor{ID: sek2, Role: access.RoleSekretaris, Division: &dir}, f.admin, false); !errors.Is(err, ErrNotManageable) {
+		t.Fatalf("Sekretaris menonaktifkan Admin: %v, mau ErrNotManageable", err)
+	}
+	if err := f.svc.ResetPassword(ctx, Actor{ID: sek2, Role: access.RoleSekretaris, Division: &dir}, f.admin, "sementara789"); !errors.Is(err, ErrNotManageable) {
+		t.Fatalf("Sekretaris reset password Admin: %v, mau ErrNotManageable", err)
 	}
 }
 

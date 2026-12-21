@@ -305,7 +305,7 @@ func (s *Server) writeAccountError(c *gin.Context, err error) {
 	case errors.Is(err, account.ErrServiceNoSet):
 		writeError(c, http.StatusForbidden, CodeForbidden, "Akun layanan tidak bisa mengubah penanda akun layanan, termasuk penandanya sendiri.")
 	case errors.Is(err, account.ErrLastKeeper):
-		writeError(c, http.StatusConflict, CodeConflict, "Harus ada minimal satu Direksi atau Admin yang aktif.")
+		writeError(c, http.StatusConflict, CodeConflict, "Harus ada minimal satu Admin manusia yang aktif. Aktifkan atau jadikan Admin akun lain dulu.")
 	case errors.Is(err, account.ErrDivisionNotFound):
 		writeError(c, http.StatusNotFound, CodeNotFound, "Divisi tidak ditemukan.")
 	case errors.Is(err, account.ErrServiceNoDelete):

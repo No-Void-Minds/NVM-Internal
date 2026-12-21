@@ -279,12 +279,12 @@ func (q *Queries) ListUsers(ctx context.Context) ([]ListUsersRow, error) {
 
 const lockActiveKeepers = `-- name: LockActiveKeepers :many
 SELECT id FROM users
-WHERE is_active AND role IN ('direksi', 'admin') AND NOT is_service
+WHERE is_active AND role = 'admin' AND NOT is_service
 ORDER BY id
 FOR UPDATE
 `
 
-// Mengunci semua baris Direksi dan Admin manusia aktif (revisi 63; sebelumnya Admin dan Manajer), selalu sebelum
+// Mengunci semua baris Admin manusia aktif (revisi 79; revisi 63 Direksi dan Admin), selalu sebelum
 // mengunci akun sasaran dan dalam urutan id yang sama, supaya dua aksi bersamaan tidak sama-sama lolos cek pengelola
 // terakhir dan tidak saling menunggu.
 func (q *Queries) LockActiveKeepers(ctx context.Context) ([]int64, error) {

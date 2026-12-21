@@ -34,7 +34,7 @@ var (
 	ErrRoleNotAllowed = errors.New("peran ini tidak bisa kamu berikan")
 	// ErrServiceNoSet: akun layanan tidak mengubah penanda siapa pun (revisi 61).
 	ErrServiceNoSet = errors.New("akun layanan tidak bisa mengubah penanda akun layanan")
-	ErrLastKeeper   = errors.New("harus ada minimal satu Direksi atau Admin manusia aktif")
+	ErrLastKeeper   = errors.New("harus ada minimal satu Admin manusia aktif")
 	// ErrServiceNoDelete: hapus tidak bisa dipulihkan dari UI, jadi hanya manusia yang menghapus (revisi 66).
 	ErrServiceNoDelete = errors.New("akun layanan tidak bisa menghapus data")
 )
@@ -494,8 +494,8 @@ func (s *Service) SetService(ctx context.Context, actor Actor, id int64, on bool
 	})
 }
 
-// ensureKeeperRemains menolak perubahan yang membuat Direksi dan Admin manusia aktif habis (revisi 63, menggantikan
-// "Admin atau Manajer" dari S2-03). keepers adalah jumlah dari LockActiveKeepers, yang sudah mengunci baris itu.
+// ensureKeeperRemains menolak perubahan yang membuat Admin manusia aktif habis (revisi 79; revisi 63 menghitung
+// Direksi juga). keepers adalah jumlah dari LockActiveKeepers, yang sudah mengunci baris itu.
 func ensureKeeperRemains(u sqlc.GetUserForUpdateRow, nextRole access.Role, nextService, nextActive bool, keepers int) error {
 	was := u.IsActive && access.Keeper(u.Role, u.IsService)
 	still := nextActive && access.Keeper(nextRole, nextService)

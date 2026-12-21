@@ -377,7 +377,7 @@ Sprint 13 (pengujian) tetap terpisah. Test yang ditulis di O1 sampai O6 hanya un
 10. **Creative dan Marketing.** Tetap aktif.
 11. **Divisi task.** Tidak bisa diubah setelah task dibuat.
 12. **Status sistem.** Admin dan Direksi.
-13. **Batas minimal.** Minimal satu Direksi atau Admin manusia yang aktif.
+13. **Batas minimal.** Minimal satu Direksi atau Admin manusia yang aktif. Revisi 79: minimal satu Admin manusia aktif, dan Admin mengelola semua akun (`docs/direksi.md` Revisi 79).
 
 ## Riwayat keputusan
 
