@@ -35,6 +35,8 @@ var Categories = map[string][]string{
 		"task_labels_changed", "task_deliverable_changed", "task_status_changed",
 		// Revisi 72: Deliverable berisi daftar tautan; task_deliverable_changed tetap untuk riwayat lama.
 		"task_deliverable_link_added", "task_deliverable_link_removed",
+		// Revisi 76: tautan hasil sub task berupa daftar.
+		"subtask_result_link_added", "subtask_result_link_removed",
 		"attachment_added", "attachment_deleted",
 		"subtask_added", "subtask_removed", "subtask_renamed",
 		"subtask_assignees_changed", "subtask_reordered",

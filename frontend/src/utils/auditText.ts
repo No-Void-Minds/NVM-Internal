@@ -158,6 +158,10 @@ export function describeAudit(e: AuditEntry, divisionName: (id: number) => strin
       return `Menambah tautan deliverable ${str(after.url)} ke ${e.target?.id ?? ''}`
     case 'task_deliverable_link_removed':
       return `Menghapus tautan deliverable ${str(before.url)} dari ${e.target?.id ?? ''}`
+    case 'subtask_result_link_added':
+      return `Menambah tautan hasil ${str(after.url)} ke sub task "${str(after.title)}" ${e.target?.id ?? ''}`
+    case 'subtask_result_link_removed':
+      return `Menghapus tautan hasil ${str(before.url)} dari sub task "${str(before.title)}" ${e.target?.id ?? ''}`
     case 'task_status_changed': {
       // Revisi 22: kalimat yang sama dengan riwayat task, ditambah ID task.
       const reopened = subtaskRevisionText(after)

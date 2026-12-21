@@ -160,14 +160,15 @@ const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-
 
 <template>
   <!-- Revisi 75: satu-satunya area gulir di panel ini daftar nama. Cari di atasnya, lalu chip, pesan, dan tombol
-       menempel di kaki panel sehingga tombol Panggil selalu terlihat. -->
+       menempel di kaki panel sehingga tombol Panggil selalu terlihat. Revisi 76: tinggi minimum 336 px (dari 352)
+       supaya kepala profil yang kembali besar dan Panggil terbuka muat tanpa gulir kolom di 1920x900. -->
   <section
     class="flex flex-col"
     :class="
       collapsible
         ? [
             'overflow-hidden rounded-card border border-line bg-surface',
-            panelOpen ? 'min-h-88 flex-auto' : 'shrink-0',
+            panelOpen ? 'min-h-84 flex-auto' : 'shrink-0',
           ]
         : ''
     "

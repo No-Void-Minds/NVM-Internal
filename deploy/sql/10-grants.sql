@@ -24,7 +24,8 @@ GRANT DELETE ON
   wb_link_previews,      -- job maintenance: cache pratinjau tautan lebih dari 7 hari (migrasi 000024)
   notifications,         -- job maintenance: notifikasi lonceng lebih dari 90 hari (migrasi 000036, revisi 64)
   push_subscriptions,    -- matikan per perangkat, logout dan cabut sesi, 404/410 layanan push, job maintenance (000036)
-  task_deliverable_links -- RemoveDeliverableLink: tautan Deliverable dihapus permanen, jejaknya di audit (000041)
+  task_deliverable_links, -- RemoveDeliverableLink: tautan Deliverable dihapus permanen, jejaknya di audit (000041)
+  subtask_result_links   -- RemoveSubtaskResultLink: tautan hasil sub task dihapus permanen, jejaknya di audit (000043)
 TO nvm_internal_app;
 
 -- daily_activities (migrasi 000016, revisi 21) sengaja tidak ada di daftar DELETE: sel yang dikosongkan
@@ -68,6 +69,9 @@ TO nvm_internal_app;
 
 -- task_deliverable_links (migrasi 000041, revisi 72) masuk daftar DELETE: tautan Deliverable yang dihapus hilang
 -- dari tabel, dan alamatnya tetap tercatat di audit log. Daftar DELETE sekarang enam belas tabel.
+
+-- subtask_result_links (migrasi 000043, revisi 76) masuk daftar DELETE dengan alasan yang sama; barisnya juga ikut
+-- hilang lewat ON DELETE CASCADE saat sub task dihapus. Daftar DELETE sekarang tujuh belas tabel.
 
 -- Bukti untuk runbook: daftar tabel yang boleh dihapus app.
 SELECT table_name FROM information_schema.role_table_grants

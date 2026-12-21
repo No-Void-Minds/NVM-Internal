@@ -79,6 +79,8 @@ type subtaskItem struct {
 	DoneBy      string     `json:"done_by"`
 	DueDate     *string    `json:"due_date"`
 	ResultNote  string     `json:"result_note"`
+	// ResultLinks: tautan hasil sub task (revisi 76). deliverable_url tetap dikirim berisi tautan pertama.
+	ResultLinks []deliverableLink `json:"result_links"`
 	// Boleh mengunggah dan menghapus berkas sub task ini: PIC task, Manajer, dan PIC sub task (sama dengan
 	// canAttachSubtask), supaya tombol berkas mengikuti server, termasuk untuk PIC sub task dari luar task.
 	CanAttach   bool               `json:"can_attach"`
@@ -301,6 +303,7 @@ func (s *Server) getTask(c *gin.Context) {
 			CreatedBy: st.CreatedByName, CreatedByID: nonZero(st.CreatedBy),
 			Done: st.DoneAt.Valid, DoneAt: timePtr(st.DoneAt), DoneBy: st.DoneBy, DueDate: dateString(st.DueDate),
 			ResultNote:  st.ResultNote,
+			ResultLinks: make([]deliverableLink, 0, len(st.ResultLinks)),
 			Assignees:   make([]taskPerson, 0, len(st.Assignees)),
 			Attachments: subFiles[st.ID],
 		}
@@ -317,6 +320,9 @@ func (s *Server) getTask(c *gin.Context) {
 		item.CanEdit = task.SubtaskWindowOpen(task.Status(t.Status)) &&
 			(manager || assigned || taskPIC)
 		item.CanAttach = manager || taskPIC || assigned
+		for _, l := range st.ResultLinks {
+			item.ResultLinks = append(item.ResultLinks, deliverableLink{ID: l.ID, URL: l.Url})
+		}
 		for _, a := range st.Assignees {
 			item.Assignees = append(item.Assignees, taskPerson{ID: a.ID, Name: a.Name, Username: a.Username, AvatarID: avatarID(a.AvatarID), OtherDivision: a.OtherDivision})
 		}

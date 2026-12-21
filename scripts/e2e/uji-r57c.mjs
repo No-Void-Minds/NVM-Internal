@@ -137,18 +137,19 @@ try {
 
   // 5. Lipat Konten: dua anak dan garisnya tersembunyi, tombol menyebut jumlahnya; buka lagi.
   await fit();
-  // Tombol lipat tampil saat cabang tidak terpilih (saat terpilih, tempatnya milik pegangan port; lipat lewat menu).
+  // Revisi 76 D9: tombol lipat hanya tampil saat cabang terpilih, digeser keluar dari pegangan port; "+n" tetap terlihat.
   // Tombol lipat hanya tampil saat cabang di layar minimal 44 px tinggi: perbesar ke cabang Konten dulu.
   await pick(T1.id);
   await ps.keyboard.press("Shift+Digit2");
   await ps.waitForTimeout(400);
-  expect((await ps.locator(`[data-mind-fold="${T1.id}"]`).count()) === 0, "lipat tersembunyi saat terpilih", "tombol lipat bertumpuk dengan pegangan port");
-  await unselect();
   const fold = ps.locator(`[data-mind-fold="${T1.id}"]`);
   const fb = await fold.boundingBox();
+  const tb = await ps.locator(`[data-card="${T1.id}"]`).boundingBox();
   expect(fb && fb.width >= 43.5 && fb.height >= 43.5, "tombol lipat 44 px", JSON.stringify(fb));
+  expect(fb && tb && (fb.x >= tb.x + tb.width + 20 || fb.x + fb.width <= tb.x - 20), "lipat di luar pegangan port", JSON.stringify({ fb, tb }));
   await fold.click();
   await settle(ps);
+  await unselect();
   const hiddenNow = (await ps.locator(`[data-card="${A1.id}"], [data-card="${V1.id}"]`).count()) === 0;
   expect(hiddenNow && (await fold.getAttribute("aria-expanded")) === "false" && (await fold.textContent()).includes("+2"), "lipat", `tersembunyi ${hiddenNow}, ${await fold.getAttribute("aria-expanded")}`);
   expect((await cardOf(T1.id)).content.folded === true, "lipat tersimpan", "folded tidak tersimpan");
@@ -158,7 +159,7 @@ try {
   await ps.getByRole("menuitem", { name: "Buka cabang" }).first().click();
   await settle(ps);
   await unselect();
-  expect((await ps.locator(`[data-card="${A1.id}"]`).count()) === 1 && (await fold.getAttribute("aria-expanded")) === "true", "buka", "cabang tidak tampil lagi");
+  expect((await ps.locator(`[data-card="${A1.id}"]`).count()) === 1 && (await fold.count()) === 0, "buka, tombol lipat tersembunyi saat tidak terpilih", "cabang tidak tampil lagi atau tombol lipat tetap tampil");
 
   // 6. F2 mengedit teks cabang.
   await pick(V1.id);

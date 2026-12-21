@@ -1,16 +1,18 @@
-// Uji revisi 71 dan 75: To Do dan Panggil di kolom kiri papan Task sebagai panel lipat (docs/sprint.md revisi 71 dan 75).
-// - Kolom kiri tampil bila kontainer papan 90rem (lebar 1920). Di 1920x1080, 1920x900, dan 1920x720 dengan 15 to do
-//   dan 20 anggota, To Do terbuka atau Panggil terbuka (dengan dan tanpa chip pilihan): kolom kiri tidak bergulir,
-//   kartu tidak tumpang tindih dan tidak terpotong, dan tombol Panggil terlihat utuh tanpa menggulir. Di 1920x560
-//   kolom kirinya yang bergulir dan tombol Panggil tercapai.
+// Uji revisi 71, 75, dan 76: To Do dan Panggil di kolom kiri papan Task sebagai panel lipat (docs/sprint.md).
+// - Kolom kiri tampil bila kontainer papan 90rem (lebar 1920). Di 1920x1080 dan 1920x900 dengan 15 to do dan 20
+//   anggota, To Do terbuka atau Panggil terbuka (dengan dan tanpa chip pilihan): kolom kiri tidak bergulir, kartu
+//   tidak tumpang tindih dan tidak terpotong, dan tombol Panggil terlihat utuh tanpa menggulir. Di 1920x720 kolom kiri
+//   boleh bergulir sejak revisi 76 (kepala profil kembali besar); hasilnya dicetak, dan tombol Panggil harus tercapai
+//   setelah kolom digulir. Di 1920x560 kolom kirinya yang bergulir dan tombol Panggil tercapai.
 // - 1280x720 dan 1440x900: kolom kiri tersembunyi; To Do dan Panggil lewat tombol di bar, panel tidak terpotong, dan
 //   tombol Panggil di panel bar terlihat tanpa menggulir.
 // - Hanya satu panel terbuka: membuka yang satu menutup yang lain, keduanya boleh tertutup, simpanan lama yang
 //   membuka keduanya jadi To Do saja. Bawaan To Do terbuka, aria-expanded dan aria-controls, klik, Enter, Spasi,
 //   ringkasan, Atur tidak membuka-tutup, status diingat setelah muat ulang, localStorage yang melempar galat memakai
 //   bawaan, panah ke bawah yang berputar dan diam saat prefers-reduced-motion, satu pola kepala untuk kedua panel.
-// - Kartu profil ringkas: foto kecil dan Ubah profil satu baris, hitungan Task saya grid 2x2 dengan label status
-//   tertulis, kontras AA.
+// - Kartu profil (revisi 76): foto besar di tengah, nama lalu divisi di bawahnya, Ubah profil selebar kartu di bawah,
+//   ajakan "Jabatanmu belum diisi" bila jabatan kosong; hitungan Task saya grid 2x2 dengan label status tertulis,
+//   kontras AA.
 // Data: Manajer dev. To do uji "E2E r71 ..." ditambah sampai 15 yang belum selesai, satu di antaranya dicentang supaya
 // kelompok Selesai muncul, lalu semuanya dihapus lagi lewat API. Daftar 20 anggota disuntik lewat route
 // /api/panggil/targets karena hanya ukurannya yang diuji; tidak ada panggilan yang dikirim di uji ini.
@@ -132,7 +134,15 @@ try {
       await p.waitForTimeout(400);
       let rep = await sideReport(p);
       checkSide(rep, W);
-      expect(!!rep && rep.scroll <= rep.client + 1, W, `kolom kiri bergulir (${rep?.scroll} > ${rep?.client})`);
+      const scrolls = !!rep && rep.scroll > rep.client + 1;
+      if (h === 720) {
+        // Revisi 76: di 720 kolom kiri boleh bergulir; dilaporkan, dan tombol Panggil tetap tercapai.
+        console.log(`${W}: kolom kiri ${scrolls ? `bergulir ${rep.scroll - rep.client} px` : "tidak bergulir"}`);
+        if (which === "panggil" && scrolls) {
+          await p.getByTestId("board-side").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+          rep = await sideReport(p);
+        }
+      } else expect(!scrolls, W, `kolom kiri bergulir (${rep?.scroll} > ${rep?.client})`);
       if (which === "panggil") {
         expect(!!rep?.send && rep.send.top >= 0 && rep.send.bottom <= h && rep.send.height >= 44, W, `tombol Panggil tidak terlihat utuh ${JSON.stringify(rep?.send)}`);
         // Daftar nama satu-satunya area gulir di panel; scrollbar tipis.
@@ -142,8 +152,9 @@ try {
         // Pilih tiga orang: chip muncul satu baris dan tombol tetap terlihat.
         for (const n of [1, 2, 3]) await p.getByTestId("board-side").getByRole("checkbox", { name: `Anggota Uji Panjang ${n}`, exact: false }).first().check();
         await p.waitForTimeout(200);
+        if (h === 720) await p.getByTestId("board-side").evaluate((el) => el.scrollTo(0, el.scrollHeight));
         rep = await sideReport(p);
-        expect(!!rep && rep.scroll <= rep.client + 1, `${W} 3 dipilih`, `kolom kiri bergulir (${rep?.scroll} > ${rep?.client})`);
+        if (h !== 720) expect(!!rep && rep.scroll <= rep.client + 1, `${W} 3 dipilih`, `kolom kiri bergulir (${rep?.scroll} > ${rep?.client})`);
         expect(!!rep?.send && rep.send.bottom <= h, `${W} 3 dipilih`, `tombol Panggil tidak terlihat ${JSON.stringify(rep?.send)}`);
         const chips = p.getByTestId("board-side").getByRole("list", { name: "Orang dipilih" });
         const tops = await chips.locator(":scope > li").evaluateAll((els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().top)))]);
@@ -286,11 +297,18 @@ try {
     const dur = await todoBtn.locator("svg").evaluate((el) => parseFloat(getComputedStyle(el).transitionDuration) || 0);
     expect(dur > 0 && dur <= 0.2, W, `transisi panah ${dur}s`);
 
-    // Kartu profil ringkas: foto kecil dan Ubah profil satu baris, grid 2x2 dengan label status tertulis.
+    // Kartu profil revisi 76: foto besar di tengah, nama di bawahnya, Ubah profil selebar kartu di bawah nama.
     const prof = side.locator("> section").first();
+    const pbox = await prof.boundingBox();
     const avatar = await prof.locator("[aria-hidden=true], img").first().boundingBox();
+    const nameBox = await prof.getByText(S.user.name, { exact: true }).first().boundingBox();
     const edit = await prof.getByRole("button", { name: "Ubah profil" }).boundingBox();
-    expect(!!avatar && avatar.height <= 40 && !!edit && Math.abs(edit.y + edit.height / 2 - (avatar.y + avatar.height / 2)) < 12, W, `profil tidak satu baris ${JSON.stringify([avatar, edit])}`);
+    const mid = (b) => b.x + b.width / 2;
+    expect(!!avatar && avatar.height >= 72 && Math.abs(mid(avatar) - mid(pbox)) < 4, W, `foto profil tidak besar di tengah ${JSON.stringify([avatar, pbox])}`);
+    expect(!!nameBox && nameBox.y > avatar.y + avatar.height - 1, W, "nama tidak di bawah foto");
+    expect(!!edit && edit.y > nameBox.y && edit.width >= pbox.width - 40, W, `Ubah profil bukan tombol lebar di bawah nama ${JSON.stringify(edit)}`);
+    const ajakan = prof.getByRole("button", { name: /Jabatanmu belum diisi/ });
+    expect((await ajakan.count()) === (S.user.job_title ? 0 : 1), W, `ajakan jabatan ${await ajakan.count()}, jabatan "${S.user.job_title ?? ""}"`);
     const cells = prof.getByRole("list").getByRole("button");
     const boxes = await cells.evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), r.height]; }));
     expect(boxes.length === 4 && new Set(boxes.map((b) => b[0])).size === 2 && new Set(boxes.map((b) => b[1])).size === 2, W, `hitungan bukan grid 2x2 ${JSON.stringify(boxes)}`);

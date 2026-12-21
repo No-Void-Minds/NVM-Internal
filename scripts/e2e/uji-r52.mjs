@@ -1,6 +1,5 @@
-// Uji browser revisi 52: panel format menempel di bar pilihan dan bar pilihan tanpa select bawaan. Di 1280 dan 360 px:
-// saat mengedit judul checklist, panel format ada di slot bar pilihan (di kanan Hapus, atau di baris kedua bila
-// tidak muat) dan tidak beririsan dengan kotak kartu yang diedit; Alt+F10, panah, Escape; tidak ada elemen select di
+// Uji browser revisi 52 (posisi panel diubah revisi 76): bar pilihan tanpa select bawaan. Di 1280 dan 360 px: saat
+// mengedit judul checklist, panel format menempel di atas atau bawah kartu yang diedit dan tidak beririsan dengannya; Alt+F10, panah, Escape; tidak ada elemen select di
 // halaman Whiteboard; palet Warna (kotak berlabel, centang di pilihan aktif, Tanpa latar, Gaya lainnya) dan menu Aksi
 // (isi sama dengan klik kanan) bekerja dengan mouse dan keyboard; tombol 44 px dan tanpa gulir horizontal.
 //
@@ -46,7 +45,7 @@ try {
 
     expect((await p.locator("select").count()) === 0, where, `${await p.locator("select").count()} elemen select di halaman Whiteboard`);
 
-    // Mengedit judul checklist: panel format di slot bar pilihan, tidak beririsan dengan kartu.
+    // Mengedit judul checklist: panel format menempel di atas atau bawah kartu (revisi 76), tidak beririsan dengan kartu.
     const titleText = p.locator(`[data-card="${list.id}"]`).getByText("Judul checklist uji");
     const tb = await box(titleText);
     await p.mouse.dblclick(tb.x + 10, tb.y + tb.height / 2);
@@ -54,16 +53,11 @@ try {
     await p.waitForFunction(() => document.activeElement?.classList.contains("ProseMirror"), null, { timeout: 10000 });
     const panel = p.getByTestId("wb-formatbar");
     await panel.waitFor({ timeout: 5000 });
-    expect(await p.evaluate(() => !!document.querySelector("#wb-format-slot [data-testid=wb-formatbar]")), where, "panel format tidak di slot bar pilihan");
     const pb = await box(panel);
     const cb = await box(p.locator(`[data-card="${list.id}"]`));
     expect(!overlap(pb, cb), where, `panel format beririsan dengan kartu ${JSON.stringify({ pb, cb })}`);
-    const sel = await box(p.getByTestId("wb-selbar"));
-    const del = await box(p.getByTestId("wb-selbar").getByRole("button", { name: /^Hapus/ }));
-    const right = pb.x >= del.x + del.width - 1 && Math.abs(pb.y - sel.y) < 2;
-    const below = pb.y >= sel.y + sel.height - 1;
-    expect(right || below, where, `panel bukan di kanan Hapus atau di baris kedua ${JSON.stringify({ pb, del, sel })}`);
-    if (W === 1280) expect(right, where, "di 1280 panel seharusnya di kanan Hapus");
+    const near = Math.min(Math.abs(cb.y - (pb.y + pb.height)), Math.abs(pb.y - (cb.y + cb.height)));
+    expect(near <= 12, where, `panel tidak menempel di kartu (jarak ${near} px) ${JSON.stringify({ pb, cb })}`);
     expect((await panel.getByRole("button", { name: "Lainnya (kode, superskrip, subskrip)" }).count()) === 1, where, "tombol Lainnya tidak ada");
     // Alt+F10 ke panel, panah pindah tombol, Escape kembali ke teks.
     await p.keyboard.press("Alt+F10");

@@ -210,6 +210,12 @@ func (s *Service) AddSubtask(ctx context.Context, actor Actor, taskID string, in
 		if err != nil {
 			return err
 		}
+		// Klien lama yang mengirim tautan hasil saat menambah sub task: tautannya jadi item pertama daftar (revisi 76).
+		if f.deliverable != "" {
+			if _, err := q.AddSubtaskResultLink(ctx, sqlc.AddSubtaskResultLinkParams{SubtaskID: id, Url: f.deliverable, CreatedBy: userRef(actor.ID)}); err != nil {
+				return err
+			}
+		}
 		if err := setSubtaskPIC(ctx, q, actor, taskID, id, in.PICID); err != nil {
 			return err
 		}
@@ -297,15 +303,17 @@ func (s *Service) UpdateSubtask(ctx context.Context, actor Actor, taskID string,
 		if f.resultNote != nil {
 			note = *f.resultNote
 		}
+		// Revisi 76: tautan hasil diatur lewat AddSubtaskResultLink dan RemoveSubtaskResultLink. deliverable_url dari
+		// klien diabaikan, supaya form yang masih mengirim isi lama tidak menimpa tautan pertama daftar.
 		sameText := st.Title == f.title && st.Description == f.description &&
-			st.ReferenceUrl == f.reference && st.DeliverableUrl == f.deliverable && sameDue && note == st.ResultNote
+			st.ReferenceUrl == f.reference && sameDue && note == st.ResultNote
 		if sameText && oldPICID == in.PICID {
 			return nil
 		}
 		if !sameText {
 			if err := q.RenameSubtask(ctx, sqlc.RenameSubtaskParams{
 				ID: subtaskID, TaskID: taskID, Title: f.title, Description: f.description,
-				ReferenceUrl: f.reference, DeliverableUrl: f.deliverable, DueDate: f.due, ResultNote: note,
+				ReferenceUrl: f.reference, DeliverableUrl: st.DeliverableUrl, DueDate: f.due, ResultNote: note,
 			}); err != nil {
 				return err
 			}
@@ -322,9 +330,9 @@ func (s *Service) UpdateSubtask(ctx context.Context, actor Actor, taskID string,
 		// untuk satu kali simpan.
 		if err := audit.Change(ctx, q, actor.auditActor(), "subtask_renamed", "task", taskID,
 			map[string]any{"id": st.ID, "title": st.Title, "pic_id": oldPICID, "due_date": dateValue(st.DueDate),
-				"deliverable_url": st.DeliverableUrl, "result_note": textValue(st.ResultNote)},
+				"result_note": textValue(st.ResultNote)},
 			map[string]any{"id": st.ID, "title": f.title, "pic_id": in.PICID, "due_date": dateValue(f.due),
-				"deliverable_url": f.deliverable, "result_note": textValue(note)}); err != nil {
+				"result_note": textValue(note)}); err != nil {
 			return err
 		}
 		return syncTemplateSubtasks(ctx, q, actor, taskID)
@@ -354,4 +362,87 @@ func (s *Service) DeleteSubtask(ctx context.Context, actor Actor, taskID string,
 		}
 		return syncTemplateSubtasks(ctx, q, actor, taskID)
 	})
+}
+
+// maxSubtaskResultLinks: batas tautan hasil per sub task (revisi 76), sama dengan Deliverable task.
+const maxSubtaskResultLinks = 20
+
+// ErrSubtaskResultLinkNotFound: tautan sudah dihapus orang lain, atau id-nya milik sub task lain.
+var ErrSubtaskResultLinkNotFound = errors.New("tautan hasil sub task tidak ditemukan")
+
+// AddSubtaskResultLink menambah satu tautan hasil sub task. Haknya sama dengan mengisi hasil sub task (UpdateSubtask):
+// lockForSubtask lalu editableSubtask, termasuk jendela status Requested dan On Progress. Duplikat di sub task yang
+// sama dan tautan ke-21 ditolak.
+func (s *Service) AddSubtaskResultLink(ctx context.Context, actor Actor, taskID string, subtaskID int64, link string) (int64, error) {
+	u, err := cleanURL(link)
+	if err != nil {
+		return 0, err
+	}
+	if !u.Valid {
+		return 0, apperr.Invalid("Isi tautan hasil dulu.")
+	}
+	var linkID int64
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		q := sqlc.New(tx)
+		if _, err := lockForSubtask(ctx, q, actor, taskID, subtaskID, subtaskForbidden("mengubah")); err != nil {
+			return err
+		}
+		st, err := editableSubtask(ctx, q, actor, taskID, subtaskID)
+		if err != nil {
+			return err
+		}
+		// Baris task sudah dikunci lockForSubtask, jadi hitungan dan cek duplikat ini tidak bisa disalip.
+		links, err := q.ListSubtaskResultLinks(ctx, []int64{subtaskID})
+		if err != nil {
+			return err
+		}
+		for _, l := range links {
+			if l.Url == u.String {
+				return apperr.Invalid("Tautan ini sudah ada di hasil sub task ini.")
+			}
+		}
+		if len(links) >= maxSubtaskResultLinks {
+			return apperr.Invalid(fmt.Sprintf("Satu sub task paling banyak punya %d tautan hasil. Hapus salah satu dulu.", maxSubtaskResultLinks))
+		}
+		if linkID, err = q.AddSubtaskResultLink(ctx, sqlc.AddSubtaskResultLinkParams{SubtaskID: subtaskID, Url: u.String, CreatedBy: userRef(actor.ID)}); err != nil {
+			return err
+		}
+		return afterResultLink(ctx, q, actor, taskID, st, "subtask_result_link_added", nil, map[string]any{"id": st.ID, "title": st.Title, "url": u.String})
+	})
+	return linkID, err
+}
+
+// RemoveSubtaskResultLink menghapus satu tautan hasil dengan hak yang sama seperti menambah. Barisnya hilang
+// permanen; alamatnya tetap tercatat di audit log.
+func (s *Service) RemoveSubtaskResultLink(ctx context.Context, actor Actor, taskID string, subtaskID, linkID int64) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		q := sqlc.New(tx)
+		if _, err := lockForSubtask(ctx, q, actor, taskID, subtaskID, subtaskForbidden("mengubah")); err != nil {
+			return err
+		}
+		st, err := editableSubtask(ctx, q, actor, taskID, subtaskID)
+		if err != nil {
+			return err
+		}
+		removed, err := q.DeleteSubtaskResultLink(ctx, sqlc.DeleteSubtaskResultLinkParams{ID: linkID, SubtaskID: subtaskID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrSubtaskResultLinkNotFound
+		}
+		if err != nil {
+			return err
+		}
+		return afterResultLink(ctx, q, actor, taskID, st, "subtask_result_link_removed", map[string]any{"id": st.ID, "title": st.Title, "url": removed}, nil)
+	})
+}
+
+// afterResultLink: kolom lama disamakan dengan tautan pertama, versi task naik supaya detail yang terbuka memuat
+// ulang, lalu dicatat di audit.
+func afterResultLink(ctx context.Context, q *sqlc.Queries, actor Actor, taskID string, st sqlc.GetSubtaskRow, action string, before, after map[string]any) error {
+	if err := q.SyncSubtaskDeliverable(ctx, st.ID); err != nil {
+		return err
+	}
+	if _, err := q.BumpTaskVersion(ctx, taskID); err != nil {
+		return err
+	}
+	return audit.Change(ctx, q, actor.auditActor(), action, "task", taskID, before, after)
 }

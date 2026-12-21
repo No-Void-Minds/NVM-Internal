@@ -107,3 +107,20 @@ ORDER BY st.task_id, st.position;
 -- Revisi 22: membuka lagi centang sub task yang direvisi. done_at dan done_by selalu dikosongkan berpasangan.
 UPDATE task_subtasks SET done_at = NULL, done_by = NULL
 WHERE task_id = @task_id AND id = ANY(@ids::bigint[]) AND done_at IS NOT NULL;
+
+-- name: ListSubtaskResultLinks :many
+-- Revisi 76: tautan hasil sub task, urut sesuai waktu ditambah. Satu query untuk semua sub task di task itu.
+SELECT id, subtask_id, url FROM subtask_result_links WHERE subtask_id = ANY(@subtask_ids::bigint[]) ORDER BY subtask_id, id;
+
+-- name: AddSubtaskResultLink :one
+INSERT INTO subtask_result_links (subtask_id, url, created_by) VALUES (@subtask_id, @url, @created_by)
+RETURNING id;
+
+-- name: DeleteSubtaskResultLink :one
+DELETE FROM subtask_result_links WHERE id = @id AND subtask_id = @subtask_id RETURNING url;
+
+-- name: SyncSubtaskDeliverable :exec
+-- Kolom lama selalu berisi tautan pertama (revisi 76), untuk image :sebelum saat kembali darurat tanpa migrate down.
+UPDATE task_subtasks SET deliverable_url = coalesce((
+  SELECT l.url FROM subtask_result_links l WHERE l.subtask_id = @id ORDER BY l.id LIMIT 1), '')
+WHERE id = @id;

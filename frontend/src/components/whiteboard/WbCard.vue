@@ -51,6 +51,8 @@ const props = defineProps<{
   dy: number
   dw: number
   dh: number
+  // Revisi 76: kartu sedang diseret, diberi bayangan angkat.
+  lifted?: boolean
   // Orang lain yang sedang memilih, menyeret, atau mengedit kartu ini (W2): warna kolaborasi 1 sampai 8 dan label.
   remote?: { color: number; label: string; strong: boolean } | null
   // Posisi kursor dari dobel klik (atau dobel ketuk), untuk editor yang baru dibuka.
@@ -316,9 +318,23 @@ const linkHost = computed(() => {
   }
 })
 
+// Revisi 76: kartu yang sedang diedit tetap bisa diseret dari tepi, padding, atau kepalanya. Area teks (editor, isian)
+// menghentikan pointerdown sendiri, jadi seret di sana tetap memilih tulisan. Tombol dan tautan di dalam kartu tidak
+// memulai seret. Field berformat yang belum aktif (role textbox) baru aktif saat difokus, jadi ikut dikecualikan.
+function editingControl(e: Event) {
+  const t = e.target
+  return (
+    t instanceof Element &&
+    !!t.closest('button, a, input, textarea, select, [contenteditable="true"], [role="textbox"]')
+  )
+}
 function onPointerDown(e: PointerEvent) {
-  if (props.editing) return
+  if (props.editing && editingControl(e)) return
   emit('grab', e)
+}
+// Fokus dan kursor ketik tetap di editor saat kartu yang diedit diseret dari tepinya.
+function onMouseDown(e: MouseEvent) {
+  if (props.editing && !editingControl(e)) e.preventDefault()
 }
 </script>
 
@@ -336,11 +352,13 @@ function onPointerDown(e: PointerEvent) {
       isShape || clear ? '' : card.color ? colorClass[card.color] : 'bg-surface',
       cardClasses,
       selected ? 'wb-card-selected' : '',
+      lifted ? 'wb-card-lifted' : '',
       !selected && remote ? (remote.strong ? 'wb-card-remote-strong' : 'wb-card-remote') : '',
-      editing ? 'cursor-auto select-text' : canWrite ? 'cursor-grab' : 'cursor-default',
+      editing ? 'wb-card-editing cursor-move select-text' : canWrite ? 'cursor-grab' : 'cursor-default',
     ]"
     :style="style"
     @pointerdown="onPointerDown"
+    @mousedown="onMouseDown"
   >
     <p
       v-if="lod"

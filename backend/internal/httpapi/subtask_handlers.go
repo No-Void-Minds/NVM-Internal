@@ -55,9 +55,50 @@ func (s *Server) writeSubtaskError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, task.ErrSubtaskNotFound):
 		writeError(c, http.StatusNotFound, CodeNotFound, "Sub task tidak ditemukan.")
+	case errors.Is(err, task.ErrSubtaskResultLinkNotFound):
+		writeError(c, http.StatusNotFound, CodeNotFound, "Tautan hasil sudah dihapus. Muat ulang untuk melihat daftar terbaru.")
 	default:
 		s.writeTaskError(c, err)
 	}
+}
+
+type resultLinkRequest struct {
+	URL string `json:"url"`
+}
+
+func (s *Server) addSubtaskResultLink(c *gin.Context) {
+	id, sid, ok := subtaskPath(c)
+	if !ok {
+		return
+	}
+	var req resultLinkRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		writeError(c, http.StatusBadRequest, CodeBadRequest, "Isian tidak terbaca.")
+		return
+	}
+	linkID, err := s.tasks.AddSubtaskResultLink(c.Request.Context(), taskActor(c), id, sid, req.URL)
+	if err != nil {
+		s.writeSubtaskError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"id": linkID})
+}
+
+func (s *Server) removeSubtaskResultLink(c *gin.Context) {
+	id, sid, ok := subtaskPath(c)
+	if !ok {
+		return
+	}
+	linkID, err := strconv.ParseInt(c.Param("linkId"), 10, 64)
+	if err != nil || linkID <= 0 {
+		writeError(c, http.StatusNotFound, CodeNotFound, "Tautan hasil tidak ditemukan.")
+		return
+	}
+	if err := s.tasks.RemoveSubtaskResultLink(c.Request.Context(), taskActor(c), id, sid, linkID); err != nil {
+		s.writeSubtaskError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
 }
 
 func (s *Server) addSubtask(c *gin.Context) {

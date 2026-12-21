@@ -765,7 +765,8 @@ async function checkSubtaskForm(width) {
 if (!ONLY || ONLY === "subtaskform")
   for (const w of [360, 1280]) await checkSubtaskForm(w);
 
-// Detail sub task (revisi 18): kelompok Arahan dan Hasil tampil, dan Simpan hasil menyimpan catatan hasil.
+// Detail sub task (revisi 18): kelompok Arahan dan Hasil tampil, dan Simpan catatan menyimpan catatan hasil (revisi 76:
+// tautan hasil punya daftar sendiri, jadi tombolnya bernama Simpan catatan).
 // Satu-satunya bagian yang menulis data: catatan hasil satu sub task di task Requested atau On Progress.
 async function checkSubtaskResult(width) {
   const { ctx, page, errors } = await open("manajer", width, "terang");
@@ -856,7 +857,7 @@ async function checkSubtaskResult(width) {
 
   const note = `Uji e2e revisi 18, ${width} px, ${new Date().toISOString()}`;
   await page.locator(`#sub-note-${target.sid}`).fill(note);
-  await page.getByRole("button", { name: "Simpan hasil" }).click();
+  await box.getByRole("button", { name: "Simpan catatan" }).click();
   await page
     .waitForFunction(
       async ([id, sid, text]) => {
@@ -872,7 +873,7 @@ async function checkSubtaskResult(width) {
         expect(false, "simpan", "catatan hasil tidak tersimpan dalam 5 detik"),
     );
   const alert = await page.locator(`dialog[open] li [role='alert']`).count();
-  expect(alert === 0, "simpan", "muncul galat setelah Simpan hasil");
+  expect(alert === 0, "simpan", "muncul galat setelah Simpan catatan");
   const sw = await page.evaluate(() => [
     document.documentElement.scrollWidth,
     window.innerWidth,
@@ -5715,8 +5716,8 @@ async function checkWbZoom(width) {
 }
 
 // Dobel klik untuk mengedit: kursor di posisi klik untuk catatan, judul, butir checklist, dan sel tabel; klik
-// sekali hanya memilih; centang tetap sekali klik; dobel klik area kosong tidak membuat kartu; kartu yang dikunci
-// orang lain terbuka hanya baca dengan nama pemegang.
+// sekali hanya memilih; centang tetap sekali klik; dobel klik area kosong membuka teks bebas yang tidak tersimpan bila
+// ditinggal kosong (revisi 76); kartu yang dikunci orang lain terbuka hanya baca dengan nama pemegang.
 async function checkWbDobel(width) {
   const expect = wbExpect("wbdobel", width);
   const { api, card, board } = await wbSetup("staf", `E2E wbdobel ${width} ${Date.now()}`);
@@ -5818,11 +5819,16 @@ async function checkWbDobel(width) {
     saved = await wbCards(api, board);
     expect(saved.find((c) => c.id === tb.id).content.rows[0][1] === "WIsi", "tabel", JSON.stringify(saved.find((c) => c.id === tb.id).content.rows));
 
-    // Dobel klik area kosong kanvas tidak membuat kartu.
+    // Revisi 76: dobel klik area kosong membuka teks bebas dalam mode ketik; ditinggal kosong (Escape) tidak tersimpan.
+    // Editornya ditutup dulu, karena bilah formatnya menempel di atas teks bebas dan bisa menutupi kartu lain.
     const cb = await ps.locator(".wb-canvas").boundingBox();
     await ps.mouse.dblclick(cb.x + cb.width - 20, cb.y + cb.height / 2);
+    const free = await ps.getByRole("textbox", { name: "Isi catatan" }).waitFor({ timeout: 5000 }).then(() => true, () => false);
+    expect(free, "kosong", "dobel klik area kosong tidak membuka teks bebas");
+    await ps.keyboard.press("Escape");
     await ps.waitForTimeout(400);
-    expect((await nCount()) === before, "kosong", "dobel klik area kosong membuat kartu");
+    expect((await ps.getByRole("textbox", { name: "Isi catatan" }).count()) === 0, "kosong", "editor teks bebas kosong tetap terbuka");
+    expect((await nCount()) === before, "kosong", "teks bebas kosong tersimpan sebagai kartu");
 
     // Manajer mengedit catatan; dobel klik Staf membuka tampilan hanya baca dengan nama pemegang.
     await pm.locator(`[data-card="${note.id}"]`).click();

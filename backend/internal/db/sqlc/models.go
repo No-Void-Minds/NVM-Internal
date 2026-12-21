@@ -462,6 +462,14 @@ type SubtaskAssignee struct {
 	AssignedAt pgtype.Timestamptz
 }
 
+type SubtaskResultLink struct {
+	ID        int64
+	SubtaskID int64
+	Url       string
+	CreatedBy pgtype.Int8
+	CreatedAt pgtype.Timestamptz
+}
+
 type Task struct {
 	ID             string
 	Title          string

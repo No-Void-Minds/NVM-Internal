@@ -301,6 +301,8 @@ WHERE NOT t.is_deleted AND t.status = 'completed'
         OR EXISTS (SELECT 1 FROM users r WHERE r.id = t.requested_by AND r.name ILIKE $14::text)
         OR EXISTS (SELECT 1 FROM task_subtasks st
                    WHERE st.task_id = t.id AND st.title ILIKE $14::text)
+        OR EXISTS (SELECT 1 FROM subtask_result_links rl JOIN task_subtasks st ON st.id = rl.subtask_id
+                   WHERE st.task_id = t.id AND rl.url ILIKE $14::text)
         OR EXISTS (SELECT 1 FROM task_assignees tas
                    JOIN users u ON u.id = tas.user_id
                    WHERE tas.task_id = t.id AND u.name ILIKE $14::text)
@@ -477,6 +479,8 @@ WHERE NOT t.is_deleted
         OR EXISTS (SELECT 1 FROM users r WHERE r.id = t.requested_by AND r.name ILIKE $15::text)
         OR EXISTS (SELECT 1 FROM task_subtasks st
                    WHERE st.task_id = t.id AND st.title ILIKE $15::text)
+        OR EXISTS (SELECT 1 FROM subtask_result_links rl JOIN task_subtasks st ON st.id = rl.subtask_id
+                   WHERE st.task_id = t.id AND rl.url ILIKE $15::text)
         OR EXISTS (SELECT 1 FROM task_assignees tas
                    JOIN users u ON u.id = tas.user_id
                    WHERE tas.task_id = t.id AND u.name ILIKE $15::text)

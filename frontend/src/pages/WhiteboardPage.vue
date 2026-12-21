@@ -90,6 +90,7 @@ import {
   type MindNode,
 } from '../utils/wbMindmap'
 import { DIR_PORTS, placeNext, type Dir } from '../utils/wbQuickAdd'
+import { dragGuides, type DragGuides } from '../utils/wbGuides'
 import { inkColor, penColors } from '../components/whiteboard/wbColors'
 import { caretHint, type CaretHint } from '../components/whiteboard/caret'
 import { ApiError, notifyUnauthorized } from '../api/client'
@@ -159,6 +160,7 @@ import {
   MIN_ZOOM,
   nearestInDirection,
   newId,
+  plainText,
   readingOrder,
   simplify,
   snap,
@@ -547,9 +549,12 @@ const worldStyle = computed(() => ({
 const gridOn = ref(true)
 // Snap terpisah dari grid sejak revisi 50 (menu klik kanan punya keduanya).
 const snapOn = ref(true)
+// Revisi 76 D9: titik tiap 48 px dan disembunyikan di bawah zoom 50%, supaya papan yang diperkecil tidak berbintik.
+// Snap tetap 8 px (GRID).
+const gridShown = computed(() => gridOn.value && view.value.zoom >= 0.5)
 const gridStyle = computed(() => {
-  const step = GRID * 4 * view.value.zoom
-  return gridOn.value
+  const step = GRID * 6 * view.value.zoom
+  return gridShown.value
     ? { backgroundSize: `${step}px ${step}px`, backgroundPosition: `${view.value.x}px ${view.value.y}px` }
     : {}
 })
@@ -614,6 +619,10 @@ const ordered = computed(() => readingOrder(shownCards.value.filter((c) => !mind
 // Kartu ikut bergeser saat diseret bila kartu itu sendiri atau kolomnya terpilih, atau ia anggota wadah yang
 // sedang diseret (revisi 54b).
 const carried = ref<Set<string>>(new Set())
+// Kartu yang sedang diseret diberi bayangan angkat (revisi 76).
+const lifting = ref(false)
+// Panduan sejajar dan jarak selama seret (revisi 76 D9), dalam koordinat dunia.
+const guides = shallowRef<DragGuides | null>(null)
 function dragged(c: Card) {
   return (
     selected.value.has(c.id) || carried.value.has(c.id) || (!!c.column_id && selected.value.has(c.column_id))
@@ -1453,6 +1462,91 @@ async function addCard(
   }
 }
 
+// Revisi 76: teks bebas, yaitu kartu Catatan tanpa latar, bingkai, dan bayangan dari klik dua kali di area kosong.
+// Selama belum berisi, kartunya hanya ada di layar (id dari klien). Kartu baru dibuat di server saat teksnya pertama
+// kali disimpan, dengan id yang sama supaya editor tidak dipasang ulang; teks bebas yang ditinggal kosong tidak pernah
+// masuk papan maupun Tempat sampah.
+const FREE_TEXT_STYLE: CardStyle = { bg: 'transparan', border: 'tanpa', shadow: 'tanpa' }
+const FREE_TEXT = { w: 240, h: 48 }
+const ghosts = new Set<string>()
+let freeTextAt = 0
+
+function addFreeText(clientX: number, clientY: number) {
+  // Dobel ketuk di layar sentuh juga bisa memicu dblclick; satu teks bebas per dobel ketuk.
+  if (!canWrite.value || penOn.value || !canvas.value || performance.now() - freeTextAt < 600) return
+  freeTextAt = performance.now()
+  if (editingId.value) void stopEdit()
+  const r = canvas.value.getBoundingClientRect()
+  const p = toWorld(view.value, clientX - r.left, clientY - r.top)
+  const id = newId()
+  const card: Card = {
+    id,
+    board_id: bid.value,
+    kind: 'note',
+    x: clamp(Math.round(p.x - 12), -COORD_LIMIT, COORD_LIMIT),
+    y: clamp(Math.round(p.y - FREE_TEXT.h / 2), -COORD_LIMIT, COORD_LIMIT),
+    ...FREE_TEXT,
+    z: 0,
+    color: null,
+    content: emptyContent('note'),
+    style: FREE_TEXT_STYLE,
+    version: 0,
+    content_version: 0,
+    seq: 0,
+    updated_by: myId.value,
+    updated_at: '',
+  }
+  ghosts.add(id)
+  cards.value = [...cards.value, card]
+  editHint.value = null
+  beginEdit(id)
+  announce.value = 'Teks bebas: ketik teksnya. Ditinggal kosong, teks ini tidak disimpan.'
+}
+
+function commitFreeText(id: string, doc: PMNode) {
+  const g = byId.value.get(id)
+  if (!g) return
+  ghosts.delete(id)
+  const created = (async () => {
+    try {
+      const res = await saving(() =>
+        createCard(bid.value, {
+          id,
+          kind: 'note',
+          x: g.x,
+          y: g.y,
+          w: g.w,
+          h: g.h,
+          color: '',
+          content: { doc },
+          style: FREE_TEXT_STYLE,
+        }),
+      )
+      if (!res) return
+      upsert([res.card])
+      // Satu langkah Urungkan untuk teks bebas baru; isi sesudahnya bagian dari kartu yang dibuat.
+      record({ kind: 'create', ids: [id] })
+      editBefore.delete(id)
+      if (editingId.value === id) send({ t: 'lock', card: id })
+    } catch {
+      // Pesan galat sudah tampil di penanda simpan.
+    }
+  })()
+  chains.set(id, created)
+}
+
+// Teks bebas yang belum pernah berisi dibuang dari layar saja; tidak ada yang perlu dihapus di server.
+function dropEmptyFreeText(id: string) {
+  if (!ghosts.has(id)) return false
+  const doc = dirtyNotes.get(id)
+  if (doc && plainText(doc).trim()) return false
+  ghosts.delete(id)
+  dirtyNotes.delete(id)
+  editBefore.delete(id)
+  removeLocal([id])
+  return true
+}
+
 // Simpan isi per kartu berurutan: simpan berikutnya memakai content_version dari jawaban sebelumnya, jadi ketikan
 // sendiri tidak pernah dianggap bentrok.
 const chains = new Map<string, Promise<unknown>>()
@@ -1533,7 +1627,7 @@ function sendDraft(id: string, content: Card['content']) {
 
 function onNoteInput(id: string, doc: PMNode) {
   dirtyNotes.set(id, doc)
-  sendDraft(id, { doc })
+  if (!ghosts.has(id)) sendDraft(id, { doc })
   clearTimeout(noteTimer)
   noteTimer = setTimeout(flushNotes, 1500)
 }
@@ -1541,6 +1635,14 @@ function onNoteInput(id: string, doc: PMNode) {
 function flushNotes() {
   clearTimeout(noteTimer)
   for (const [id, doc] of dirtyNotes) {
+    if (ghosts.has(id)) {
+      // Teks bebas kosong tetap menunggu; yang sudah berisi dibuat di server.
+      if (plainText(doc).trim()) {
+        dirtyNotes.delete(id)
+        commitFreeText(id, doc)
+      }
+      continue
+    }
     dirtyNotes.delete(id)
     queueContent(id, { doc })
   }
@@ -1754,6 +1856,10 @@ async function stopEdit() {
   const id = editingId.value
   editingId.value = null
   if (!id) return
+  if (dropEmptyFreeText(id)) {
+    canvas.value?.focus({ preventScroll: true })
+    return
+  }
   finishEdit(id)
   await focusCard(id)
 }
@@ -4836,9 +4942,15 @@ const mindFolds = computed(() => {
   const s = 44 / view.value.zoom
   return rendered.value.flatMap((c) => {
     const kids = mind.value.byId.has(c.id) ? mindKidsOf(c.id) : 0
-    if (!kids || selected.value.has(c.id) || editingId.value === c.id || c.h * view.value.zoom < 44) return []
+    if (!kids || editingId.value === c.id || c.h * view.value.zoom < 44) return []
     const sc = c.content as ShapeContent
-    const x = mindSideOf(c.id) === 'left' ? c.x : c.x + c.w
+    // Revisi 76 D9: tombol lipat hanya tampil saat node dipilih (juga di ponsel, tanpa hover); "+n" cabang terlipat
+    // tetap terlihat karena itu keadaan. Saat terpilih tombolnya digeser keluar dari pegangan port di tepi node.
+    const sel = selected.value.has(c.id)
+    if (!sc.folded && !sel) return []
+    // Pegangan port berpusat PORT_OFFSET dari tepi dengan area sentuh 22 px; tombol 44 px diletakkan sesudahnya.
+    const out = sel ? (PORT_OFFSET + 22 + 26) / view.value.zoom : 0
+    const x = mindSideOf(c.id) === 'left' ? c.x - out : c.x + c.w + out
     return [
       {
         id: c.id,
@@ -5329,6 +5441,8 @@ function onCanvasDown(e: PointerEvent) {
 function onCardGrab(card: Card, e: PointerEvent) {
   if (e.button !== 0 && e.pointerType === 'mouse') return
   if (editingId.value && editingId.value !== card.id) stopEdit()
+  // Revisi 76: kartu yang sedang diedit diseret dari tepinya. Ketikan disimpan dulu, mode edit tetap terbuka.
+  if (editingId.value === card.id) flushNotes()
   focusedId.value = card.id
   if (e.pointerType === 'touch') startPress(e, card.id)
   if (trackTouch(e)) return
@@ -5503,13 +5617,22 @@ function onMove(e: PointerEvent) {
       if (gesture.ids.length === 0) return
       const dx = (p.x - gesture.startX) / z
       const dy = (p.y - gesture.startY) / z
-      // Snap memakai kartu yang dipegang sebagai jangkar; kartu lain ikut dengan jarak yang sama.
-      const anchor = shownById.value.get(gesture.anchor)
-      if (!anchor) return
-      dragOffset.value = {
-        dx: snap(anchor.x + dx, snapOn.value) - anchor.x,
-        dy: snap(anchor.y + dy, snapOn.value) - anchor.y,
-      }
+      // Revisi 76: selama diseret kartu mengikuti penunjuk tanpa lompatan grid; snap dipasang saat dilepas (onUp).
+      // Panduan sejajar menarik dalam 6 px layar hanya bila snap menyala; panduan jarak hanya ditampilkan.
+      lifting.value = true
+      const a = shownById.value.get(gesture.anchor)
+      const moving = new Set(gesture.ids)
+      const g = a
+        ? dragGuides(
+            { x: a.x + dx, y: a.y + dy, w: a.w, h: a.h },
+            rendered.value.filter((k) => k.kind !== 'drawing' && !moving.has(k.id) && !dragged(k)),
+            6 / z,
+            snapOn.value,
+            96,
+          )
+        : null
+      guides.value = g
+      dragOffset.value = { dx: dx + (g?.dx ?? 0), dy: dy + (g?.dy ?? 0) }
       sendMoves()
       return
     }
@@ -5589,6 +5712,16 @@ function onUp(e: PointerEvent) {
   window.removeEventListener('pointercancel', onUp)
   box.value = null
   if (!g) return
+  // Revisi 76: dobel ketuk di area kosong membuat teks bebas, padanan klik dua kali.
+  if (g.kind === 'pan' && !g.tapCard && e.pointerType === 'touch') {
+    const p = local(e)
+    if (Math.hypot(p.x - g.startX, p.y - g.startY) >= 8) return
+    const now = performance.now()
+    const double = emptyTap && now - emptyTap.at < 350 && Math.hypot(p.x - emptyTap.x, p.y - emptyTap.y) < 24
+    emptyTap = double ? null : { x: p.x, y: p.y, at: now }
+    if (double) addFreeText(e.clientX, e.clientY)
+    return
+  }
   if (g.kind === 'pan' && g.tapCard) {
     const p = local(e)
     if (Math.hypot(p.x - g.startX, p.y - g.startY) >= 8) return
@@ -5599,7 +5732,15 @@ function onUp(e: PointerEvent) {
     return
   }
   if (g.kind === 'move') {
-    const { dx, dy } = dragOffset.value
+    lifting.value = false
+    // Snap memakai kartu yang dipegang sebagai jangkar; kartu lain ikut dengan jarak yang sama. Sumbu yang sudah
+    // ditarik panduan sejajar tidak di-snap ke grid lagi, supaya tetap sejajar.
+    const raw = dragOffset.value
+    const pulled = guides.value
+    guides.value = null
+    const anchor = shownById.value.get(g.anchor)
+    const dx = anchor && !pulled?.pulledX ? snap(anchor.x + raw.dx, snapOn.value) - anchor.x : raw.dx
+    const dy = anchor && !pulled?.pulledY ? snap(anchor.y + raw.dy, snapOn.value) - anchor.y : raw.dy
     dragOffset.value = { dx: 0, dy: 0 }
     if (!g.started) {
       // Klik sekali hanya memilih. Dobel klik ditangani event dblclick di kartu; dobel ketuk di layar sentuh di sini.
@@ -5609,7 +5750,7 @@ function onUp(e: PointerEvent) {
         lastTap = double ? null : { id: g.anchor, at: performance.now() }
         if (double && card?.kind === 'board') openBoard(card)
         else if (double && card?.kind === 'note' && phone.value && view.value.zoom < 1) readCard.value = card
-        else if (double && card && !enterGroup(card))
+        else if (double && card && editingId.value !== card.id && !enterGroup(card))
           startEdit(g.anchor, caretHint(e.clientX, e.clientY, e.target))
       }
       return
@@ -5628,6 +5769,11 @@ function onUp(e: PointerEvent) {
     if (dropOn(g.ids, dropAt, dx, dy)) return
     const changes: { id: string; after: Geo }[] = g.ids.flatMap((id) => {
       const c = shownById.value.get(id)
+      // Teks bebas yang belum disimpan hanya ada di layar, jadi letaknya cukup diubah lokal.
+      if (c && ghosts.has(id)) {
+        patchLocal(id, { x: c.x + dx, y: c.y + dy })
+        return []
+      }
       return c
         ? [
             {
@@ -5640,6 +5786,7 @@ function onUp(e: PointerEvent) {
           ]
         : []
     })
+    if (!changes.length) return
     snapActivations(changes, new Set(g.ids), wasCarried)
     raiseIntoContainers(changes, new Set(g.ids), wasCarried)
     const attached = canWrite.value ? attachBoundary(changes, new Set(g.ids)) : null
@@ -5751,13 +5898,17 @@ function dropOn(ids: string[], at: { x: number; y: number }, dx: number, dy: num
 // Ketukan yang memilih kartu memunculkan bar pilihan di bawah jari; event click dari ketukan yang sama lalu jatuh
 // ke tombol bar yang baru muncul. Klik di bar diabaikan sebentar setelah ketukan pilih.
 // Dobel klik membuka editor dengan kursor di posisi klik (kartu papan: membuka papannya). Ditangani di kanvas karena
-// pointer capture saat klik mengalihkan dblclick ke elemen kanvas; kartu dicari dari titik klik. Area kosong: tidak
-// ada apa-apa, supaya tidak ada kartu tak sengaja.
+// pointer capture saat klik mengalihkan dblclick ke elemen kanvas; kartu dicari dari titik klik. Area kosong membuat
+// teks bebas (revisi 76), yang tidak tersimpan bila ditinggal kosong.
 function onCanvasDblClick(e: MouseEvent) {
   if (penOn.value) return
   const el = document.elementFromPoint(e.clientX, e.clientY)
   const id = el?.closest<HTMLElement>('[data-card]')?.dataset.card
   const card = id ? byId.value.get(id) : undefined
+  if (!card && (el === canvas.value || el?.classList.contains('wb-world'))) {
+    addFreeText(e.clientX, e.clientY)
+    return
+  }
   if (!card || editingId.value === card.id) return
   // Revisi 56: dobel klik label lane, syarat operand, atau pita nama pool mengganti namanya di tempat, bukan
   // membuka editor bentuk.
@@ -5786,6 +5937,7 @@ function onCanvasDblClick(e: MouseEvent) {
 
 let tapSelectAt = 0
 let lastTap: { id: string; at: number } | null = null
+let emptyTap: { x: number; y: number; at: number } | null = null
 // Lembar baca (revisi 65 M4): di ponsel teks catatan pada zoom kecil hanya sekitar 8 px, jadi ketuk dua kali membuka
 // isinya dalam teks 16 px. Ubah dari lembar memperbesar kanvas ke 100 persen di kartu itu dulu.
 const readCard = ref<Card | null>(null)
@@ -6532,7 +6684,7 @@ const toolBtn =
           :aria-describedby="`${uid}-help`"
           tabindex="-1"
           class="wb-canvas absolute inset-0 touch-none overflow-hidden bg-canvas outline-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-mark"
-          :class="[gridOn ? 'wb-grid' : '', spaceHeld || panMode ? 'cursor-grab' : '']"
+          :class="[gridShown ? 'wb-grid' : '', spaceHeld || panMode ? 'cursor-grab' : '']"
           :style="gridStyle"
           @pointerdown="onCanvasDown"
           @pointermove="onCanvasPointerMove"
@@ -6600,6 +6752,7 @@ const toolBtn =
                 :dx="(dragged(c) ? dragOffset.dx : 0) + (gestureResizeId === c.id ? resizeDelta.dx : 0)"
                 :dy="(dragged(c) ? dragOffset.dy : 0) + (gestureResizeId === c.id ? resizeDelta.dy : 0)"
                 :dw="gestureResizeId === c.id ? resizeDelta.dw : 0"
+                :lifted="lifting && dragged(c)"
                 :dh="gestureResizeId === c.id ? resizeDelta.dh : 0"
                 :rotation="rotateDraft?.id === c.id ? rotateDraft.deg : null"
                 :remote="remoteFor(c.id)"
@@ -6736,6 +6889,43 @@ const toolBtn =
                 :style="{ stroke: inkColor(k.color) }"
               />
             </svg>
+            <!-- Panduan seret (revisi 76 D9): garis sejajar dan jarak ke tetangga terdekat, tebal 1 px layar. Hanya
+                 penanda visual; letak akhirnya diumumkan lewat live region seperti seret biasa. -->
+            <template v-if="guides">
+              <div
+                v-for="(l, i) in guides.lines"
+                :key="`sejajar-${i}`"
+                aria-hidden="true"
+                class="pointer-events-none absolute top-0 left-0 z-[1000000002] bg-mark"
+                data-testid="wb-guide-line"
+                :style="{
+                  transform: `translate(${l.x1}px, ${l.y1}px)`,
+                  width: `${Math.max(l.x2 - l.x1, 1 / view.zoom)}px`,
+                  height: `${Math.max(l.y2 - l.y1, 1 / view.zoom)}px`,
+                }"
+              />
+              <template v-for="(g, i) in guides.gaps" :key="`jarak-${i}`">
+                <div
+                  aria-hidden="true"
+                  class="pointer-events-none absolute top-0 left-0 z-[1000000002] bg-ink-muted"
+                  :style="{
+                    transform: `translate(${g.x1}px, ${g.y1}px)`,
+                    width: `${Math.max(g.x2 - g.x1, 1 / view.zoom)}px`,
+                    height: `${Math.max(g.y2 - g.y1, 1 / view.zoom)}px`,
+                  }"
+                />
+                <span
+                  aria-hidden="true"
+                  class="pointer-events-none absolute top-0 left-0 z-[1000000002] rounded-chip border border-line bg-surface px-1 text-xs whitespace-nowrap text-ink"
+                  data-testid="wb-guide-gap"
+                  :style="{
+                    transform: `translate(${(g.x1 + g.x2) / 2}px, ${(g.y1 + g.y2) / 2}px) scale(${1 / view.zoom}) translate(-50%, -50%)`,
+                    transformOrigin: '0 0',
+                  }"
+                  >{{ g.gap }} px</span
+                >
+              </template>
+            </template>
           </div>
           <!-- Mode pena: lapisan penangkap penunjuk di atas semua kartu. -->
           <div
@@ -6806,8 +6996,8 @@ const toolBtn =
           @undo="undoStroke"
           @done="stopPen"
         />
-        <!-- Bar pilihan (revisi 52): palet warna, Aksi (menu yang sama dengan klik kanan), Hapus. Panel format menempel di
-             kanannya (slot wb-format-slot) saat mengedit teks, dan turun ke baris kedua bila tidak muat. -->
+        <!-- Bar pilihan (revisi 52): palet warna, Aksi (menu yang sama dengan klik kanan), Hapus. Panel format teks
+             menempel di kartu yang diedit sejak revisi 76 (WbFormatBar). -->
         <div
           v-if="state === 'ok' && canWrite && selected.size > 0 && !penOn && !listMode"
           class="pointer-events-none absolute top-2 right-2 left-2 z-20 flex flex-wrap items-start gap-2"
@@ -6892,7 +7082,6 @@ const toolBtn =
               </p>
             </template>
           </div>
-          <div id="wb-format-slot" class="pointer-events-auto max-w-full empty:hidden" />
         </div>
         <!-- Bar garis terpilih (revisi 53): Aksi membuka menu yang sama dengan klik kanan pada garis (urutan, gaya). -->
         <div

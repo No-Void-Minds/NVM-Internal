@@ -572,6 +572,33 @@ html[data-keyboard] :is(.bar-bawah, .aksi-utama) {
 .wb-card-selected {
   box-shadow: 0 0 0 var(--wb-ring) var(--color-mark);
 }
+/* Revisi 76: kartu yang diseret terangkat dari kanvas (bayangan lebih jauh), supaya jelas mana yang sedang dipegang.
+   Garis pilihan tetap ada. Transisi singkat saat terangkat saja (umpan balik seret, MOTION 2); turunnya langsung. Mati saat reduced motion. */
+.wb-card-lifted {
+  box-shadow: 0 8px 20px color-mix(in srgb, var(--color-ink) 22%, transparent);
+}
+.wb-card-selected.wb-card-lifted {
+  box-shadow:
+    0 0 0 var(--wb-ring) var(--color-mark),
+    0 8px 20px color-mix(in srgb, var(--color-ink) 22%, transparent);
+}
+.wb-card-shape.wb-card-lifted {
+  filter: drop-shadow(0 6px 10px color-mix(in srgb, var(--color-ink) 28%, transparent));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wb-card-lifted {
+    transition:
+      box-shadow 120ms ease-out,
+      filter 120ms ease-out;
+  }
+}
+/* Kartu yang sedang diedit: tepinya untuk menyeret (kursor move), area teks tetap kursor teks. */
+.wb-card-editing :is([contenteditable='true'], input, textarea) {
+  cursor: text;
+}
+.wb-card-editing :is(button, a, select) {
+  cursor: pointer;
+}
 /* Bingkai grup terpilih (revisi 50): putus-putus seperti fokus, tebal tetap 2 px di layar. */
 .wb-group-frame {
   outline: var(--wb-ring) dashed var(--color-mark);

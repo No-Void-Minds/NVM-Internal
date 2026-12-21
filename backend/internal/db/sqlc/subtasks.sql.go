@@ -29,6 +29,24 @@ func (q *Queries) AddSubtaskAssignee(ctx context.Context, arg AddSubtaskAssignee
 	return err
 }
 
+const addSubtaskResultLink = `-- name: AddSubtaskResultLink :one
+INSERT INTO subtask_result_links (subtask_id, url, created_by) VALUES ($1, $2, $3)
+RETURNING id
+`
+
+type AddSubtaskResultLinkParams struct {
+	SubtaskID int64
+	Url       string
+	CreatedBy pgtype.Int8
+}
+
+func (q *Queries) AddSubtaskResultLink(ctx context.Context, arg AddSubtaskResultLinkParams) (int64, error) {
+	row := q.db.QueryRow(ctx, addSubtaskResultLink, arg.SubtaskID, arg.Url, arg.CreatedBy)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const checkSubtask = `-- name: CheckSubtask :exec
 UPDATE task_subtasks SET done_at = now(), done_by = $1 WHERE id = $2 AND task_id = $3
 `
@@ -131,6 +149,22 @@ func (q *Queries) CreateSubtask(ctx context.Context, arg CreateSubtaskParams) (i
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const deleteSubtaskResultLink = `-- name: DeleteSubtaskResultLink :one
+DELETE FROM subtask_result_links WHERE id = $1 AND subtask_id = $2 RETURNING url
+`
+
+type DeleteSubtaskResultLinkParams struct {
+	ID        int64
+	SubtaskID int64
+}
+
+func (q *Queries) DeleteSubtaskResultLink(ctx context.Context, arg DeleteSubtaskResultLinkParams) (string, error) {
+	row := q.db.QueryRow(ctx, deleteSubtaskResultLink, arg.ID, arg.SubtaskID)
+	var url string
+	err := row.Scan(&url)
+	return url, err
 }
 
 const deleteSubtasks = `-- name: DeleteSubtasks :exec
@@ -327,6 +361,37 @@ func (q *Queries) ListSubtaskAssignees(ctx context.Context, subtaskIds []int64) 
 	return items, nil
 }
 
+const listSubtaskResultLinks = `-- name: ListSubtaskResultLinks :many
+SELECT id, subtask_id, url FROM subtask_result_links WHERE subtask_id = ANY($1::bigint[]) ORDER BY subtask_id, id
+`
+
+type ListSubtaskResultLinksRow struct {
+	ID        int64
+	SubtaskID int64
+	Url       string
+}
+
+// Revisi 76: tautan hasil sub task, urut sesuai waktu ditambah. Satu query untuk semua sub task di task itu.
+func (q *Queries) ListSubtaskResultLinks(ctx context.Context, subtaskIds []int64) ([]ListSubtaskResultLinksRow, error) {
+	rows, err := q.db.Query(ctx, listSubtaskResultLinks, subtaskIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSubtaskResultLinksRow{}
+	for rows.Next() {
+		var i ListSubtaskResultLinksRow
+		if err := rows.Scan(&i.ID, &i.SubtaskID, &i.Url); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSubtasks = `-- name: ListSubtasks :many
 SELECT st.id, st.task_id, st.title, st.description, st.reference_url, st.deliverable_url,
        st.position, st.done_at, st.created_by, st.due_date, st.result_note,
@@ -472,6 +537,18 @@ func (q *Queries) SubtaskSlot(ctx context.Context, taskID string) (SubtaskSlotRo
 	var i SubtaskSlotRow
 	err := row.Scan(&i.Total, &i.NextPosition)
 	return i, err
+}
+
+const syncSubtaskDeliverable = `-- name: SyncSubtaskDeliverable :exec
+UPDATE task_subtasks SET deliverable_url = coalesce((
+  SELECT l.url FROM subtask_result_links l WHERE l.subtask_id = $1 ORDER BY l.id LIMIT 1), '')
+WHERE id = $1
+`
+
+// Kolom lama selalu berisi tautan pertama (revisi 76), untuk image :sebelum saat kembali darurat tanpa migrate down.
+func (q *Queries) SyncSubtaskDeliverable(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, syncSubtaskDeliverable, id)
+	return err
 }
 
 const uncheckSubtask = `-- name: UncheckSubtask :exec

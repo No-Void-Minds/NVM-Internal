@@ -107,7 +107,7 @@ docker exec "$PG_CONTAINER" psql -U nvm_internal_migrator -d nvm_internal_prod -
 docker exec "$PG_CONTAINER" rm /tmp/10-grants.sql
 ```
 
-Hasil query terakhir di `10-grants.sql` harus tepat enam belas tabel: `activity_attachments`, `audit_logs`, `notifications` dan `push_subscriptions` (sejak migrasi 000036, revisi 64), `subtask_assignees`, `task_assignees`, `task_deliverable_links` (sejak migrasi 000041, revisi 72), `task_labels`, `task_subtasks`, `user_sessions`, `user_todos`, `wb_boards`, `wb_cards` (sejak migrasi 000023, Whiteboard W1), `wb_connectors`, `wb_files`, `wb_link_previews` (sejak migrasi 000024, Whiteboard W3).
+Hasil query terakhir di `10-grants.sql` harus tepat tujuh belas tabel: `activity_attachments`, `audit_logs`, `notifications` dan `push_subscriptions` (sejak migrasi 000036, revisi 64), `subtask_assignees`, `subtask_result_links` (sejak migrasi 000043, revisi 76), `task_assignees`, `task_deliverable_links` (sejak migrasi 000041, revisi 72), `task_labels`, `task_subtasks`, `user_sessions`, `user_todos`, `wb_boards`, `wb_cards` (sejak migrasi 000023, Whiteboard W1), `wb_connectors`, `wb_files`, `wb_link_previews` (sejak migrasi 000024, Whiteboard W3).
 
 Cek bahwa role aplikasi tidak bisa mengubah skema (harus `permission denied`):
 
@@ -600,7 +600,7 @@ Urutan `rilis.sh` tanpa opsi:
 5. `./deploy/backup.sh`; baris terakhir `backup.log` harus `OK`.
 6. Tag `nvm-internal-backend` dan `nvm-internal-frontend` `:latest` menjadi `:sebelum`.
 7. `git merge --ff-only <commit target>`. Bukan `git pull`, supaya yang naik tepat commit yang CI-nya sudah dicek.
-8. Bila ada migrasi baru: `migrate up` (image `migrate/migrate:v4.18.3` di `PG_NETWORK` dengan `MIGRATOR_URL`), lalu versi harus sama dengan migrasi terbaru dan tidak dirty. Bila ada migrasi baru atau `deploy/sql` berubah: `10-grants.sql` dijalankan sebagai `nvm_internal_migrator`. Berkas itu aman diulang, dan migrasi yang menambah tabel selalu butuh grants ulang walaupun `deploy/sql` tidak berubah. Cek keluarannya sama dengan daftar DELETE di langkah 3 (enam belas tabel sejak migrasi 000041).
+8. Bila ada migrasi baru: `migrate up` (image `migrate/migrate:v4.18.3` di `PG_NETWORK` dengan `MIGRATOR_URL`), lalu versi harus sama dengan migrasi terbaru dan tidak dirty. Bila ada migrasi baru atau `deploy/sql` berubah: `10-grants.sql` dijalankan sebagai `nvm_internal_migrator`. Berkas itu aman diulang, dan migrasi yang menambah tabel selalu butuh grants ulang walaupun `deploy/sql` tidak berubah. Cek keluarannya sama dengan daftar DELETE di langkah 3 (tujuh belas tabel sejak migrasi 000043).
 9. `docker compose up -d --build`.
 10. Health check `http://127.0.0.1:8094/api/health` berulang sampai 60 detik.
 11. Bila build atau health gagal:
@@ -944,6 +944,24 @@ Menukar `nvm_internal_pulih` menjadi `nvm_internal_prod` (rename database dengan
 - `LATIHAN LOLOS`, lalu database latihan dan `~/latihan-nvm` terhapus.
 
 Langkah 3 (`rilis.sh --kembali` ke image `:sebelum`) tidak berubah sejak revisi 69 dan tidak dilatih ulang di laptop.
+
+### Daftar periksa rilis revisi 76 (hasil sub task banyak tautan)
+
+Rilis ini menaikkan 000043 (produksi 42 ke 43): tabel baru `subtask_result_links`, tautan hasil sub task yang lama dipindah jadi item pertama. Kolom `task_subtasks.deliverable_url` tetap ada dan selalu berisi tautan pertama, jadi kembali darurat ke image `:sebelum` (revisi 75) tidak butuh `migrate down` (pola revisi 72).
+
+- [ ] Cek hanya baca sebelum rilis: hasilnya harus 0. Baris selain 0 berarti ada tautan hasil lama yang bukan http(s); migrasi akan gagal (tanpa data hilang) sampai baris itu dirapikan lewat aplikasi.
+
+```bash
+docker exec -i -e PGOPTIONS="-c default_transaction_read_only=on" nvm-internal-postgres \
+  psql -U nvm_internal_migrator -d nvm_internal_prod -Atc \
+  "SELECT count(*) FROM task_subtasks WHERE btrim(deliverable_url) <> '' AND btrim(deliverable_url) !~* '^https?://'"
+```
+
+- [ ] Job CI `pra-deploy` commit target hijau (termasuk `TestTurunNaik000043` dan `TestSubtaskResultLinks`).
+- [ ] `./deploy/rilis.sh --uji`, lalu `./deploy/rilis.sh`. Versi sesudahnya 43, tidak dirty; daftar DELETE grants tujuh belas tabel (bagian 3).
+- [ ] Sesudah rilis: buka satu sub task yang dulu punya tautan hasil, tautannya tampil sebagai item pertama daftar Tautan hasil.
+
+Kembali darurat: `rilis.sh --kembali` saja. Tautan kedua dan seterusnya yang ditambah sesudah rilis tidak terlihat di image lama (tetap tersimpan di tabel baru); tautan pertama tetap terbaca. `migrate down` hanya bila skema 43 sendiri bermasalah, dan itu menghapus tautan kedua dan seterusnya.
 
 ### Darurat (manual)
 

@@ -76,46 +76,36 @@ const buttonSecondary =
       :id="`${uid}-body`"
       :class="variant === 'bar' ? 'border-t border-line p-3' : ''"
     >
-      <!-- Revisi 75: kartu di kolom kiri ringkas (foto kecil, nama, divisi, Ubah profil di kanan), supaya panel To Do
-           dan Panggil di bawahnya dapat sisa tinggi tanpa kolom bergulir. Ajakan isi jabatan tetap ada di bar. -->
-      <div v-if="variant === 'card'" class="flex min-w-0 items-center gap-3">
+      <!-- Revisi 76: kepala kartu kembali seperti sebelum revisi 75 (foto besar di tengah, nama, jabatan, divisi).
+           Grid 2x2 Task saya dari revisi 75 tetap; jarak antarbagian 8 px supaya Panggil masih terlihat tanpa gulir di
+           1920x900. -->
+      <div v-if="variant === 'card'" class="flex flex-col items-center text-center">
         <UserAvatar
           :user-id="session.user.id"
           :name="session.user.name"
           :avatar-id="session.user.avatar_id"
-          size="md"
+          size="xl"
           decorative
         />
-        <div class="min-w-0 flex-1">
-          <p class="truncate font-semibold">{{ session.user.name }}</p>
-          <p class="truncate text-sm text-ink-muted">{{ session.user.division_name || 'Tanpa divisi' }}</p>
-        </div>
-        <button
-          type="button"
-          :class="[buttonSecondary, focusRing]"
-          class="shrink-0 px-3 text-sm"
-          @click="emit('edit')"
-        >
-          Ubah profil
-        </button>
+        <p class="mt-2 font-semibold break-words">{{ session.user.name }}</p>
+        <p v-if="session.user.job_title" class="text-sm break-words">{{ session.user.job_title }}</p>
+        <p class="text-sm text-ink-muted">{{ session.user.division_name || 'Tanpa divisi' }}</p>
       </div>
 
-      <template v-else>
-        <!-- Jabatan kosong tampil sebagai ajakan mengisi, bukan teks contoh yang terlihat seperti data. -->
-        <button
-          v-if="!session.user.job_title"
-          type="button"
-          class="inline-flex min-h-11 w-full items-center justify-center rounded-card border border-dashed border-line px-3 text-sm text-ink-muted hover:bg-canvas hover:text-ink"
-          :class="focusRing"
-          @click="emit('edit')"
-        >
-          Jabatanmu belum diisi. Tambahkan jabatan
-        </button>
+      <!-- Jabatan kosong tampil sebagai ajakan mengisi, bukan teks contoh yang terlihat seperti data. -->
+      <button
+        v-if="!session.user.job_title"
+        type="button"
+        class="inline-flex min-h-11 w-full items-center justify-center rounded-card border border-dashed border-line px-3 text-sm text-ink-muted hover:bg-canvas hover:text-ink"
+        :class="[focusRing, variant === 'card' ? 'mt-2' : '']"
+        @click="emit('edit')"
+      >
+        Jabatanmu belum diisi. Tambahkan jabatan
+      </button>
 
-        <button type="button" :class="[buttonSecondary, focusRing]" class="mt-3 w-full" @click="emit('edit')">
-          Ubah profil
-        </button>
-      </template>
+      <button type="button" :class="[buttonSecondary, focusRing]" class="mt-2 w-full" @click="emit('edit')">
+        Ubah profil
+      </button>
 
       <div v-if="showCounts" class="mt-2 border-t border-line pt-2">
         <div class="flex flex-wrap items-baseline justify-between gap-x-2">

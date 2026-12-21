@@ -17,9 +17,11 @@ export type TaskSubtask = {
   id: number
   title: string
   description: string
-  // reference_url diisi yang menugaskan sebagai acuan, deliverable_url diisi yang mengerjakan sebagai hasil.
+  // reference_url diisi yang menugaskan sebagai acuan. deliverable_url hanya salinan tautan hasil pertama
+  // (revisi 76); daftar lengkapnya result_links.
   reference_url: string
   deliverable_url: string
+  result_links: DeliverableLink[]
   created_by: string
   created_by_id: number | null
   done: boolean
@@ -227,6 +229,14 @@ export function addDeliverableLink(id: string, version: number, url: string) {
 
 export function removeDeliverableLink(id: string, version: number, linkId: number) {
   return request<{ version: number }>('DELETE', `/tasks/${id}/deliverable-links/${linkId}?version=${version}`)
+}
+
+export function addSubtaskResultLink(id: string, subtaskId: number, url: string) {
+  return apiPost<{ id: number }>(`/tasks/${id}/subtasks/${subtaskId}/result-links`, { url })
+}
+
+export function removeSubtaskResultLink(id: string, subtaskId: number, linkId: number) {
+  return request<void>('DELETE', `/tasks/${id}/subtasks/${subtaskId}/result-links/${linkId}`)
 }
 
 // subtaskIds hanya untuk PIC sub task yang mengembalikan Ready ke On Progress (revisi 22).

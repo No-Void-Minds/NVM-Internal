@@ -15,7 +15,8 @@ type CaretDoc = Document & {
 }
 
 export function caretHint(x: number, y: number, target: EventTarget | null): CaretHint {
-  const el = target as HTMLElement | null
+  // Target pointerup bisa window (dikirim ke pendengar window), yang tidak punya closest.
+  const el = target instanceof Element ? (target as HTMLElement) : null
   const hint: CaretHint = { x, y }
   const item = el?.closest<HTMLElement>('[data-item-text]')
   const cell = el?.closest<HTMLElement>('[data-cell-text]')

@@ -243,6 +243,9 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 	tk.POST("/subtasks", ubah, s.addSubtask)
 	tk.PUT("/subtasks/:subtaskId", ubah, s.updateSubtask)
 	tk.DELETE("/subtasks/:subtaskId", ubah, s.deleteSubtask)
+	// Revisi 76: tautan hasil sub task, hak sama dengan mengisi hasil sub task (dicek di service).
+	tk.POST("/subtasks/:subtaskId/result-links", ubah, s.addSubtaskResultLink)
+	tk.DELETE("/subtasks/:subtaskId/result-links/:linkId", ubah, s.removeSubtaskResultLink)
 	tk.POST("/subtasks/:subtaskId/attachments", ubah, s.uploadSubtaskAttachment)
 	// Aktivitas Harian (revisi 21). Hak lihat dan ubah dicek di service; Direksi ditolak di depan untuk semua rute
 	// Aktivitas, termasuk ekspor dan lampiran (revisi 73 keputusan 7).

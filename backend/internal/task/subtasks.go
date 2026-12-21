@@ -118,6 +118,8 @@ type SubtaskView struct {
 	DueDate        pgtype.Date
 	ResultNote     string
 	Assignees      []sqlc.ListSubtaskAssigneesRow
+	// ResultLinks: tautan hasil, urut sesuai waktu ditambah (revisi 76).
+	ResultLinks []sqlc.ListSubtaskResultLinksRow
 }
 
 func loadSubtaskViews(ctx context.Context, q *sqlc.Queries, taskID string) ([]SubtaskView, error) {
@@ -134,8 +136,9 @@ func loadSubtaskViews(ctx context.Context, q *sqlc.Queries, taskID string) ([]Su
 			ReferenceURL: r.ReferenceUrl, DeliverableURL: r.DeliverableUrl,
 			CreatedBy: r.CreatedBy.Int64, CreatedByName: r.CreatedByName.String,
 			DoneAt: r.DoneAt, DoneBy: r.DoneByName.String, DueDate: r.DueDate,
-			ResultNote: r.ResultNote.String,
-			Assignees:  []sqlc.ListSubtaskAssigneesRow{},
+			ResultNote:  r.ResultNote.String,
+			Assignees:   []sqlc.ListSubtaskAssigneesRow{},
+			ResultLinks: []sqlc.ListSubtaskResultLinksRow{},
 		}
 		ids[i] = r.ID
 		index[r.ID] = i
@@ -150,6 +153,14 @@ func loadSubtaskViews(ctx context.Context, q *sqlc.Queries, taskID string) ([]Su
 	for _, p := range pics {
 		i := index[p.SubtaskID]
 		out[i].Assignees = append(out[i].Assignees, p)
+	}
+	links, err := q.ListSubtaskResultLinks(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, l := range links {
+		i := index[l.SubtaskID]
+		out[i].ResultLinks = append(out[i].ResultLinks, l)
 	}
 	return out, nil
 }

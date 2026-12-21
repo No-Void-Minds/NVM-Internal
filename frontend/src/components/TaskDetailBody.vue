@@ -4,6 +4,8 @@ import RecurrenceBadge from './RecurrenceBadge.vue'
 import { RouterLink } from 'vue-router'
 import { describeRule, formatPlain, previewSentence } from '../utils/recurrence'
 import LoadingSkeleton from './LoadingSkeleton.vue'
+import LinkList from './LinkList.vue'
+import SectionHead from './SectionHead.vue'
 import SubtaskFiles from './SubtaskFiles.vue'
 import SubtaskFieldsForm from './SubtaskFieldsForm.vue'
 import { uploadAttachment } from '../api/attachments'
@@ -22,6 +24,8 @@ import {
   setSubtaskDone,
   addDeliverableLink,
   removeDeliverableLink,
+  addSubtaskResultLink,
+  removeSubtaskResultLink,
   setTaskLabels,
   createTaskRequest,
   rejectTaskRequest,
@@ -85,7 +89,6 @@ const editingSub = ref<number | null>(null)
 const editForm = ref<SubtaskForm>(emptyForm())
 // Tautan hasil diisi langsung di Detail, tanpa masuk mode Ubah, karena itu yang paling sering
 // diperbarui: satu sub task bisa berganti tautan hasil beberapa kali sampai disetujui.
-const resultLink = ref('')
 const resultNote = ref('')
 const savingLink = ref(false)
 // Sama dengan backend (maxResultNote). Penghitung muncul saat isian mendekati batas.
@@ -557,71 +560,31 @@ async function saveLabels() {
   labelsTrigger.value?.focus()
 }
 
-// Revisi 72: Deliverable berisi daftar tautan. Galatnya tampil di dekat isian, bukan di galat aksi bagian atas.
-const newLink = ref('')
-const linkError = ref('')
-const linkBusy = ref(false)
-const linkInput = ref<HTMLInputElement | null>(null)
-const removedLink = ref('')
-let removedTimer: ReturnType<typeof setTimeout> | null = null
-
-function clearRemoved() {
-  if (removedTimer) clearTimeout(removedTimer)
-  removedTimer = null
-  removedLink.value = ''
-}
-
+// Revisi 72 dan 76: aksi tautan Deliverable dan hasil sub task untuk LinkList. Mengembalikan '' bila berhasil,
+// atau pesan galat yang ditampilkan LinkList di dekat isiannya.
 async function linkAction(action: (id: string, version: number) => Promise<unknown>, success: string) {
   const t = task.value
-  if (!t || linkBusy.value) return false
-  linkBusy.value = true
-  linkError.value = ''
+  if (!t) return 'Task belum termuat. Muat ulang halaman.'
   try {
     await action(t.id, t.version)
     emit('changed', success)
     // Muat ulang diam-diam: tanpa skeleton, isian tetap ada dan fokus tidak jatuh ke awal halaman.
     await load(true)
-    return true
+    return ''
   } catch (err) {
-    linkError.value = messageOf(err)
     if (err instanceof ApiError && (err.status === 409 || err.status === 404)) await load(true)
-    return false
-  } finally {
-    linkBusy.value = false
+    return messageOf(err)
   }
 }
 
-async function addLink(url = newLink.value.trim()) {
-  if (!url) {
-    linkError.value = 'Isi tautan deliverable dulu.'
-    return
-  }
-  if (!/^https?:\/\//i.test(url)) {
-    linkError.value = 'Tautan deliverable harus diawali http:// atau https://.'
-    return
-  }
-  const fromInput = url === newLink.value.trim()
-  const ok = await linkAction((id, v) => addDeliverableLink(id, v, url), 'Tautan deliverable ditambahkan.')
-  if (ok && fromInput) newLink.value = ''
-}
-
-async function removeLink(linkId: number, url: string) {
-  const ok = await linkAction((id, v) => removeDeliverableLink(id, v, linkId), 'Tautan deliverable dihapus.')
-  if (!ok) return
-  // Hapus tanpa konfirmasi, sama dengan To Do: bisa diurungkan selama enam detik.
-  if (removedTimer) clearTimeout(removedTimer)
-  removedLink.value = url
-  removedTimer = setTimeout(clearRemoved, 6000)
-  // Tombol yang ditekan sudah hilang dari daftar, jadi fokus pindah ke isian supaya tidak jatuh ke awal halaman.
-  await nextTick()
-  linkInput.value?.focus()
-}
-
-function undoRemove() {
-  const url = removedLink.value
-  clearRemoved()
-  if (url) void addLink(url)
-}
+const addDeliverable = (url: string) =>
+  linkAction((id, v) => addDeliverableLink(id, v, url), 'Tautan deliverable ditambahkan.')
+const removeDeliverable = (linkId: number) =>
+  linkAction((id, v) => removeDeliverableLink(id, v, linkId), 'Tautan deliverable dihapus.')
+const addResultLink = (s: TaskSubtask) => (url: string) =>
+  linkAction((id) => addSubtaskResultLink(id, s.id, url), 'Tautan hasil ditambahkan.')
+const removeResultLink = (s: TaskSubtask) => (linkId: number) =>
+  linkAction((id) => removeSubtaskResultLink(id, s.id, linkId), 'Tautan hasil dihapus.')
 
 const deleteOpen = ref(false)
 // Revisi 31: task dari seri aktif wajib memilih nasib serinya, tanpa pilihan bawaan, karena menghapus kemunculan
@@ -711,20 +674,18 @@ const subtaskPercent = computed(() => {
 
 function toggleDetail(s: TaskSubtask) {
   openSub.value = openSub.value === s.id ? null : s.id
-  resultLink.value = s.deliverable_url
   resultNote.value = s.result_note
   rowErrors.value = { ...rowErrors.value, [s.id]: '' }
 }
 
-// Catatan hasil dan tautan hasil disimpan dalam satu permintaan (revisi 18). Isi lain dikirim ulang apa adanya
-// supaya tidak tertimpa kosong.
+// Catatan hasil disimpan lewat ubah sub task; isi lain dikirim ulang apa adanya supaya tidak tertimpa kosong.
+// Tautan hasil punya daftar sendiri sejak revisi 76 (LinkList), jadi tidak ikut di sini.
 async function saveResult(s: TaskSubtask) {
   const t = task.value
-  const link = resultLink.value.trim()
   const note = resultNote.value.trim()
   if (!t || savingLink.value) return
-  if (link === s.deliverable_url && note === s.result_note) {
-    announce.value = 'Tidak ada perubahan hasil.'
+  if (note === s.result_note) {
+    announce.value = 'Tidak ada perubahan catatan.'
     return
   }
   savingLink.value = true
@@ -734,12 +695,12 @@ async function saveResult(s: TaskSubtask) {
       title: s.title,
       description: s.description,
       reference_url: s.reference_url,
-      deliverable_url: link,
+      deliverable_url: s.deliverable_url,
       pic_id: s.assignees[0]?.id ?? 0,
       due_date: s.due_date ?? '',
       result_note: note,
     })
-    announce.value = 'Hasil disimpan.'
+    announce.value = 'Catatan hasil disimpan.'
     await load(true)
   } catch (err) {
     rowErrors.value = { ...rowErrors.value, [s.id]: messageOf(err) }
@@ -757,19 +718,12 @@ function hasArahan(s: TaskSubtask): boolean {
 }
 
 function hasHasil(s: TaskSubtask): boolean {
-  return !!s.result_note || !!s.deliverable_url || filesOf(s, 'deliverable').length > 0
+  return !!s.result_note || s.result_links.length > 0 || filesOf(s, 'deliverable').length > 0
 }
 
-// Dua tautan sub task: acuan dari yang menugaskan, hasil dari yang mengerjakan (revisi 10).
-function subtaskLinks(s: TaskSubtask): { label: string; url: string }[] {
-  const out: { label: string; url: string }[] = []
-  if (s.reference_url) out.push({ label: 'Acuan', url: s.reference_url })
-  if (s.deliverable_url) out.push({ label: 'Hasil', url: s.deliverable_url })
-  return out
-}
-
+// Tautan sub task: acuan dari yang menugaskan (revisi 10) dan daftar tautan hasil (revisi 76).
 function linkCount(s: TaskSubtask): number {
-  return subtaskLinks(s).length
+  return (s.reference_url ? 1 : 0) + s.result_links.length
 }
 
 // Nama di pilihan PIC: akun sendiri ditandai supaya tidak perlu mengingat nama sendiri di daftar.
@@ -867,8 +821,10 @@ const buttonSecondary =
       </p>
     </div>
 
+    <!-- Revisi 76: semua bagian memakai SectionHead (judul kiri, aksi bagian kanan, tinggi 44 px), isi mulai
+         8 px di bawahnya, dan jarak antar bagian 24 px. Aksi task sendiri hanya di bar bawah. -->
     <section>
-      <component :is="sectionTag" class="font-semibold">Detail</component>
+      <SectionHead :tag="sectionTag" title="Detail" />
       <!-- Di halaman lebar pasangan label dan nilai disusun empat kolom supaya tidak memanjang ke bawah. -->
       <dl
         class="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm"
@@ -975,16 +931,85 @@ const buttonSecondary =
     >
       <div class="min-w-0 space-y-6">
         <section>
-          <component :is="sectionTag" class="font-semibold">
-            Sub task
-            <span v-if="task.subtasks.length" class="font-normal text-ink-muted">
-              ({{ task.subtask_done }} dari {{ task.subtask_total }} tercentang)
-            </span>
+          <SectionHead :tag="sectionTag">
+            <template #title>
+              Sub task
+              <span v-if="task.subtasks.length" class="font-normal text-ink-muted">
+                ({{ task.subtask_done }} dari {{ task.subtask_total }} tercentang)
+              </span>
+            </template>
+            <template v-if="task.can.add_subtask" #actions>
+              <button
+                ref="addTrigger"
+                type="button"
+                :aria-expanded="addOpen"
+                aria-controls="sub-new-form"
+                class="inline-flex min-h-11 items-center gap-2 rounded-card border border-line px-4 text-sm font-medium hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mark md:active:translate-y-px"
+                @click="addOpen ? closeAdd() : openAdd()"
+              >
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  class="size-4"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                >
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+                Tambah sub task
+              </button>
+            </template>
+          </SectionHead>
+          <!-- Revisi 17: form tambah dilipat supaya panel tidak langsung panjang saat orang hanya melihat task.
+               Revisi 76: form terbuka tepat di bawah tombolnya di kepala bagian. -->
+          <component
+            :is="addSheet ? BaseDialog : 'div'"
+            v-if="task.can.add_subtask"
+            v-bind="addSheet ? { open: addOpen, title: 'Tambah sub task', variant: 'panel' } : {}"
+            @close="closeAdd"
+          >
+            <Transition
+              enter-from-class="opacity-0 -translate-y-1"
+              enter-active-class="transition duration-150 ease-out motion-reduce:transition-none"
+              leave-to-class="opacity-0"
+              leave-active-class="transition duration-100 ease-in motion-reduce:transition-none"
+            >
+              <form
+                v-if="addOpen"
+                id="sub-new-form"
+                class="space-y-2"
+                :class="addSheet ? '' : 'mt-2 rounded-card border border-dashed border-line p-3'"
+                aria-label="Tambah sub task"
+                @submit.prevent="submitNewSubtask"
+                @keydown.esc.stop.prevent="closeAdd"
+              >
+                <SubtaskFieldsForm
+                  v-model="newForm"
+                  id-prefix="sub-new"
+                  label-suffix="baru"
+                  :pic-options="labeled(picOptions)"
+                  :task-due="task.due_date"
+                  with-files
+                />
+                <!-- Di lembar, tombol menempel di dasar area gulir yang ikut memendek saat keyboard terbuka. -->
+                <div
+                  class="flex flex-wrap gap-2"
+                  :class="addSheet ? 'sticky -bottom-4 -mx-5 border-t border-line bg-surface px-5 py-3' : ''"
+                >
+                  <button type="submit" :class="buttonPrimary" :disabled="addingSub || !newForm.title.trim()">
+                    {{ addingSub ? 'Menyimpan...' : 'Simpan sub task' }}
+                  </button>
+                  <button type="button" :class="buttonSecondary" @click="closeAdd">Batal</button>
+                </div>
+              </form>
+            </Transition>
           </component>
-          <p v-if="task.subtasks.length && task.status !== 'on_progress'" class="mt-1 text-sm text-ink-muted">
+          <p v-if="task.subtasks.length && task.status !== 'on_progress'" class="mt-2 text-sm text-ink-muted">
             Sub task bisa dicentang PIC sub task, PIC task, pembuat task, dan Manajer saat task On Progress.
           </p>
-          <p v-else-if="readyReason" class="mt-1 text-sm text-ink-muted">
+          <p v-else-if="readyReason" class="mt-2 text-sm text-ink-muted">
             Sub task bisa dicentang PIC sub task, PIC task, pembuat task, dan Manajer. Semua harus tercentang
             sebelum task bisa Ready.
           </p>
@@ -1006,7 +1031,7 @@ const buttonSecondary =
             />
           </div>
 
-          <ol v-if="task.subtasks.length" class="mt-3 space-y-2">
+          <ol v-if="task.subtasks.length" class="mt-2 space-y-2">
             <!-- Garis tebal di tepi kiri menandai sub task yang dikerjakan pengguna ini, supaya pekerjaannya
                  sendiri langsung ketemu di task yang sub task-nya banyak. -->
             <li
@@ -1206,31 +1231,6 @@ const buttonSecondary =
                     <p v-if="s.result_note && !s.can_edit" class="text-sm whitespace-pre-line break-words">
                       {{ s.result_note }}
                     </p>
-                    <a
-                      v-if="s.deliverable_url"
-                      :href="s.deliverable_url"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      :class="linkChip"
-                    >
-                      <svg
-                        aria-hidden="true"
-                        viewBox="0 0 24 24"
-                        class="size-5 shrink-0"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="1.75"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                      >
-                        <path
-                          d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"
-                        />
-                      </svg>
-                      <span class="shrink-0 text-ink-muted">Hasil</span>
-                      <span class="truncate">{{ s.deliverable_url }}</span>
-                    </a>
-
                     <form v-if="s.can_edit" class="space-y-2" novalidate @submit.prevent="saveResult(s)">
                       <div>
                         <label :for="`sub-note-${s.id}`" class="block text-sm text-ink-muted"
@@ -1255,24 +1255,23 @@ const buttonSecondary =
                           {{ resultNote.length }} dari {{ maxResultNote }} karakter
                         </p>
                       </div>
-                      <div>
-                        <label :for="`sub-result-${s.id}`" class="block text-sm text-ink-muted"
-                          >Tautan hasil</label
-                        >
-                        <input
-                          :id="`sub-result-${s.id}`"
-                          v-model="resultLink"
-                          type="url"
-                          maxlength="2000"
-                          inputmode="url"
-                          placeholder="https://"
-                          class="mt-1 block min-h-11 w-full rounded-card border border-line bg-surface px-3 text-sm"
-                        />
-                      </div>
                       <button type="submit" :class="buttonSecondary" :disabled="savingLink">
-                        {{ savingLink ? 'Menyimpan...' : 'Simpan hasil' }}
+                        {{ savingLink ? 'Menyimpan...' : 'Simpan catatan' }}
                       </button>
                     </form>
+
+                    <div v-if="s.result_links.length || s.can_edit">
+                      <p class="text-sm text-ink-muted">Tautan hasil</p>
+                      <LinkList
+                        :links="s.result_links"
+                        :can-edit="s.can_edit"
+                        :input-id="`sub-result-${s.id}`"
+                        noun="hasil"
+                        empty-text=""
+                        :add="addResultLink(s)"
+                        :remove="removeResultLink(s)"
+                      />
+                    </div>
 
                     <SubtaskFiles
                       :ref="(el) => setDropTarget('subResult', el)"
@@ -1305,88 +1304,15 @@ const buttonSecondary =
             </li>
           </ol>
           <p v-else class="mt-2 text-sm text-ink-muted">Belum ada sub task.</p>
-
-          <!-- Revisi 17: form tambah dilipat supaya panel tidak langsung panjang saat orang hanya melihat task.
-               Isian yang sudah diketik tetap tersimpan di newForm selama panel terbuka. -->
-          <template v-if="task.can.add_subtask">
-            <button
-              ref="addTrigger"
-              type="button"
-              :aria-expanded="addOpen"
-              aria-controls="sub-new-form"
-              class="mt-3 inline-flex min-h-11 items-center gap-2 rounded-card border border-line px-4 text-sm font-medium hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mark md:active:translate-y-px"
-              @click="addOpen ? closeAdd() : openAdd()"
-            >
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 24 24"
-                class="size-4"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.75"
-                stroke-linecap="round"
-              >
-                <path d="M12 5v14M5 12h14" />
-              </svg>
-              Tambah sub task
-            </button>
-            <component
-              :is="addSheet ? BaseDialog : 'div'"
-              v-bind="addSheet ? { open: addOpen, title: 'Tambah sub task', variant: 'panel' } : {}"
-              @close="closeAdd"
-            >
-              <Transition
-                enter-from-class="opacity-0 -translate-y-1"
-                enter-active-class="transition duration-150 ease-out motion-reduce:transition-none"
-                leave-to-class="opacity-0"
-                leave-active-class="transition duration-100 ease-in motion-reduce:transition-none"
-              >
-                <form
-                  v-if="addOpen"
-                  id="sub-new-form"
-                  class="space-y-2"
-                  :class="addSheet ? '' : 'mt-3 rounded-card border border-dashed border-line p-3'"
-                  aria-label="Tambah sub task"
-                  @submit.prevent="submitNewSubtask"
-                  @keydown.esc.stop.prevent="closeAdd"
-                >
-                  <SubtaskFieldsForm
-                    v-model="newForm"
-                    id-prefix="sub-new"
-                    label-suffix="baru"
-                    :pic-options="labeled(picOptions)"
-                    :task-due="task.due_date"
-                    with-files
-                  />
-                  <!-- Di lembar, tombol menempel di dasar area gulir yang ikut memendek saat keyboard terbuka. -->
-                  <div
-                    class="flex flex-wrap gap-2"
-                    :class="
-                      addSheet ? 'sticky -bottom-4 -mx-5 border-t border-line bg-surface px-5 py-3' : ''
-                    "
-                  >
-                    <button
-                      type="submit"
-                      :class="buttonPrimary"
-                      :disabled="addingSub || !newForm.title.trim()"
-                    >
-                      {{ addingSub ? 'Menyimpan...' : 'Simpan sub task' }}
-                    </button>
-                    <button type="button" :class="buttonSecondary" @click="closeAdd">Batal</button>
-                  </div>
-                </form>
-              </Transition>
-            </component>
-          </template>
         </section>
 
         <section v-if="task.description">
-          <component :is="sectionTag" class="font-semibold">Deskripsi</component>
+          <SectionHead :tag="sectionTag" title="Deskripsi" />
           <p class="mt-2 text-sm whitespace-pre-line break-words">{{ task.description }}</p>
         </section>
 
         <FileDropTarget as="section" :enabled="task.can.edit_brief" @files="(f) => dropTargets.brief?.add(f)">
-          <component :is="sectionTag" class="font-semibold">Lampiran brief</component>
+          <SectionHead :tag="sectionTag" title="Lampiran brief" />
           <AttachmentSection
             :ref="(el) => setDropTarget('brief', el)"
             :task-id="task.id"
@@ -1403,83 +1329,15 @@ const buttonSecondary =
           :enabled="task.can.edit_deliverable"
           @files="(f) => dropTargets.deliverable?.add(f)"
         >
-          <component :is="sectionTag" class="font-semibold">Deliverable</component>
-          <ul v-if="task.deliverable_links.length" class="mt-2 space-y-1" aria-label="Tautan deliverable">
-            <li v-for="l in task.deliverable_links" :key="l.id" class="flex min-w-0 items-center gap-1">
-              <a
-                :href="l.url"
-                target="_blank"
-                rel="noopener noreferrer"
-                :title="l.url"
-                class="flex min-h-11 min-w-0 flex-1 items-center text-sm text-mark underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mark"
-              >
-                <span class="truncate">{{ l.url }}</span>
-              </a>
-              <button
-                v-if="task.can.edit_deliverable"
-                type="button"
-                class="inline-flex size-11 shrink-0 items-center justify-center rounded-card text-danger hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mark md:active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60"
-                :aria-label="`Hapus tautan ${l.url}`"
-                :disabled="linkBusy"
-                @click="removeLink(l.id, l.url)"
-              >
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 24 24"
-                  class="size-5"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.75"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12h10l1-12M9 7V4h6v3" />
-                </svg>
-              </button>
-            </li>
-          </ul>
-          <p v-else class="mt-2 text-sm text-ink-muted">Belum ada tautan.</p>
-          <div
-            v-if="removedLink"
-            role="status"
-            class="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-card border border-line px-1 text-sm"
-          >
-            <span class="px-2">Tautan dihapus.</span>
-            <span class="flex gap-1">
-              <button type="button" :class="buttonSecondary" :disabled="linkBusy" @click="undoRemove">
-                Urungkan
-              </button>
-              <button type="button" :class="buttonSecondary" aria-label="Tutup pesan" @click="clearRemoved">
-                Tutup
-              </button>
-            </span>
-          </div>
-          <form
-            v-if="task.can.edit_deliverable"
-            class="mt-2 flex flex-col gap-2 sm:flex-row"
-            novalidate
-            @submit.prevent="addLink()"
-          >
-            <label for="detail-deliverable" class="sr-only">Tautan deliverable baru</label>
-            <input
-              id="detail-deliverable"
-              ref="linkInput"
-              v-model="newLink"
-              type="url"
-              inputmode="url"
-              placeholder="https://"
-              :aria-invalid="linkError ? 'true' : undefined"
-              :aria-describedby="linkError ? 'detail-deliverable-galat' : undefined"
-              class="min-h-11 min-w-0 flex-1 rounded-card border border-line bg-surface px-3"
-              @input="linkError = ''"
-            />
-            <button type="submit" :class="buttonSecondary" :disabled="linkBusy" :aria-busy="linkBusy">
-              {{ linkBusy ? 'Menyimpan...' : 'Tambah tautan' }}
-            </button>
-          </form>
-          <p v-if="linkError" id="detail-deliverable-galat" role="alert" class="mt-1 text-sm text-danger">
-            {{ linkError }}
-          </p>
+          <SectionHead :tag="sectionTag" title="Deliverable" />
+          <LinkList
+            :links="task.deliverable_links"
+            :can-edit="task.can.edit_deliverable"
+            input-id="detail-deliverable"
+            noun="deliverable"
+            :add="addDeliverable"
+            :remove="removeDeliverable"
+          />
           <AttachmentSection
             :ref="(el) => setDropTarget('deliverable', el)"
             :task-id="task.id"
@@ -1494,7 +1352,19 @@ const buttonSecondary =
 
       <div class="min-w-0 space-y-6">
         <section v-if="task.can_request.length || openRequests.length" data-testid="task-requests">
-          <component :is="sectionTag" class="font-semibold">Permintaan ke pembuat</component>
+          <SectionHead :tag="sectionTag" title="Permintaan ke pembuat">
+            <template v-if="task.can_request.length" #actions>
+              <button
+                v-for="k in task.can_request"
+                :key="k"
+                type="button"
+                :class="buttonSecondary"
+                @click="startRequest(k)"
+              >
+                {{ k === 'check' ? 'Minta dicek' : 'Minta dihapus' }}
+              </button>
+            </template>
+          </SectionHead>
           <ul v-if="openRequests.length" class="mt-2 space-y-3">
             <li
               v-for="r in openRequests"
@@ -1525,32 +1395,16 @@ const buttonSecondary =
             </li>
           </ul>
           <p v-else class="mt-2 text-sm text-ink-muted">Belum ada permintaan yang menunggu.</p>
-          <div v-if="task.can_request.length" class="mt-3 flex flex-wrap gap-2">
-            <button
-              v-for="k in task.can_request"
-              :key="k"
-              type="button"
-              :class="buttonSecondary"
-              @click="startRequest(k)"
-            >
-              {{ k === 'check' ? 'Minta dicek' : 'Minta dihapus' }}
-            </button>
-          </div>
         </section>
 
         <section>
-          <div class="flex items-center justify-between gap-3">
-            <component :is="sectionTag" class="font-semibold">Label</component>
-            <button
-              v-if="task.can.edit_labels && !editingLabels"
-              ref="labelsTrigger"
-              type="button"
-              :class="buttonSecondary"
-              @click="startLabels"
-            >
-              Ubah label
-            </button>
-          </div>
+          <SectionHead :tag="sectionTag" title="Label">
+            <template v-if="task.can.edit_labels && !editingLabels" #actions>
+              <button ref="labelsTrigger" type="button" :class="buttonSecondary" @click="startLabels">
+                Ubah label
+              </button>
+            </template>
+          </SectionHead>
           <div v-if="!editingLabels" class="mt-2 flex flex-wrap gap-1">
             <span
               v-for="l in task.labels"
@@ -1595,7 +1449,7 @@ const buttonSecondary =
         </section>
 
         <section>
-          <component :is="sectionTag" class="font-semibold">Riwayat</component>
+          <SectionHead :tag="sectionTag" title="Riwayat" />
           <ol class="mt-2 space-y-3 border-l border-line pl-3 text-sm">
             <li v-for="h in historyShown" :key="h.id">
               <p>
@@ -1653,17 +1507,21 @@ const buttonSecondary =
         >
           {{ readyReason }}
         </p>
-        <button
-          v-if="task.can.delete"
-          type="button"
-          class="mr-auto inline-flex min-h-11 items-center rounded-card px-3 font-medium text-urgent hover:bg-canvas"
-          @click="openDelete"
-        >
-          Hapus
-        </button>
-        <button v-if="task.can.edit" type="button" :class="buttonSecondary" @click="emit('edit', task)">
-          Ubah
-        </button>
+        <!-- Revisi 76: kelola task (Ubah, Hapus) di kiri, pindah status di kanan, supaya dua jenis aksi tidak
+             bercampur dalam satu deret. -->
+        <div v-if="task.can.edit || task.can.delete" class="mr-auto flex flex-wrap gap-2">
+          <button v-if="task.can.edit" type="button" :class="buttonSecondary" @click="emit('edit', task)">
+            Ubah
+          </button>
+          <button
+            v-if="task.can.delete"
+            type="button"
+            class="inline-flex min-h-11 items-center rounded-card px-3 font-medium text-urgent hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mark"
+            @click="openDelete"
+          >
+            Hapus
+          </button>
+        </div>
         <button
           v-for="m in moves"
           :key="m.to"

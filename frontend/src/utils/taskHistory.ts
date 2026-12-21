@@ -45,6 +45,12 @@ export function describeTaskHistory(h: TaskHistoryItem): string {
       return `menambah tautan deliverable ${String(after.url ?? '')}`
     case 'task_deliverable_link_removed':
       return `menghapus tautan deliverable ${String(h.old_value?.url ?? '')}`
+    case 'subtask_result_link_added':
+      return `menambah tautan hasil ${String(after.url ?? '')} ke sub task "${String(after.title ?? '')}"`
+    case 'subtask_result_link_removed': {
+      const before = h.old_value ?? {}
+      return `menghapus tautan hasil ${String(before.url ?? '')} dari sub task "${String(before.title ?? '')}"`
+    }
     case 'task_deleted':
       return 'menghapus task'
     case 'attachment_added':
@@ -70,7 +76,7 @@ export function describeTaskHistory(h: TaskHistoryItem): string {
           ? `mengubah deadline sub task "${String(after.title ?? '')}" menjadi ${formatDay(String(after.due_date))}`
           : `menghapus deadline sub task "${String(after.title ?? '')}"`
       }
-      // Revisi 18: catatan hasil dan tautan hasil, disimpan bersama dari kotak Hasil.
+      // Revisi 18: catatan hasil. Tautan hasil di sini hanya dari riwayat sebelum revisi 76.
       const name = String(after.title ?? '')
       const noteChanged = (prev.result_note ?? null) !== (after.result_note ?? null)
       const linkChanged = (prev.deliverable_url ?? '') !== (after.deliverable_url ?? '')

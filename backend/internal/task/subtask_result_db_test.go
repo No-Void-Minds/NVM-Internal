@@ -11,7 +11,7 @@ import (
 )
 
 // Revisi 18: catatan hasil sub task. stafC bukan PIC task, hanya PIC sub task (revisi 11), dan tetap boleh
-// mengisi catatan dan tautan hasil dalam satu permintaan serta mengunggah berkas sub task-nya.
+// mengisi catatan dan tautan hasil serta mengunggah berkas sub task-nya.
 func TestSubtaskResultNote(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
@@ -38,8 +38,15 @@ func TestSubtaskResultNote(t *testing.T) {
 	if err := save(f.stafC, ptr("  Final di Drive Konten/Desember, versi B.  "), "https://drive.contoh.id/b"); err != nil {
 		t.Fatalf("PIC sub task dari luar task menyimpan hasil: %v", err)
 	}
-	if note, link := stored(); note == nil || *note != "Final di Drive Konten/Desember, versi B." || link != "https://drive.contoh.id/b" {
-		t.Fatalf("catatan dan tautan harus tersimpan bersama dan dirapikan, dapat %v %q", note, link)
+	// Revisi 76: tautan hasil lewat daftar sendiri; deliverable_url di form ubah diabaikan.
+	if note, link := stored(); note == nil || *note != "Final di Drive Konten/Desember, versi B." || link != "" {
+		t.Fatalf("catatan harus tersimpan dirapikan dan tautan dari form diabaikan, dapat %v %q", note, link)
+	}
+	if _, err := f.svc.AddSubtaskResultLink(ctx, f.stafC, id, sub, "https://drive.contoh.id/b"); err != nil {
+		t.Fatalf("PIC sub task dari luar task menambah tautan hasil: %v", err)
+	}
+	if _, link := stored(); link != "https://drive.contoh.id/b" {
+		t.Fatalf("kolom lama harus berisi tautan pertama, dapat %q", link)
 	}
 
 	// Klien lama dan form Ubah sub task tidak mengirim result_note: isi lama dipertahankan.

@@ -4,13 +4,12 @@ import type { Editor } from '@tiptap/core'
 import { ALIGNS, FONT_SIZES, clearFormat, setAlign, setFontSize } from './wbFormat'
 import { HIGHLIGHTS, TEXT_COLORS, colorClass, highlightClass } from '../../utils/wbRich'
 
-// Panel format teks (revisi 49, ditata ulang revisi 52). Sejak revisi 52 panel ini menempel di bar pilihan kiri atas
-// kanvas (slot #wb-format-slot, di kanan tombol Hapus, turun ke baris kedua bila tidak muat), jadi tidak pernah
-// melayang di atas teks yang sedang diedit. Gayanya sama dengan toolbar pena. Di layar sentuh panel menempel di atas
-// keyboard virtual (visualViewport) dan digulir menyamping. Tanpa slot (mis. bar pilihan tidak ada) panel diletakkan
-// di atas atau bawah baris yang dipilih seperti revisi 49. Tombol tidak mengambil fokus saat diklik (mousedown
-// prevent), jadi pilihan teks tetap ada; keyboard masuk lewat Alt+F10 dan Escape kembali ke teks.
-const props = defineProps<{ editor: Editor; mode: 'slot' | 'float' }>()
+// Panel format teks (revisi 49, 52, 76). Sejak revisi 76 panel menempel di atas kartu yang sedang diedit, atau di
+// bawahnya bila di atas tidak muat, tanpa menutupi kartu itu, dan ikut bergeser saat kanvas digeser atau di-zoom.
+// Di layar sentuh panel menempel di atas keyboard virtual (visualViewport) dan digulir menyamping, karena kartu
+// sering tertutup keyboard. Tombol tidak mengambil fokus saat diklik (mousedown prevent), jadi pilihan teks tetap
+// ada; keyboard masuk lewat Alt+F10 dan Escape kembali ke teks.
+const props = defineProps<{ editor: Editor; mode: 'card' | 'float' }>()
 
 type Panel = '' | 'size' | 'color' | 'highlight' | 'align' | 'link' | 'more'
 const uid = useId()
@@ -27,11 +26,6 @@ const linkError = ref('')
 const linkInput = ref<HTMLInputElement | null>(null)
 
 const allowedLink = (url: string) => /^(https?:\/\/|mailto:)/i.test(url.trim())
-// dodge: panel di slot bar pilihan akan menutupi kartu yang sedang diedit (kartu di tepi atas kanvas), jadi panel
-// pindah menempel di tepi bawah kanvas. Kanvas tidak digeser.
-const dodge = ref(false)
-const fixed = computed(() => docked.value || props.mode === 'float' || dodge.value)
-
 const state = computed(() => {
   void tick.value
   const e = props.editor
@@ -362,14 +356,13 @@ function place() {
   const vv = window.visualViewport
   docked.value = matchMedia('(pointer: coarse)').matches && !!vv
   if (docked.value) void nextTick(onRowScroll)
-  if (props.mode === 'slot' && !docked.value) {
-    placeInSlot(el)
-    return
-  }
-  if (!fixed.value) return
   const bh = el.offsetHeight
   if (docked.value && vv) {
     pos.value = { left: vv.offsetLeft, top: vv.offsetTop + vv.height - bh, width: vv.width }
+    return
+  }
+  if (props.mode === 'card') {
+    placeByCard(el)
     return
   }
   const view = props.editor.view
@@ -392,26 +385,35 @@ function place() {
   pos.value = { left: Math.round(Math.max(8, Math.min(cx - bw / 2, vw - bw - 8))), top: Math.round(y) }
 }
 
-function hits(a: DOMRect | { x: number; y: number; width: number; height: number }, b: DOMRect) {
-  return a.x < b.right && b.x < a.x + a.width && a.y < b.bottom && b.y < a.y + a.height
-}
-function placeInSlot(el: HTMLElement) {
-  const slot = document.getElementById('wb-format-slot')?.getBoundingClientRect()
-  const card = props.editor.view.dom.closest('[data-card]')?.getBoundingClientRect()
-  const canvas = document.querySelector('.wb-canvas')?.getBoundingClientRect()
-  if (!slot || !card || !canvas) {
-    dodge.value = false
-    return
+// Di atas kartu bila muat, di bawahnya bila tidak, selalu di dalam kanvas. Kartu yang lebih tinggi dari kanvas (tabel
+// panjang) memakai kotak field yang sedang diedit sebagai patokan. Sisi bawah dipertahankan selama masih muat,
+// supaya bilah tidak melompat ke atas saat kartu diseret turun.
+let below = false
+function placeByCard(el: HTMLElement) {
+  const dom = props.editor.view.dom
+  const c = document.querySelector('.wb-canvas')?.getBoundingClientRect()
+  const area = c ?? { top: 0, left: 0, right: window.innerWidth, bottom: window.innerHeight }
+  const bw = el.offsetWidth
+  const bh = el.offsetHeight
+  const spot = (r: DOMRect) => {
+    const up = r.top - bh - 8 >= area.top + 8 ? r.top - bh - 8 : null
+    const down = r.bottom + bh + 8 <= area.bottom - 8 ? r.bottom + 8 : null
+    return below && down !== null ? down : (up ?? down)
   }
-  const natural = { x: slot.x, y: slot.y, width: el.offsetWidth, height: el.offsetHeight }
-  const bottom = {
-    x: canvas.x + 8,
-    y: canvas.bottom - el.offsetHeight - 8,
-    width: el.offsetWidth,
-    height: el.offsetHeight,
+  const card = dom.closest('[data-card]')?.getBoundingClientRect() ?? dom.getBoundingClientRect()
+  const field = dom.getBoundingClientRect()
+  const anchor = spot(card) !== null ? card : field
+  const y = spot(anchor) ?? area.top + 8
+  below = y > anchor.top
+  const x = Math.max(area.left + 8, Math.min(anchor.left, area.right - bw - 8))
+  const next = {
+    left: Math.round(x),
+    top: Math.round(Math.max(area.top + 8, Math.min(y, area.bottom - bh - 8))),
   }
-  dodge.value = hits(natural, card) && !hits(bottom, card)
-  if (dodge.value) pos.value = { left: Math.round(bottom.x), top: Math.round(bottom.y) }
+  // Zoom dan geser kanvas bisa beranimasi: selama kartu masih bergerak, posisi diikuti per frame sampai diam.
+  const moved = next.left !== pos.value.left || next.top !== pos.value.top
+  pos.value = next
+  if (moved) schedule()
 }
 
 let ro: ResizeObserver | undefined
@@ -421,6 +423,9 @@ onMounted(() => {
   window.addEventListener('resize', schedule)
   window.addEventListener('scroll', schedule, true)
   window.addEventListener('wheel', schedule, { capture: true, passive: true })
+  // Geser kanvas dan seret kartu (revisi 76) lewat penunjuk, juga zoom dan geser lewat keyboard.
+  window.addEventListener('pointermove', schedule, { capture: true, passive: true })
+  window.addEventListener('keyup', schedule, true)
   window.visualViewport?.addEventListener('resize', schedule)
   window.visualViewport?.addEventListener('scroll', schedule)
   ro = new ResizeObserver(schedule)
@@ -433,6 +438,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', schedule)
   window.removeEventListener('scroll', schedule, true)
   window.removeEventListener('wheel', schedule, { capture: true })
+  window.removeEventListener('pointermove', schedule, { capture: true })
+  window.removeEventListener('keyup', schedule, true)
   window.visualViewport?.removeEventListener('resize', schedule)
   window.visualViewport?.removeEventListener('scroll', schedule)
   ro?.disconnect()
@@ -454,16 +461,9 @@ const swatch =
   <div
     ref="bar"
     data-testid="wb-formatbar"
-    class="flex flex-col gap-1 border border-line bg-surface p-1 shadow-menu"
-    :class="[
-      fixed ? 'fixed z-[60]' : 'max-w-full rounded-card',
-      docked ? 'rounded-none' : fixed ? 'max-w-[min(calc(100vw-1rem),34rem)] rounded-card' : '',
-    ]"
-    :style="
-      fixed
-        ? { left: `${pos.left}px`, top: `${pos.top}px`, width: pos.width ? `${pos.width}px` : undefined }
-        : undefined
-    "
+    class="fixed z-[60] flex flex-col gap-1 border border-line bg-surface p-1 shadow-menu"
+    :class="docked ? 'rounded-none' : 'max-w-[min(calc(100vw-1rem),34rem)] rounded-card'"
+    :style="{ left: `${pos.left}px`, top: `${pos.top}px`, width: pos.width ? `${pos.width}px` : undefined }"
     @mousedown="($event.target as HTMLElement).closest('input') || $event.preventDefault()"
     @pointerdown.stop
     @keydown="onKeydown"
