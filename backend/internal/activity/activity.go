@@ -215,7 +215,7 @@ func CanLead(actor Actor, division *int64) bool {
 // divisinya (revisi 73 keputusan 9). Direksi tidak sama sekali (keputusan 7). Izin lihat Aktivitas tidak memberi
 // ekspor (jawaban f), karena berkas Excel lepas dari kendali pencabutan.
 func CanExport(actor Actor, division *int64) bool {
-	if actor.Role == access.RoleDireksi {
+	if access.IsDireksi(actor.subject()) {
 		return false
 	}
 	if actor.Service {

@@ -189,7 +189,7 @@ creator AS (
 ),
 leaders AS (
   SELECT u.id FROM users u, t WHERE u.division_id = t.division_id AND u.is_active AND NOT u.is_service
-    AND u.role IN ('manager', 'spv', 'direksi')
+    AND u.role IN ('manager', 'spv', 'direksi', 'sekretaris')
 )
 SELECT creator.id FROM creator
 UNION ALL

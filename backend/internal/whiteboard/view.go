@@ -138,8 +138,9 @@ func (s *Service) Homes(ctx context.Context, a Actor) ([]HomeOption, error) {
 	}
 	out := make([]HomeOption, 0, len(rows))
 	for _, r := range rows {
-		// Direksi tidak meminta akses (revisi 73), jadi papan divisi lain tidak ditawarkan sama sekali.
-		if access.IsDireksi(a.Sub) && !a.CanSeeBoard(&r.DivisionID) {
+		// Papan yang belum terlihat hanya ditawarkan bila izin Whiteboard-nya bisa diminta: divisi direksi bukan tujuan
+		// akses, dan Direksi serta Sekretaris tidak meminta Whiteboard (revisi 73 dan 78 e4).
+		if !a.CanSeeBoard(&r.DivisionID) && (r.IsDireksi || access.IsDireksi(a.Sub) || !access.CanAskAccess(a.Sub)) {
 			continue
 		}
 		o := HomeOption{DivisionID: r.DivisionID, Name: r.Name}

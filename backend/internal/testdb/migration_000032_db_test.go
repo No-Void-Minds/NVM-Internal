@@ -51,8 +51,11 @@ func TestTurun000032(t *testing.T) {
 		if _, err := tx.Exec(ctx, `DELETE FROM org_migration_backup`); err != nil {
 			t.Fatal(err)
 		}
-		// Turun berurutan seperti migrate down: 000042 (revisi 73) dulu, yang melepas trigger di kolom role dan
-		// mengembalikan akun layanan tanpa divisi.
+		// Turun berurutan seperti migrate down: 000045 (revisi 78) lalu 000042 (revisi 73), yang melepas trigger di
+		// kolom role dan mengembalikan akun layanan tanpa divisi.
+		if _, err := tx.Exec(ctx, downSQL(t, "000045_sekretaris_divisi_direksi.down.sql")); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := tx.Exec(ctx, downSQL(t, "000042_divisi_direksi.down.sql")); err != nil {
 			t.Fatal(err)
 		}

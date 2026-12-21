@@ -22,20 +22,21 @@ export type TimelineEvent = {
   division_id: number
   division_name: string
   can_edit: boolean
-  // Revisi 73: semua berarti jadwal Direksi yang tampil di Timeline setiap divisi.
+  // Revisi 73 dan 78: semua berarti jadwal divisi direksi yang tampil di Timeline divisi di daftar lihatnya.
   scope: TimelineScope
 }
 
 export type TimelineScope = 'divisi' | 'semua'
 
-// Label jadwal Direksi "Seluruh divisi" (revisi 73): "Dari Direksi" di divisi lain, "Seluruh divisi" di Timeline
-// Direksi sendiri. null untuk jadwal biasa. Label teks wajib karena latar kuning hanya 1,12:1 terhadap surface.
+// Label jadwal "Seluruh divisi" (revisi 73 dan 78 e6): "Dari <divisi direksi>" di divisi lain, "Seluruh divisi" di
+// Timeline divisi direksinya sendiri. null untuk jadwal biasa. Label teks wajib karena latar kuning hanya 1,12:1
+// terhadap surface.
 export function direksiLabel(
-  e: Pick<TimelineEvent, 'scope' | 'division_id'>,
+  e: Pick<TimelineEvent, 'scope' | 'division_id' | 'division_name'>,
   own: number | null,
 ): string | null {
   if (e.scope !== 'semua') return null
-  return e.division_id === own ? 'Seluruh divisi' : 'Dari Direksi'
+  return e.division_id === own ? 'Seluruh divisi' : `Dari ${e.division_name}`
 }
 
 export const categories: TimelineCategory[] = ['launching', 'produksi', 'kehadiran']

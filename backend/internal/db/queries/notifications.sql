@@ -16,11 +16,11 @@ WHERE u.id = ANY(@user_ids::bigint[]) AND u.is_active
 
 -- name: ReadyRecipients :many
 -- Task masuk Ready: pembuat yang masih di divisi task (hak pembuat berlaku, revisi 63 O2) dan pemimpin divisi task.
--- Revisi 73: Direksi memimpin divisi Direksi, jadi ikut untuk task divisi itu saja. Akun layanan bukan pemimpin walau
+-- Revisi 73 dan 78: Direksi dan Sekretaris memimpin divisi direksinya, jadi ikut untuk task divisi itu saja. Akun layanan bukan pemimpin walau
 -- berperan Manajer di Commerce.
 SELECT u.id FROM tasks t
 JOIN users u ON u.division_id = t.division_id AND u.is_active AND NOT u.is_service
-WHERE t.id = @task_id AND (u.id = t.requested_by OR u.role IN ('manager', 'spv', 'direksi'));
+WHERE t.id = @task_id AND (u.id = t.requested_by OR u.role IN ('manager', 'spv', 'direksi', 'sekretaris'));
 
 -- name: TaskAndSubtaskPICIDs :many
 SELECT ta.user_id FROM task_assignees ta WHERE ta.task_id = @task_id::varchar
@@ -106,7 +106,7 @@ WITH open_tasks AS (
   UNION
   SELECT s.id, s.last_at, u.id
   FROM stale s JOIN users u ON u.division_id = s.division_id AND NOT u.is_service
-  WHERE s.status = 'ready' AND (u.id = s.requested_by OR u.role IN ('manager', 'spv', 'direksi'))
+  WHERE s.status = 'ready' AND (u.id = s.requested_by OR u.role IN ('manager', 'spv', 'direksi', 'sekretaris'))
 )
 INSERT INTO notifications (user_id, kind, task_id, created_at)
 SELECT g.user_id, 'reminder_stale', g.task_id, @now::timestamptz

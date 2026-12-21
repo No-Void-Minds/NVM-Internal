@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -9,7 +8,6 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/jackc/pgx/v5"
 
 	"nvm-internal/internal/access"
 
@@ -95,7 +93,11 @@ func (s *Server) board(c *gin.Context) {
 		s.internalError(c, err)
 		return
 	}
-	dir, ok := s.direksiDivision(c)
+	ids := make([]string, len(all))
+	for i, r := range all {
+		ids[i] = r.Task.ID
+	}
+	from, ok := s.direksiOrigins(c, ids)
 	if !ok {
 		return
 	}
@@ -105,7 +107,7 @@ func (s *Server) board(c *gin.Context) {
 		for _, r := range col.Tasks {
 			item := withMoveTo(actor, r, mine[r.Task.ID])
 			item.Borrowed = r.Task.Borrowed
-			item.FromDireksi = r.Task.DivisionID == dir
+			item.FromLabel, item.FromDireksi = from[r.Task.ID], from[r.Task.ID] != ""
 			items = append(items, item)
 		}
 		// count adalah total yang cocok dengan filter; di Completed bisa lebih dari kartu yang dikirim (revisi 40).
@@ -179,14 +181,25 @@ func queryID(c *gin.Context, key string) (*int64, bool) {
 	return &id, true
 }
 
-// direksiDivision: id divisi Direksi untuk penanda from_direksi; 0 bila belum ada (tidak cocok dengan task mana pun).
-func (s *Server) direksiDivision(c *gin.Context) (int64, bool) {
-	id, err := sqlc.New(s.pool).GetDireksiDivision(c.Request.Context())
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+// roleLabel: nama peran di teks pengguna.
+var roleLabel = map[access.Role]string{
+	access.RoleDireksi: "Direksi", access.RoleSekretaris: "Sekretaris", access.RoleAdmin: "Admin",
+	access.RoleManager: "Manajer", access.RoleSPV: "SPV", access.RoleStaff: "Staf",
+}
+
+// direksiOrigins: label "Dari <nama> (<peran>)" untuk task divisi direksi di antara ids (revisi 78 poin 7). Task yang
+// tidak ada di peta bukan task divisi direksi.
+func (s *Server) direksiOrigins(c *gin.Context, ids []string) (map[string]string, bool) {
+	rows, err := sqlc.New(s.pool).DireksiTaskOrigins(c.Request.Context(), append([]string{}, ids...))
+	if err != nil {
 		s.internalError(c, err)
-		return 0, false
+		return nil, false
 	}
-	return id, true
+	out := make(map[string]string, len(rows))
+	for _, r := range rows {
+		out[r.ID] = "Dari " + r.Name + " (" + roleLabel[r.Role] + ")"
+	}
+	return out, true
 }
 
 func summaryOf(r task.Summary) taskSummary {

@@ -107,7 +107,7 @@ func promote(ctx context.Context, pool *pgxpool.Pool, username string, in io.Rea
 		if division != nil {
 			div = *division
 		}
-		fmt.Fprintf(out, "Akun      : %s (%s)\nPeran     : %s, divisi %s\nMenjadi   : Direksi, divisi Direksi\n", name, login, role, div)
+		fmt.Fprintf(out, "Akun      : %s (%s)\nPeran     : %s, divisi %s\nMenjadi   : Direksi, divisi direksi\n", name, login, role, div)
 		if timeline || notesFlag {
 			fmt.Fprintln(out, "Akses tambahan Timeline dan Notes dilepas karena Direksi sudah memilikinya dari perannya.")
 		}
@@ -117,9 +117,11 @@ func promote(ctx context.Context, pool *pgxpool.Pool, username string, in io.Rea
 			return errCancelled
 		}
 
-		// Revisi 73: Direksi selalu di divisi Direksi (trigger users_direksi_division).
+		// Revisi 73 dan 78: Direksi selalu di divisi direksi (trigger users_direksi_division). Divisi direksi bisa lebih
+		// dari satu; Direksi pertama masuk yang paling lama aktif (Creative Marketing).
 		var direksiDiv int64
-		if err := tx.QueryRow(ctx, `SELECT id FROM divisions WHERE is_direksi`).Scan(&direksiDiv); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT id FROM divisions WHERE is_direksi AND is_active AND deleted_at IS NULL
+			ORDER BY id LIMIT 1`).Scan(&direksiDiv); err != nil {
 			return fmt.Errorf("divisi Direksi tidak ditemukan; jalankan migrasi 000042 dulu: %w", err)
 		}
 		if _, err := tx.Exec(ctx, `

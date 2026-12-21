@@ -159,6 +159,17 @@ func (h *taskLive) regrant(userID int64, grants []access.Grant) {
 	}
 }
 
+// resee memperbarui daftar lihat divisi direksi (revisi 78) semua koneksi seorang Direksi atau Sekretaris.
+func (h *taskLive) resee(userID int64, sees []int64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for c := range h.clients {
+		if c.userID == userID {
+			c.sub.Sees = append([]int64{}, sees...)
+		}
+	}
+}
+
 // publishTo mengirim pesan hanya ke koneksi milik satu pengguna (lonceng notifikasi, revisi 64). Aturan antrean
 // penuh sama dengan publish.
 func (h *taskLive) publishTo(userID int64, b []byte) {

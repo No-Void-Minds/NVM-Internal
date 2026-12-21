@@ -118,8 +118,7 @@ func (s *Server) visibleDivision(c *gin.Context, k access.Kind) (*int64, bool) {
 	}
 	sub := s.viewer(c)
 	if division == nil {
-		// Direksi tidak punya tampilan semua divisi di Timeline (revisi 73 keputusan 5): bawaannya divisi Direksi.
-		if access.SeesAll(sub, k) && !(k == access.KindTimeline && access.IsDireksi(sub)) {
+		if access.SeesAll(sub, k) {
 			return nil, true
 		}
 		return sub.Division, true

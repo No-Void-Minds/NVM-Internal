@@ -340,6 +340,13 @@ type DailyActivity struct {
 	DivisionID        int64
 }
 
+type DireksiView struct {
+	DireksiID  int64
+	DivisionID int64
+	CreatedBy  pgtype.Int8
+	CreatedAt  pgtype.Timestamptz
+}
+
 type Division struct {
 	ID           int64
 	RawName      string

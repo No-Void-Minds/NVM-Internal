@@ -68,7 +68,7 @@ func requireStatus() gin.HandlerFunc {
 func noDireksiAktivitas() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if access.NoAktivitas(subjectOf(currentUser(c))) {
-			writeError(c, http.StatusForbidden, CodeForbidden, "Aktivitas tidak tersedia untuk Direksi.")
+			writeError(c, http.StatusForbidden, CodeForbidden, "Aktivitas tidak tersedia untuk Direksi dan Sekretaris.")
 			return
 		}
 		c.Next()

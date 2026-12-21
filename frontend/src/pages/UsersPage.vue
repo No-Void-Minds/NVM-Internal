@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import LoadingSkeleton from '../components/LoadingSkeleton.vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import BaseDialog from '../components/BaseDialog.vue'
 import RowMenu, { type MenuItem } from '../components/RowMenu.vue'
 import AiBadge from '../components/AiBadge.vue'
@@ -27,7 +27,7 @@ import {
 import { useSessionStore } from '../stores/session'
 import { formatDateTime } from '../utils/format'
 import { MIN_PASSWORD_LENGTH } from '../utils/password'
-import { roleHasDivision, roleLabel, roles, type Role } from '../utils/roles'
+import { isDireksiRole, roleHasDivision, roleLabel, roles, type Role } from '../utils/roles'
 
 const session = useSessionStore()
 
@@ -310,8 +310,17 @@ const serviceOffDivision = ref<number | null>(null)
 const serviceOffError = ref<string | null>(null)
 const serviceOffSaving = ref(false)
 const offRoles = computed(() => roles.filter((r) => session.user?.assignable_roles.includes(r)))
-// Divisi Direksi hanya untuk akun Direksi, yang tidak memilih divisi (revisi 73).
-const activeDivisions = computed(() => divisions.value.filter((d) => d.is_active && !d.is_direksi))
+// Divisi direksi hanya untuk Direksi dan Sekretaris, yang hanya memilih divisi direksi (revisi 73 dan 78).
+const activeDivisions = computed(() =>
+  divisions.value.filter(
+    (d) => d.is_active && d.is_direksi === isDireksiRole(serviceOffRole.value || undefined),
+  ),
+)
+
+// Jenis divisi mengikuti peran baru, jadi pilihan divisi lama dibuang saat peran berganti.
+watch(serviceOffRole, () => {
+  serviceOffDivision.value = null
+})
 
 function openServiceOff(u: UserItem) {
   serviceOffTarget.value = u
@@ -330,7 +339,9 @@ async function submitServiceOff() {
   }
   const needsDivision = roleHasDivision(role)
   if (needsDivision && serviceOffDivision.value === null) {
-    serviceOffError.value = 'Pilih divisi untuk Manajer, SPV, dan Staf.'
+    serviceOffError.value = isDireksiRole(role)
+      ? 'Pilih divisi direksi untuk Direksi dan Sekretaris.'
+      : 'Pilih divisi untuk Manajer, SPV, dan Staf.'
     return
   }
   serviceOffSaving.value = true

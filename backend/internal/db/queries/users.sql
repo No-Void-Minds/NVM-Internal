@@ -39,9 +39,9 @@ WHERE id = @id;
 -- name: GetActiveDivision :one
 SELECT id, name, is_direksi FROM divisions WHERE id = @id AND is_active;
 
--- name: GetDireksiDivision :one
--- Revisi 73: divisi khusus Direksi, selalu tepat satu (divisions_one_direksi, dibuat migrasi 000042).
-SELECT id FROM divisions WHERE is_direksi;
+-- name: ListActiveDireksiDivisions :many
+-- Revisi 78: divisi direksi bisa lebih dari satu; form lama tanpa pilihan divisi memakai yang aktif bila hanya satu.
+SELECT id FROM divisions WHERE is_direksi AND is_active AND deleted_at IS NULL ORDER BY id;
 
 -- name: GetCommerceDivision :one
 -- Revisi 73: akun layanan (cocom) tercatat di Commerce, dikenali dari namanya seperti migrasi 000033.

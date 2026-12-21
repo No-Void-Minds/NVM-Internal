@@ -22,18 +22,20 @@ WHERE (sqlc.narg(from_time)::timestamptz IS NULL OR a.occurred_at >= sqlc.narg(f
   AND (NOT @no_division::boolean OR actor.division_id IS NULL)
   -- Revisi 68 (jawaban e5): Manajer hanya melihat kejadian yang pelakunya anggota divisinya atau datanya milik
   -- divisinya, termasuk permintaan akses ke atau dari divisinya.
-  AND (sqlc.narg(scope_division)::bigint IS NULL
-       OR actor.division_id = sqlc.narg(scope_division)::bigint
+  -- Revisi 78 (e7): Direksi dan Sekretaris memakai batas yang sama untuk divisinya, daftar lihat, dan divisi direksi lain.
+  AND (NOT @scoped::boolean
+       OR actor.division_id = ANY(@scope_divisions::bigint[])
        OR (a.entity = 'task' AND EXISTS (SELECT 1 FROM tasks t
-             WHERE t.id = a.entity_id AND t.division_id = sqlc.narg(scope_division)::bigint))
-       OR (a.entity = 'user' AND target_user.division_id = sqlc.narg(scope_division)::bigint)
-       OR (a.entity = 'division' AND a.entity_id = sqlc.narg(scope_division)::bigint::text)
-       OR (a.entity = 'label' AND target_label.division_id = sqlc.narg(scope_division)::bigint)
+             WHERE t.id = a.entity_id AND t.division_id = ANY(@scope_divisions::bigint[])))
+       OR (a.entity = 'user' AND target_user.division_id = ANY(@scope_divisions::bigint[]))
+       OR (a.entity = 'division' AND a.entity_id IN (SELECT x::text FROM unnest(@scope_divisions::bigint[]) x))
+       OR (a.entity = 'label' AND target_label.division_id = ANY(@scope_divisions::bigint[]))
        OR (a.entity = 'timeline_event' AND EXISTS (SELECT 1 FROM timeline_events e
-             WHERE e.id::text = a.entity_id AND e.division_id = sqlc.narg(scope_division)::bigint))
+             WHERE e.id::text = a.entity_id AND e.division_id = ANY(@scope_divisions::bigint[])))
        OR (a.entity = 'timeline_note' AND EXISTS (SELECT 1 FROM timeline_notes n
-             WHERE n.id::text = a.entity_id AND n.division_id = sqlc.narg(scope_division)::bigint))
+             WHERE n.id::text = a.entity_id AND n.division_id = ANY(@scope_divisions::bigint[])))
        OR (a.entity = 'access' AND EXISTS (SELECT 1 FROM access_requests r WHERE r.id::text = a.entity_id
-             AND sqlc.narg(scope_division)::bigint IN (r.division_id, r.requester_division_id))))
+             AND (r.division_id = ANY(@scope_divisions::bigint[])
+                  OR r.requester_division_id = ANY(@scope_divisions::bigint[])))))
 ORDER BY a.occurred_at DESC, a.id DESC
 LIMIT @row_limit::int OFFSET @row_offset::int;

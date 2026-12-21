@@ -1,4 +1,6 @@
-// Uji revisi 73: peran Admin, Direksi, dan cocom (docs/direksi.md), di desktop 1280 dan ponsel 360.
+// Uji revisi 73: peran Admin, Direksi, dan cocom (docs/direksi.md), di desktop 1280 dan ponsel 360. Sejak revisi 78
+// divisi Direksi bernama Creative Marketing: label kartu "Dari <nama> (Direksi)", jadwal "Dari Creative Marketing",
+// papan "Papan Creative Marketing".
 // - Navigasi: Direksi tanpa Aktivitas dan Status (alamatnya 404), Arsip di bar bawah ponsel; Manajer tanpa Status;
 //   Admin membuka Status.
 // - Task Direksi: form Direksi hanya menawarkan Manajer; kartu kuning "Dari Direksi" di papan bawaan Manajer PIC,
@@ -89,7 +91,7 @@ try {
   {
     const { ctx, p } = await open(D.state, 1280, "/task/baru", "Direksi form");
     expect(
-      (await p.getByText("Task Direksi hanya untuk Manajer").count()) > 0,
+      (await p.getByText("Task divisi direksi hanya untuk Manajer").count()) > 0,
       "Direksi form",
       "petunjuk task Direksi tidak tampil",
     );
@@ -123,7 +125,8 @@ try {
       expect((await card.count()) === 1, w, "kartu Dari Direksi tidak ada di papan bawaan");
       if (await card.count()) {
         const label = card.getByTestId("direksi-label");
-        expect((await label.textContent())?.includes("Dari Direksi"), w, "label teks tidak ada");
+        const want = `Dari ${D.user.name} (Direksi)`;
+        expect((await label.textContent())?.includes(want), w, `label "${await label.textContent()}", mau ${want}`);
         const ratio = await contrastOf(label);
         expect(ratio >= 4.5, w, `kontras label ${ratio.toFixed(2)}`);
       }
@@ -170,7 +173,7 @@ try {
       const text = await p.locator("main").innerText();
       expect(text.includes(SEMUA), w, "jadwal Seluruh divisi tidak tampil");
       expect(!text.includes(DIVISI), w, "jadwal Direksi saja bocor");
-      expect(/Dari Direksi|Direksi:/.test(text), w, "label Direksi tidak ada");
+      expect(/Creative Marketing/.test(text), w, "label divisi direksi tidak ada");
       await checkLayout(p, w);
       await p.getByRole("button", { name: "Buat kartu" }).first().click();
       await p.waitForTimeout(400);
@@ -192,7 +195,7 @@ try {
       if (await legend.count()) {
         await p.getByText("Seluruh divisi", { exact: true }).last().click();
         expect(
-          (await p.getByText("Jadwal ini tampil di Timeline setiap divisi.").count()) === 1,
+          (await p.getByText("Jadwal ini tampil di Timeline divisi yang ada di daftar lihat divisi direksi ini.").count()) === 1,
           w,
           "petunjuk Seluruh divisi tidak berganti",
         );
@@ -210,12 +213,16 @@ try {
       const { ctx, p } = await open(D.state, width, "/whiteboard", w);
       const h1 = p.getByRole("heading", { level: 1 });
       await p.waitForFunction(() => document.querySelector("h1")?.textContent?.includes("Papan"), null, { timeout: 15000 }).catch(() => {});
-      expect((await h1.textContent())?.trim() === "Papan Direksi", w, `judul ${await h1.textContent()}`);
+      expect((await h1.textContent())?.trim() === "Papan Creative Marketing", w, `judul ${await h1.textContent()}`);
       expect(/\/whiteboard\/.+/.test(p.url()), w, `tidak dialihkan ke Papan Direksi: ${p.url()}`);
+      // Revisi 78: pemilih boleh ada untuk papan divisi direksi lain; divisi biasa tidak boleh ditawarkan.
+      const homes = await dApi.call("GET", "/whiteboard/homes");
+      const list = homes.body?.homes ?? [];
+      const dirs = new Set(((await dApi.call("GET", "/direksi-divisions")).body?.divisions ?? []).map((d) => d.id));
       expect(
-        (await p.getByRole("button", { name: "Papan divisi lain" }).count()) === 0,
+        homes.status === 200 && list.every((h) => h.board_id && dirs.has(h.division_id)),
         w,
-        "Direksi mendapat Papan divisi lain",
+        `pemilih Direksi berisi divisi biasa: ${JSON.stringify(list.map((h) => h.name))}`,
       );
       await checkLayout(p, w);
       await ctx.close();

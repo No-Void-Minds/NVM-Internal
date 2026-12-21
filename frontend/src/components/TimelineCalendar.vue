@@ -189,7 +189,7 @@ function cellLabel(date: string) {
               <TimelineMarker :event="ev" />
               <span class="min-w-0 truncate"
                 ><span v-if="label(ev)" class="font-medium text-direksi-ink"
-                  >{{ label(ev) === 'Dari Direksi' ? 'Direksi' : 'Semua' }}: </span
+                  >{{ label(ev) === 'Seluruh divisi' ? 'Semua' : ev.division_name }}: </span
                 >{{ eventSummary(ev) }}</span
               >
             </span>

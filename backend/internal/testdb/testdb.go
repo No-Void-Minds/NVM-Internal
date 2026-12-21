@@ -73,7 +73,8 @@ func Division(t *testing.T, pool *pgxpool.Pool, name string, active bool) int64 
 	return id
 }
 
-// DireksiDivision: divisi khusus Direksi (revisi 73), dibuat bila belum ada karena Pool mengosongkan divisions.
+// DireksiDivision: divisi direksi pertama (revisi 73), dibuat bila belum ada karena Pool mengosongkan divisions.
+// Sejak revisi 78 boleh ada lebih dari satu; yang kedua dibuat lewat NewDireksiDivision.
 func DireksiDivision(t *testing.T, pool *pgxpool.Pool) int64 {
 	t.Helper()
 	var id int64
@@ -81,23 +82,50 @@ func DireksiDivision(t *testing.T, pool *pgxpool.Pool) int64 {
 		WITH ins AS (
 			INSERT INTO divisions (raw_name, is_direksi) SELECT 'Direksi', true
 			WHERE NOT EXISTS (SELECT 1 FROM divisions WHERE is_direksi) RETURNING id)
-		SELECT id FROM ins UNION ALL SELECT id FROM divisions WHERE is_direksi`).Scan(&id); err != nil {
+		SELECT id FROM ins UNION ALL (SELECT id FROM divisions WHERE is_direksi ORDER BY id LIMIT 1)
+		LIMIT 1`).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	return id
 }
 
+// NewDireksiDivision membuat divisi direksi tambahan (revisi 78).
+func NewDireksiDivision(t *testing.T, pool *pgxpool.Pool, name string) int64 {
+	t.Helper()
+	var id int64
+	if err := pool.QueryRow(context.Background(),
+		`INSERT INTO divisions (raw_name, is_direksi) VALUES ($1, true) RETURNING id`, name).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// DireksiSees mengisi daftar lihat divisi direksi (revisi 78): tanpa baris ini Direksi tidak melihat divisi biasa.
+func DireksiSees(t *testing.T, pool *pgxpool.Pool, direksi int64, divisions ...int64) {
+	t.Helper()
+	for _, d := range divisions {
+		if _, err := pool.Exec(context.Background(), `INSERT INTO direksi_views (direksi_id, division_id)
+			VALUES ($1, $2) ON CONFLICT DO NOTHING`, direksi, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // User membuat akun dengan Password. bcrypt.MinCost dipakai supaya test cepat; kekuatan hash tidak diuji di sini.
-// Admin disimpan tanpa divisi dan Direksi di divisi Direksi (revisi 73, CHECK users_division_by_role dan trigger
-// users_direksi_division); divisionID diabaikan untuk keduanya.
+// Admin disimpan tanpa divisi. Direksi dan Sekretaris memakai divisionID bila itu divisi direksi, selain itu divisi
+// direksi pertama (trigger users_direksi_division, revisi 73 dan 78).
 func User(t *testing.T, pool *pgxpool.Pool, username, role string, divisionID int64, active bool) int64 {
 	t.Helper()
 	hash, err := bcrypt.GenerateFromPassword([]byte(Password), bcrypt.MinCost)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if role == "direksi" {
-		divisionID = DireksiDivision(t, pool)
+	if role == "direksi" || role == "sekretaris" {
+		var direksi bool
+		_ = pool.QueryRow(context.Background(), `SELECT is_direksi FROM divisions WHERE id = $1`, divisionID).Scan(&direksi)
+		if !direksi {
+			divisionID = DireksiDivision(t, pool)
+		}
 	}
 	var id int64
 	if err := pool.QueryRow(context.Background(), `

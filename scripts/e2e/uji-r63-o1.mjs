@@ -1,7 +1,7 @@
 // Uji browser revisi 63 tahap O1 di 1280 dan 360 px: peran Direksi dan SPV, aturan level nomor 7, /auth/me baru,
 // dan label peran. Memeriksa: /auth/me tiap peran (assignable_roles, modify_all; module_role sudah dibuang di O4); halaman Pengguna
 // menampilkan Direksi dan "Tanpa divisi", baris akun sendiri dan akun setara atau di atas tanpa menu; pilihan peran
-// di form mengikuti assignable_roles dan divisi disembunyikan untuk Direksi dan Admin; API menolak 403 dengan pesan
+// di form mengikuti assignable_roles dan divisi disembunyikan untuk Admin (Direksi memilih divisi direksi, revisi 78); API menolak 403 dengan pesan
 // level; Manajer membuat SPV; dialog "Matikan akun layanan" meminta peran dan divisi; tata letak tanpa gulir
 // horizontal dan tap target 44 px; kontras teks jumlah di kepala kelompok "Tanpa divisi" (O5).
 //
@@ -42,9 +42,9 @@ try {
   for (const r of Object.keys(A)) me[r] = (await A[r].call("GET", "/auth/me")).body.user;
   const d = me.direksi;
   // Revisi 73: Direksi di divisi Direksi dan hanya mengubah divisinya sendiri.
-  expect(d.role === "direksi" && d.division_name === "Direksi" && !("module_role" in d) && d.modify_all === false, "me Direksi", JSON.stringify(d));
-  expect(same(d.assignable_roles, ["direksi", "admin", "manager", "spv", "staff"]), "Direksi memberi semua peran", d.assignable_roles);
-  expect(me.admin.division_id === null && same(me.admin.assignable_roles, ["manager", "spv", "staff"]), "me Admin", JSON.stringify(me.admin));
+  expect(d.role === "direksi" && d.division_name === "Creative Marketing" && !("module_role" in d) && d.modify_all === false, "me Direksi", JSON.stringify(d));
+  expect(same(d.assignable_roles, ["direksi", "sekretaris", "admin", "manager", "spv", "staff"]), "Direksi memberi semua peran", d.assignable_roles);
+  expect(me.admin.division_id === null && same(me.admin.assignable_roles, ["sekretaris", "manager", "spv", "staff"]), "me Admin", JSON.stringify(me.admin));
   expect(same(me.manajer.assignable_roles, ["spv", "staff"]) && me.manajer.division_id !== null, "me Manajer", JSON.stringify(me.manajer));
   expect(me.staf.assignable_roles.length === 0, "me Staf", JSON.stringify(me.staf));
   const DIV = me.manajer.division_id;
@@ -111,9 +111,10 @@ try {
     const radios = p.locator("input[name=user-role]");
     await radios.first().waitFor({ state: "attached", timeout: 5000 });
     const values = await radios.evaluateAll((els) => els.map((e) => e.value));
-    expect(same(values, ["direksi", "admin", "manager", "spv", "staff"]), `${W} pilihan peran Direksi`, values);
+    expect(same(values, ["direksi", "sekretaris", "admin", "manager", "spv", "staff"]), `${W} pilihan peran Direksi`, values);
     await p.locator("label", { has: p.locator("input[value=direksi]") }).click();
-    expect((await p.locator("input[name=user-division]").count()) === 0 && (await p.getByText("Akun Direksi masuk divisi Direksi.").isVisible()), `${W} Direksi tanpa pilihan divisi di form`, "pilihan divisi tampil");
+    // Revisi 78 (e3): Direksi memilih salah satu divisi direksi, jadi pilihan divisi tampil dengan judul "Divisi direksi".
+    expect((await p.locator("input[name=user-division]").count()) > 0 && (await p.getByText("Divisi direksi", { exact: true }).isVisible()), `${W} Direksi memilih divisi direksi`, "pilihan divisi direksi tidak tampil");
     await p.locator("label", { has: p.locator("input[value=spv]") }).click();
     expect((await p.locator("input[name=user-division]").count()) > 0, `${W} SPV memilih divisi`, "pilihan divisi tidak tampil");
     l = await layout(p);
@@ -135,7 +136,7 @@ try {
     await pa.getByRole("button", { name: "Tambah pengguna" }).click();
     await pa.locator("input[name=user-role]").first().waitFor({ state: "attached", timeout: 5000 });
     const av = await pa.locator("input[name=user-role]").evaluateAll((els) => els.map((e) => e.value));
-    expect(same(av, ["manager", "spv", "staff"]), `${W} pilihan peran Admin`, av);
+    expect(same(av, ["sekretaris", "manager", "spv", "staff"]), `${W} pilihan peran Admin`, av);
     await ac.close();
 
     // 6. Manajer: Manajer lain tanpa menu; SPV uji tampil berlabel SPV; dialog Matikan akun layanan.

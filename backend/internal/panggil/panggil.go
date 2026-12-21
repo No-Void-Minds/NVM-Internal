@@ -52,9 +52,10 @@ type Actor struct {
 	IP  *netip.Addr
 }
 
-// pickDivision: Direksi dan Admin memilih divisi mana pun (revisi 73 jawaban c8); yang lain selalu divisinya sendiri.
+// pickDivision: Direksi, Sekretaris, dan Admin memilih divisi (revisi 73 jawaban c8); yang lain selalu divisinya
+// sendiri. Sejak revisi 78 Direksi dan Sekretaris hanya divisinya dan divisi di daftar lihatnya (e5).
 func (a Actor) pickDivision() bool {
-	return a.Sub.Role == access.RoleDireksi || a.Sub.Role == access.RoleAdmin
+	return access.IsDireksi(a.Sub) || (a.Sub.Role == access.RoleAdmin && !a.Sub.Service)
 }
 
 type Service struct{ pool *pgxpool.Pool }
@@ -90,6 +91,10 @@ func (s *Service) division(ctx context.Context, q *sqlc.Queries, a Actor, reques
 		}
 		return 0, apperr.Invalid("Pilih divisi yang dipanggil.")
 	}
+	if access.IsDireksi(a.Sub) && (a.Sub.Division == nil || *requested != *a.Sub.Division) &&
+		!slices.Contains(a.Sub.Sees, *requested) {
+		return 0, &ForbiddenError{Message: "Kamu hanya bisa memanggil divisimu dan divisi di daftar lihat divisi direksimu."}
+	}
 	active, err := q.CallDivisionActive(ctx, *requested)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !active) {
 		return 0, ErrNoDivision
@@ -115,11 +120,17 @@ type TargetList struct {
 	PickDivision bool     `json:"pick_division"`
 	DivisionID   *int64   `json:"division_id"`
 	People       []Person `json:"people"`
+	// Divisions (revisi 78 e5): divisi yang boleh dipilih Direksi dan Sekretaris, yaitu divisinya dan daftar lihat.
+	// Kosong untuk Admin, yang memilih semua divisi aktif.
+	Divisions []int64 `json:"divisions,omitempty"`
 }
 
 // Targets: orang yang bisa dipanggil pelaku di divisi itu.
 func (s *Service) Targets(ctx context.Context, a Actor, division *int64) (TargetList, error) {
 	out := TargetList{PickDivision: a.pickDivision(), People: []Person{}}
+	if access.IsDireksi(a.Sub) && a.Sub.Division != nil {
+		out.Divisions = append([]int64{*a.Sub.Division}, a.Sub.Sees...)
+	}
 	if out.PickDivision && division == nil && !a.Sub.Service {
 		return out, nil
 	}

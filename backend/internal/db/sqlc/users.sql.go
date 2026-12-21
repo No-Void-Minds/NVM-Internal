@@ -74,18 +74,6 @@ func (q *Queries) GetCommerceDivision(ctx context.Context) (int64, error) {
 	return id, err
 }
 
-const getDireksiDivision = `-- name: GetDireksiDivision :one
-SELECT id FROM divisions WHERE is_direksi
-`
-
-// Revisi 73: divisi khusus Direksi, selalu tepat satu (divisions_one_direksi, dibuat migrasi 000042).
-func (q *Queries) GetDireksiDivision(ctx context.Context) (int64, error) {
-	row := q.db.QueryRow(ctx, getDireksiDivision)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
-}
-
 const getOwnProfileForUpdate = `-- name: GetOwnProfileForUpdate :one
 SELECT id, name, job_title, avatar_id
 FROM users
@@ -198,6 +186,31 @@ func (q *Queries) GetUserForUpdate(ctx context.Context, id int64) (GetUserForUpd
 		&i.IsService,
 	)
 	return i, err
+}
+
+const listActiveDireksiDivisions = `-- name: ListActiveDireksiDivisions :many
+SELECT id FROM divisions WHERE is_direksi AND is_active AND deleted_at IS NULL ORDER BY id
+`
+
+// Revisi 78: divisi direksi bisa lebih dari satu; form lama tanpa pilihan divisi memakai yang aktif bila hanya satu.
+func (q *Queries) ListActiveDireksiDivisions(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listActiveDireksiDivisions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listUsers = `-- name: ListUsers :many

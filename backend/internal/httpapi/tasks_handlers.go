@@ -61,8 +61,10 @@ type taskSummary struct {
 	// Revisi 19: frekuensi seri untuk penanda berulang; null bila tidak berulang.
 	SeriesFreq     *string `json:"series_freq"`
 	OccurrenceDate *string `json:"occurrence_date"`
-	// FromDireksi: task divisi Direksi (revisi 73), kartu kuning "Dari Direksi" di papan Manajer PIC-nya.
-	FromDireksi bool `json:"from_direksi"`
+	// FromDireksi: task divisi direksi (revisi 73), kartu kuning di papan Manajer PIC-nya. FromLabel (revisi 78):
+	// "Dari <nama pembuat> (<peran>)", kosong untuk task biasa.
+	FromDireksi bool   `json:"from_direksi"`
+	FromLabel   string `json:"from_label"`
 }
 
 type subtaskItem struct {
@@ -332,11 +334,11 @@ func (s *Server) getTask(c *gin.Context) {
 		out.Subtasks = append(out.Subtasks, item)
 	}
 	out.SubtaskTotal, out.SubtaskDone = len(out.Subtasks), doneCount
-	dir, ok := s.direksiDivision(c)
+	from, ok := s.direksiOrigins(c, []string{t.ID})
 	if !ok {
 		return
 	}
-	out.FromDireksi = t.DivisionID == dir
+	out.FromLabel, out.FromDireksi = from[t.ID], from[t.ID] != ""
 	c.JSON(http.StatusOK, gin.H{"task": out})
 }
 
@@ -352,14 +354,18 @@ func (s *Server) listTasks(c *gin.Context) {
 		s.internalError(c, err)
 		return
 	}
-	dir, ok := s.direksiDivision(c)
+	ids := make([]string, len(rows))
+	for i, r := range rows {
+		ids[i] = r.Task.ID
+	}
+	from, ok := s.direksiOrigins(c, ids)
 	if !ok {
 		return
 	}
 	items := make([]taskSummary, 0, len(rows))
 	for _, r := range rows {
 		item := summaryOf(r)
-		item.FromDireksi = r.Task.DivisionID == dir
+		item.FromLabel, item.FromDireksi = from[r.Task.ID], from[r.Task.ID] != ""
 		items = append(items, item)
 	}
 	c.JSON(http.StatusOK, gin.H{"tasks": items})

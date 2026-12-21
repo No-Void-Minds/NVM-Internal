@@ -41,10 +41,13 @@ func (s *Server) me(c *gin.Context) {
 		grants[i] = grantJSON{Kind: g.Kind, Division: g.Division, Until: g.Until}
 	}
 	kinds := []access.Kind{}
+	view := map[access.Kind][]int64{}
 	for _, k := range access.Kinds {
-		if access.SeesAll(sub, k) {
+		all, ids := access.VisibleDivisions(sub, k, s.now())
+		if all {
 			kinds = append(kinds, k)
 		}
+		view[k] = ids
 	}
 	roles := []string{}
 	for _, r := range access.AssignableRoles(sub) {
@@ -80,6 +83,9 @@ func (s *Server) me(c *gin.Context) {
 		DashboardURL:       dashboardURL,
 		CanEditDashboard:   access.CanEditDashboard(sub, own),
 		Grants:             grants,
+		ViewDivisions:      view,
+		DireksiSees:        append([]int64{}, sub.Sees...),
+		CanManageDireksi:   access.CanManageDireksiDivisions(sub),
 	}})
 }
 

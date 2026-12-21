@@ -9,7 +9,7 @@ export type SessionUser = {
   name: string
   username: string
   role: Role
-  // Null hanya untuk Admin manusia (revisi 73). Direksi di divisi Direksi, akun layanan di Commerce.
+  // Null hanya untuk Admin manusia (revisi 73). Direksi dan Sekretaris di divisi direksi, akun layanan di Commerce.
   division_id: number | null
   division_name?: string
   job_title: string | null
@@ -52,6 +52,12 @@ export type SessionUser = {
   dashboard_url: string
   can_edit_dashboard: boolean
   grants: AccessGrant[]
+  // Revisi 78, dari server: divisi yang terlihat per jenis (divisi sendiri, daftar lihat divisi direksi, divisi
+  // direksi lain, izin); direksi_sees daftar lihat divisi direksi akun ini; can_manage_direksi membuat dan mengatur
+  // divisi direksi (Admin dan Direksi).
+  view_divisions?: Partial<Record<AccessKind, number[]>>
+  direksi_sees?: number[]
+  can_manage_direksi?: boolean
 }
 
 export type AccessKind = 'task' | 'arsip' | 'aktivitas' | 'timeline' | 'whiteboard'
@@ -60,7 +66,7 @@ export type AccessGrant = { kind: AccessKind; division_id: number; until: string
 // Divisi terlihat menurut izin dari server, untuk tanda "Perlu izin" di filter. Server tetap memeriksa ulang.
 export function canSeeDivision(u: SessionUser | null, kind: AccessKind, division: number): boolean {
   if (!u) return false
-  if (seesAllOf(u, kind) || u.division_id === division) return true
+  if (seesAllOf(u, kind) || u.division_id === division || viewsDivision(u, kind, division)) return true
   return u.grants.some(
     (g) => g.kind === kind && g.division_id === division && Date.parse(g.until) > Date.now(),
   )
@@ -71,15 +77,22 @@ export function seesAllOf(u: SessionUser | null, kind: AccessKind): boolean {
   return !!u && (u.sees_all || (u.sees_all_kinds ?? []).includes(kind))
 }
 
-// Revisi 73: divisi Direksi tidak menerima permintaan akses dan Timeline "Direksi saja" tertutup, jadi hanya Admin
-// dan anggota Direksi yang melihatnya di pemilih. Aktivitas tidak punya data Direksi.
+// Revisi 78: divisi terlihat lewat aturan server tanpa izin (daftar lihat divisi direksi dan divisi direksi lain).
+export function viewsDivision(u: SessionUser | null, kind: AccessKind, division: number): boolean {
+  return !!u?.view_divisions?.[kind]?.includes(division)
+}
+
+// Revisi 73 dan 78: divisi direksi tidak menerima permintaan akses, jadi di pemilih hanya untuk yang melihatnya
+// (Admin, anggotanya, dan divisi direksi lain). Aktivitas tidak punya data divisi direksi.
 export function choosableDivisions<T extends { id: number; is_direksi?: boolean }>(
   u: SessionUser | null,
   kind: AccessKind,
   list: T[],
 ): T[] {
   return list.filter(
-    (d) => !d.is_direksi || (kind !== 'aktivitas' && (u?.sees_all || u?.division_id === d.id)),
+    (d) =>
+      !d.is_direksi ||
+      (kind !== 'aktivitas' && (u?.sees_all || u?.division_id === d.id || viewsDivision(u, kind, d.id))),
   )
 }
 

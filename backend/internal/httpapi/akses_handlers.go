@@ -159,6 +159,11 @@ func (s *Server) accessChanged(userID int64) {
 	grants := s.grantsOf(context.Background(), userID)
 	s.live.regrant(userID, grants)
 	s.hub.Regrant(userID, grants)
+	s.publishAccessChanged(userID)
+}
+
+// publishAccessChanged: semua tab pengguna memuat ulang aturan lihatnya (/me) dan data yang sedang terbuka.
+func (s *Server) publishAccessChanged(userID int64) {
 	b, _ := json.Marshal(gin.H{"t": "access_changed"})
 	s.live.publishTo(userID, b)
 }

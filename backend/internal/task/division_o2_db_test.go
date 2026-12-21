@@ -206,6 +206,11 @@ func TestTaskDireksi(t *testing.T) {
 		t.Errorf("Direksi membuat task Creative: %v, mau Validation", err)
 	}
 	in.DivisionID = 0
+	// Revisi 78 poin 7: Manajer Creative baru boleh jadi PIC setelah Creative masuk daftar lihat divisi direksi.
+	if _, err := f.svc.Create(ctx, boss, in); !errors.Is(err, errDireksiPICDivision) {
+		t.Errorf("task Direksi ke Manajer di luar daftar: %v, mau errDireksiPICDivision", err)
+	}
+	testdb.DireksiSees(t, f.pool, dir, f.creative)
 	id, err := f.svc.Create(ctx, boss, in)
 	if err != nil {
 		t.Fatalf("task Direksi ke Manajer Creative: %v", err)
@@ -222,7 +227,9 @@ func TestTaskDireksi(t *testing.T) {
 	if _, err := f.svc.Move(ctx, f.mgrKr, id, f.version(t, id), Completed, "", nil); !errors.Is(err, ErrForbidden) {
 		t.Errorf("Manajer PIC menyetujui sendiri: %v, mau ErrForbidden", err)
 	}
-	if _, err := f.svc.Move(ctx, boss, id, f.version(t, id), Completed, "", nil); err != nil {
-		t.Errorf("Direksi menyetujui: %v", err)
+	// Sekretaris di divisi direksi yang sama ikut menyetujui Ready ke Completed (revisi 78 poin 7).
+	sek := Actor{ID: testdb.User(t, f.pool, "sek.b", "sekretaris", dir, true), Role: RoleManager, DivisionID: dir}
+	if _, err := f.svc.Move(ctx, sek, id, f.version(t, id), Completed, "", nil); err != nil {
+		t.Errorf("Sekretaris menyetujui: %v", err)
 	}
 }

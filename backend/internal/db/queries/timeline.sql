@@ -1,7 +1,8 @@
 -- name: ListTimelineEvents :many
 -- Semua event yang beririsan dengan rentang [from, to], termasuk event rentang yang mulai sebelum from atau
 -- berakhir sesudah to. end_date NULL berarti satu hari. division NULL berarti semua divisi (revisi 63 O3). Jadwal
--- Direksi untuk seluruh divisi (scope semua, revisi 73) ikut di setiap divisi.
+-- Seluruh divisi (scope semua, revisi 73) ikut hanya di divisi yang ada di daftar lihat divisi direksi penerbitnya
+-- (revisi 78 poin 8).
 SELECT e.id, e.category, e.title, e.description, e.start_date, e.end_date, e.user_id, e.absence_type,
        e.division_id, d.name AS division_name, u.name AS user_name, e.scope
 FROM timeline_events e
@@ -10,7 +11,9 @@ LEFT JOIN users u ON u.id = e.user_id
 WHERE NOT e.is_deleted
   AND e.start_date <= @to_date::date
   AND coalesce(e.end_date, e.start_date) >= @from_date::date
-  AND (sqlc.narg(division)::bigint IS NULL OR e.division_id = sqlc.narg(division) OR e.scope = 'semua')
+  AND (sqlc.narg(division)::bigint IS NULL OR e.division_id = sqlc.narg(division)
+       OR (e.scope = 'semua' AND EXISTS (SELECT 1 FROM direksi_views v
+                                         WHERE v.direksi_id = e.division_id AND v.division_id = sqlc.narg(division))))
 ORDER BY e.start_date, e.category, e.id;
 
 -- name: GetTimelineEvent :one

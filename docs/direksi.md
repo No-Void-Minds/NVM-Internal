@@ -320,3 +320,124 @@ Dicatat per tahap supaya kerja bisa dilanjutkan kalau sesi putus. Uji backend di
 - 2026-12-16, D6 sebagian. Gerbang dari worktree bersih (HEAD ed40df0 ditambah perubahan revisi 73, tanpa CLAUDE.md dan uji-verify.sh): `pra-deploy` PASS 368, FAIL 0, SKIP 0 di skema 42; `check.sh` lolos. E2E di 8082/5175: `uji-r73` 99 lolos; regresi semua `uji-r*` (kecuali push tiruan), `uji-lebar` 326 (360, 768, 1024, 1280), `uji-kursor` 200, `uji-kunci` 48. Skrip lama yang menguji aturan yang berubah disesuaikan: r60 dan o1 (Status hanya Admin manusia, Direksi di divisi Direksi), o2, o3, o4, r68-audit, r68-p4, r68-p5 (pemimpin semua divisi dan pemegang Hub kini Admin), o5 (akun AI di Commerce), r72 (pihak hanya baca kini Direksi di task divisi lain); hasil ulang: r60 34, o1 57, o2 50, o3 47, o4 58, o5 66, ajakan 94, csp 41, r68-audit 144, r68-p4 40, r68-p5 45, r72 68, semua tanpa gagal. Audit keamanan Direksi ditambah ke `TestAksesR73PerPeran`: berkas papan Marketing lewat id langsung 404, WS join papan Marketing dan Hub `no_access`, pencarian Whiteboard tanpa papan Marketing, berkas Aktivitas 403 (API, ekspor, Status, dan Aktivitas sudah di D2). `latihan-migrasi.sh` disesuaikan untuk sisa turun 000042 yang disengaja, logikanya diuji dengan snapshot buatan. Sisa: `uji-r64-n3` dan `uji-r69-panggil` (push tiruan, butuh 8080 mati) dan `latihan-migrasi.sh` (Rifky, SSH).
 - 2026-12-16, D6 uji push tiruan dengan backend 8080 mati dan 8082 memakai `PUSH_TEST_HOSTS`: `uji-r64-n3` 83 lolos, `uji-r69-panggil` 91 lolos. Gerbang kode D6 selesai; sisa `./scripts/latihan-migrasi.sh` oleh Rifky sebelum rilis (runbook bagian 10, daftar periksa rilis revisi 73).
 - 2026-12-16, perubahan keputusan 9 (cocom hanya Commerce). `access.SeesAll`, `SeesEverything`, dan `CanSeeHub` tidak lagi memberi akun layanan semua divisi; `CanAskAccess` memasukkan akun layanan, dan `serviceReadOnly` meloloskan buat dan batal permintaan akses (setuju, tolak, cabut tetap ditolak di service). Ekspor Aktivitas akun layanan hanya divisinya. Semua query "Manajer divisi" sudah menyaring `NOT is_service` sejak D1 (penyetuju akses dan pinjaman, penerima Ready dan pengingat, penanggap permintaan task, daftar Panggil, calon PIC); `taskViewer` dan `/tasks/ws` tidak memberi akun layanan hak pemimpin PIC pinjaman. Laporan Q8 kini memisahkan Manajer manusia dari akun layanan. Test baru `TestAksesR73CocomHanyaDivisinya`; test lama yang mengharapkan cocom melihat semua disesuaikan (`akses_p1`, `p2`, `p3`, `akses_r73`, tabel `access`). E2E `uji-r68-audit` (cocom tanpa izin ditolak di papan, Whiteboard, Hub, Aktivitas, ekspor, Timeline, task, dan Arsip; meminta dan membatalkan izin; bukan PIC task Direksi, bukan penyetuju, tidak di daftar Panggil) dan `uji-r60` (kursor cocom di papan Marketing lewat izin Whiteboard yang disetujui Manajer). Hasil: `gotest ./...` lolos, `pra-deploy` PASS 369, FAIL 0, SKIP 0, `check.sh` lolos, `uji-r73` 99, `uji-r68-audit` 158, `uji-r63-o5` 66, `uji-r60` 37, semua tanpa gagal.
+
+# Revisi 78: Sekretaris dan beberapa divisi direksi (P0, 2026-12-21)
+
+Revisi 77 sudah di-commit (9013233) tetapi belum dirilis; keduanya dirilis bersama. Migrasi baru mulai 000045. Bagian ini mengubah bagian 2 sampai 11 di atas; yang tidak disebut di sini tetap seperti revisi 73.
+
+## R78-1. Keputusan Rifky (ringkas)
+
+1. Divisi "Direksi" diganti nama menjadi "Creative Marketing" (papannya "Papan Creative Marketing" lewat aturan judul revisi 73). Isinya Direksi dan Sekretaris.
+2. Divisi direksi (`is_direksi`) boleh lebih dari satu. Direksi dan Admin menambah divisi direksi di Pengaturan, bagian "Divisi direksi" tepat di bawah "Dashboard divisi". Trigger revisi 73: Direksi dan Sekretaris wajib di salah satu divisi direksi.
+3. Setiap divisi direksi punya daftar divisi biasa yang boleh dilihatnya, diatur Admin dan Direksi divisi direksi itu (Sekretaris tidak). Divisi direksi baru mulai kosong. Creative Marketing diisi semua divisi biasa yang aktif saat migrasi; divisi baru sesudahnya tidak otomatis masuk.
+4. Aturan lihat Direksi revisi 73 (Task, Arsip, Timeline, filter, kartu "Dari ...", pilihan PIC Manajer) dibatasi ke daftar itu. Divisi di luar daftar diperlakukan seperti divisi lain bagi peran biasa (minta akses revisi 68).
+5. Divisi direksi melihat isi divisi direksi lain (Task, Timeline, Arsip, Whiteboard), hanya lihat, untuk sementara.
+6. Peran baru Sekretaris: hak sama dengan Direksi, kecuali tidak mengubah, menonaktifkan, menghapus, atau mengganti peran akun Direksi, dan tidak mengatur daftar lihat (poin 3). Sekretaris dibuat dan dikelola hanya oleh Direksi dan Admin. Sekretaris mengelola Manajer, SPV, dan Staf, tidak mengelola Admin maupun Sekretaris lain.
+7. Task dari Direksi atau Sekretaris: PIC hanya Manajer dari divisi di daftar divisi direksi pembuatnya, tanpa pinjaman. Label kartu kuning menjadi "Dari <nama pembuat> (<peran>)", juga untuk task lama. Ready ke Completed disetujui Direksi, Sekretaris, atau Admin.
+8. Jadwal "Seluruh divisi" dari sebuah divisi direksi hanya dikirim ke divisi di daftarnya. "Direksi saja" hanya untuk divisi direksi itu.
+9. Whiteboard: setiap divisi direksi punya papannya sendiri; Hub tetap hanya Admin.
+10. Tautan Dashboard revisi 77 berlaku untuk setiap divisi direksi, diatur Direksi dan Sekretaris divisi itu serta Admin.
+11. Menghapus divisi direksi mengikuti revisi 66 (kosongkan, nonaktifkan, hapus), dengan syarat minimal satu divisi direksi aktif tetap ada.
+12. cocom dan aturan akun layanan tidak berubah.
+
+### Keputusan yang tidak tercakup (pilihan paling aman, disetujui Rifky 2026-12-21)
+
+Keputusan e1 sampai e10 disetujui Rifky 2026-12-21.
+
+- e1. Sekretaris tidak mengelola akun AI. Poin 6 hanya menyebut Manajer, SPV, dan Staf.
+- e2. Membuat, mengganti nama, menonaktifkan, dan menghapus divisi direksi hanya Admin dan Direksi (poin 2 menyebut keduanya). Sekretaris dan Manajer tidak; sebelumnya Manajer masih bisa mengganti nama divisi Direksi lewat Pengaturan.
+- e3. Direksi dan Admin menempatkan akun Direksi atau Sekretaris di divisi direksi mana pun, supaya divisi direksi baru bisa diisi. Sekretaris tidak memberi peran Direksi atau Sekretaris, jadi tidak menempatkannya.
+- e4. Direksi dan Sekretaris boleh minta akses (revisi 68) ke divisi biasa di luar daftar untuk Task, Arsip, dan Timeline. Aktivitas dan Whiteboard divisi biasa tetap tertutup seperti revisi 73, jadi tidak bisa diminta. Penyetujunya Manajer divisi tujuan, cadangan Admin. Divisi direksi tetap bukan tujuan permintaan akses.
+- e5. Panggil: Direksi dan Sekretaris memilih divisinya sendiri atau divisi di daftarnya (revisi 73 c8 "divisi mana pun" ikut dibatasi poin 4). Admin semua divisi.
+- e6. Label jadwal "Seluruh divisi" di Timeline divisi lain menjadi "Dari <nama divisi direksi>" (contoh "Dari Creative Marketing"), karena divisi direksi bisa lebih dari satu. Di Timeline divisi direksinya sendiri tetap "Seluruh divisi".
+- e7. Audit log Direksi dan Sekretaris dibatasi seperti Manajer, tetapi untuk divisinya, divisi di daftarnya, dan divisi direksi lain; kategori Aktivitas tetap tidak terlihat. Tanpa batas ini judul task divisi di luar daftar bocor lewat audit log.
+- e8. Turun 000045 (kembali darurat): Sekretaris menjadi Direksi nonaktif dengan sesi dicabut, dicatat di `org_migration_backup` supaya naik ulang memulihkannya. Turun ditolak bila ada lebih dari satu divisi direksi atau divisi direksi nonaktif; daftar lihat dibuang dan naik ulang mengisinya lagi dari semua divisi biasa aktif.
+- e9. Akun Direksi atau Sekretaris yang dikirim dengan divisi biasa ditolak (400 di `division_id`), tidak lagi dipindah diam-diam ke divisi direksi seperti revisi 73, karena sekarang ada lebih dari satu divisi direksi. Tanpa divisi, akun ikut satu-satunya divisi direksi aktif; bila ada beberapa, pilihan divisi wajib.
+- e10. Permintaan akses ke divisi yang sudah ada di daftar lihat ditolak (400, "Divisi itu sudah ada di daftar lihat divisi direksimu."), supaya tidak ada izin ganda yang membingungkan saat daftar diubah.
+
+## R78-2. Matriks per peran yang berubah
+
+Lihat (L), ubah (U), minta akses (M). "Daftar" = divisi biasa di daftar divisi direksi pelaku. "Direksi lain" = divisi direksi lain yang belum dihapus.
+
+| Data | Direksi | Sekretaris | Admin | Manajer, SPV, Staf | cocom |
+|---|---|---|---|---|---|
+| Task, Arsip divisi sendiri | L, U | L, U | L, U | tetap | tetap |
+| Task, Arsip, Timeline divisi di daftar | L | L | L, U | tetap | tetap |
+| Task, Arsip, Timeline divisi biasa di luar daftar | M (Task, Arsip, Timeline) | M | L, U | tetap | tetap |
+| Task, Arsip, Timeline, Whiteboard direksi lain | L | L | L, U | tidak, bukan tujuan akses | tidak |
+| Whiteboard divisi biasa | tidak | tidak | L, U | tetap | tetap |
+| Aktivitas | tidak | tidak | L, U | tetap | tetap |
+| Hub NVM | tidak | tidak | L, U | tidak | tidak |
+| Akun Direksi | kelola, beri peran | tidak | tidak | tidak | tidak |
+| Akun Sekretaris | kelola, beri peran | tidak | kelola, beri peran | tidak | tidak |
+| Akun Admin | kelola | tidak | tidak | tidak | tidak |
+| Akun Manajer, SPV, Staf | kelola | kelola | kelola | tetap | tidak |
+| Akun AI | kelola | tidak (e1) | kelola | tetap | tidak |
+| Daftar lihat divisi direksinya | atur | lihat | atur (semua divisi direksi) | tidak | tidak |
+| Divisi direksi (buat, nama, nonaktif, hapus) | ya (e2) | tidak | ya | tidak | tidak |
+| Tautan Dashboard divisi direksinya | atur | atur | atur | tidak | tidak |
+| Setujui Ready ke Completed task divisi direksinya | ya | ya | ya | tidak | tidak |
+| Audit log | divisi sendiri, daftar, direksi lain, tanpa Aktivitas (e7) | sama | semua | tetap | tetap |
+
+## R78-3. Model data dan migrasi 000045
+
+Up (`000045_sekretaris_divisi_direksi.up.sql`):
+
+1. CHECK `users_role_known` ditambah `sekretaris`.
+2. `DROP INDEX divisions_one_direksi` dan `DROP CONSTRAINT divisions_direksi_active`: divisi direksi boleh banyak dan boleh dinonaktifkan atau dihapus lewat service (minimal satu aktif dijaga service dengan kunci baris semua divisi direksi).
+3. Fungsi trigger `users_direksi_division` diganti: `role IN ('direksi','sekretaris')` setara dengan divisinya `is_direksi`.
+4. Divisi direksi yang ada diganti nama menjadi "Creative Marketing" bila namanya masih "Direksi". Berhenti dengan pesan jelas bila nama "Creative Marketing" sudah dipakai divisi lain yang belum dihapus.
+5. Tabel baru `direksi_views (direksi_id, division_id, created_by, created_at)`, kunci utama `(direksi_id, division_id)`, keduanya FK ke `divisions`. Isi awal: Creative Marketing melihat semua divisi biasa yang aktif dan belum dihapus. Bahwa `direksi_id` divisi direksi dan `division_id` divisi biasa dijaga service dan diperiksa laporan Q5.
+6. Naik ulang sesudah turun memulihkan peran Sekretaris dan status aktifnya dari `org_migration_backup`.
+
+Down: lihat e8. Grants: `direksi_views` masuk daftar DELETE di `deploy/sql/10-grants.sql` (daftar lihat bisa dikurangi).
+
+## R78-4. Aturan di server
+
+- `access.Subject` mendapat `Sees` (daftar divisi biasa divisi direksi pelaku) dan `Peers` (divisi direksi lain yang belum dihapus), dibaca di `GetSessionUser` setiap request, jadi perubahan daftar langsung berlaku. Hanya terisi untuk Direksi dan Sekretaris manusia.
+- `SeesAll(s, k)` kini hanya Admin manusia. `CanSee` dan `VisibleDivisions` untuk Direksi dan Sekretaris: divisi sendiri; `Sees` untuk Task, Arsip, Timeline; `Peers` untuk Task, Arsip, Timeline, Whiteboard; izin akses yang berlaku. Karena semua query papan, Arsip, daftar task, detail task, berkas lampiran, WS task, Timeline, Whiteboard (REST, WS, berkas, pencarian, Tempat sampah) sudah memakai `VisibleDivisions` atau `CanSee`, pembatasannya ikut tanpa jalur baru.
+- `IsDireksi` berarti Direksi atau Sekretaris manusia (Aktivitas tertutup, audit tanpa Aktivitas, task divisi direksi). `IsSekretaris` untuk pengecualian poin 6.
+- Kelas akun Sekretaris: dikelola dan diberikan oleh Direksi dan Admin; mengelola dan memberi Manajer, SPV, Staf. `Keeper` tetap Direksi dan Admin.
+- `CanLead`, `CanSeeAudit`, `CanManageLabel`, `CanEditDashboard`, grup rute `manage`, penerima notifikasi pemimpin (`manager`, `spv`, `direksi`, `sekretaris`): Sekretaris sama dengan Direksi.
+- Task divisi direksi: PIC utama hanya Manajer manusia aktif yang divisinya ada di `direksi_views` divisi task; selain itu ditolak dengan pesan yang menyebut divisi. Daftar calon PIC di form mengikuti daftar dari server.
+- Label kartu: server mengirim `from_direksi` (divisi task divisi direksi, dari kolom `is_direksi` per baris, bukan satu id) dan `from_label` "Dari <nama pembuat> (<peran>)" dari `requested_by` sekarang.
+- Timeline `ListTimelineEvents`: jadwal `semua` tampil di divisi X hanya bila X ada di daftar divisi direksi penerbitnya. Admin tanpa filter tetap melihat semua.
+- Daftar lihat: `GET /api/direksi-divisions` (Admin semua divisi direksi; Direksi dan Sekretaris divisinya, untuk Sekretaris hanya baca), `POST /api/direksi-divisions` (buat divisi direksi, Admin dan Direksi), `PUT /api/direksi-divisions/:id/views` (Admin, Direksi divisi itu). Audit `direksi_division_created` dan `direksi_views_changed` dengan daftar lama dan baru.
+- Realtime: koneksi WS task menyimpan Subject saat dibuka. Perubahan daftar lihat memperbarui `Sees` semua koneksi anggota divisi direksi itu lalu mengirim `access_changed`, sama dengan pola izin revisi 68.
+- Audit log (e7): `scope_divisions` berupa array; Direksi dan Sekretaris memakai divisi sendiri, `Sees`, dan `Peers`.
+
+## R78-5. Data produksi
+
+- Akun Direksi lama tetap Direksi, divisinya tetap (berganti nama menjadi Creative Marketing). Task, jadwal, papan, dan tautan Dashboard divisi itu tetap di baris yang sama. Judul Papan Direksi menjadi "Papan Creative Marketing" lewat `SyncWbHomeTitles`.
+- Creative Marketing melihat semua divisi biasa yang aktif saat migrasi, jadi pada hari rilis Direksi melihat apa yang dilihatnya sekarang, kecuali divisi nonaktif (yang memang tidak punya task berjalan).
+- Task lama dari Direksi memakai label baru otomatis karena dihitung saat dibaca.
+
+## R78-6. UI per peran
+
+- Pengaturan, bagian "Divisi direksi" di bawah "Dashboard divisi": daftar divisi direksi dengan jumlah anggota; tombol "Tambah divisi direksi" (Admin, Direksi); per divisi direksi daftar centang divisi biasa aktif yang boleh dilihat dengan tombol "Simpan daftar" (Admin, Direksi divisi itu). Sekretaris melihat daftar divisinya tanpa centang aktif dan dengan keterangan siapa yang bisa mengubahnya. State memuat, kosong ("Belum ada divisi yang boleh dilihat"), galat dekat tombol. Ponsel: satu kolom, centang 44 px.
+- Pengguna: peran Sekretaris di pilihan (Direksi dan Admin). Peran Direksi dan Sekretaris memilih divisi direksi (pilihan hanya divisi direksi aktif); peran biasa tidak melihat divisi direksi.
+- Kartu task: "Dari Budi (Direksi)" kuning, saklar papan berlabel "Dari divisi direksi".
+- Timeline: label e6. Pilihan "Direksi saja" dan "Seluruh divisi" tetap; keterangannya menyebut nama divisi direksi dan bahwa "Seluruh divisi" hanya dikirim ke divisi di daftarnya.
+- Pemilih divisi (papan, Arsip, Timeline): divisi di luar daftar tetap tampil dan membuka popup minta akses; divisi direksi lain tampil untuk Direksi dan Sekretaris. Pemilih "Papan divisi lain" di Whiteboard untuk Direksi dan Sekretaris hanya berisi papan divisi direksi lain (`/whiteboard/homes` menyaringnya di server).
+- Navigasi ponsel dan desktop Sekretaris sama dengan Direksi.
+
+## R78-7. Tahap
+
+- F1 Fondasi: migrasi 000045 up dan down, test turun-naik, `access` (Sekretaris, `Sees`, `Peers`), sesi, laporan `deploy/sql/laporan-r78.sql`, grants.
+- F2 Server: akun, divisi direksi dan daftar lihat (API dan audit), task (PIC, label, setuju), Timeline, Panggil, akses, audit log, realtime, `jadikan-direksi`.
+- F3 UI: Pengaturan, Pengguna, kartu, Timeline, pemilih divisi.
+- F4 Uji: Go (akses per peran dan divisi direksi kedua), E2E `uji-r78` ponsel dan desktop, regresi, audit keamanan, gerbang akhir bersama revisi 77, runbook.
+
+- 2026-12-21, F1 sampai F4 selesai di DB dev 45 dan backend 8080. `pra-deploy` PASS 381, FAIL 0, SKIP 0 di skema 45; `check.sh` lolos; unit frontend 130. E2E: `uji-r78` 70 (Sekretaris dan Direksi divisi direksi kedua, 1280 dan 360, termasuk coba tembus API, WS, berkas, ekspor), `uji-r77` 199, `uji-r74` 121 (build produksi), `uji-r73` 99, `uji-r68-audit` 226, `uji-lebar` 326 (360, 768, 1024, 1280), dan regresi r60, r63-o1 sampai o5, r64-n1, n2, n4, r66, r68-p2 sampai p5, r69-gerbang, r71-panel, r72, r76, semua tanpa gagal. Skrip lama yang menguji aturan yang berubah disesuaikan: r73 (petunjuk "Seluruh divisi", pemilih papan Direksi hanya papan divisi direksi lain), r63-o1 (peran Sekretaris, Direksi memilih divisi direksi, nama Creative Marketing), r68-p5 (nama divisi dicocokkan di awal tombol). Dua regresi ditemukan dan diperbaiki: kolom notifikasi kosong menghalangi ketukan di 360 px (revisi 77, `AppShell`), dan banner izin kehilangan "sampai" karena `view_divisions` ikut memuat divisi lewat izin (`AccessBanner`). Sisa untuk Rifky: uji13 dan latihan migrasi.
+- 2026-12-21, perbaikan temuan lama sejak revisi 73: pemilih "Papan divisi lain" (`/whiteboard/homes`) untuk peran biasa menawarkan papan divisi direksi sebagai "minta akses", lalu dialog berakhir galat. Sekarang server hanya menawarkan papan yang terlihat atau yang izin Whiteboard-nya bisa diminta peran itu: divisi direksi bukan tujuan akses, Direksi dan Sekretaris tidak meminta Whiteboard, dan peran tanpa `CanAskAccess` hanya melihat papan yang terlihat. Test `TestHomesHanyaYangBisaDiminta` (Staf, cocom, Direksi; divisi direksi sendiri, divisi direksi kedua, divisi biasa). `pra-deploy` PASS 382, FAIL 0, SKIP 0.
+- 2026-12-21, uji push tiruan dengan backend uji ber-`PUSH_TEST_HOSTS` dan kunci VAPID sementara: `uji-r64-n3` 83, `uji-r69-panggil` 104, `uji-r64-ajakan` 94, `uji-r64-csp` 41, semua tanpa gagal. `uji-r69-panggil` kini memasukkan divisi ujinya ke daftar lihat Direksi lalu mengembalikannya (divisi baru tidak otomatis masuk, keputusan 3); `uji-r64-csp` membuang perangkat dari lebar sebelumnya, karena putaran lama tanpa VAPID melewati bagian Profil dan tidak pernah menghitungnya.
+
+## R78-8. Query hanya baca untuk produksi (`deploy/sql/laporan-r78.sql`)
+
+- Q1. Divisi direksi: id, nama, aktif, jumlah anggota per peran (harus satu, bernama Direksi, aktif, sebelum rilis).
+- Q2. Nama "Creative Marketing" sudah dipakai divisi lain yang belum dihapus (harus kosong).
+- Q3. Divisi biasa aktif yang akan masuk daftar lihat Creative Marketing.
+- Q4. Akun dengan peran di luar daftar yang dikenal, dan akun Direksi di luar divisi direksi (harus kosong).
+- Q5. Divisi biasa nonaktif atau sudah dihapus: tidak masuk daftar lihat, jadi Direksi kehilangan lihat Task, Arsip, dan Timeline-nya sesudah rilis. (Produksi masih skema 43 saat laporan dijalankan, jadi laporan tidak memakai `direksi_views`; isinya diperiksa TestTurunNaik000045.)
+- Q6. Task belum Completed di divisi direksi yang PIC utamanya bukan Manajer di divisi biasa aktif (task tetap jalan; PIC baru nanti harus Manajer dari divisi di daftar lihat).
+- Q7. Jadwal `semua` yang belum lewat: id, judul, divisi direksi, jumlah divisi penerima (sama dengan jumlah baris Q3).

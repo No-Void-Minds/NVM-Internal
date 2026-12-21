@@ -81,12 +81,16 @@ func (s *Server) listAuditLogs(c *gin.Context) {
 	sub := subjectOf(currentUser(c))
 	if access.IsDireksi(sub) {
 		f.Exclude = audit.Categories["activity"]
-	} else if !access.SeesEverything(sub) {
+	}
+	if !access.SeesEverything(sub) {
 		if sub.Division == nil {
 			writeError(c, http.StatusForbidden, CodeForbidden, "Kamu tidak punya akses ke fitur ini.")
 			return
 		}
-		f.Scope = sub.Division
+		f.Scope = append([]int64{*sub.Division}, sub.Sees...)
+		if access.IsDireksi(sub) {
+			f.Scope = append(f.Scope, sub.Peers...)
+		}
 	}
 	rows, hasMore, err := audit.List(c.Request.Context(), sqlc.New(s.pool), f)
 	if errors.Is(err, audit.ErrUnknownCategory) {

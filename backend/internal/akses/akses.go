@@ -130,19 +130,22 @@ var errDireksiTarget = apperr.Invalid("Divisi Direksi tidak menerima permintaan 
 // Request menulis satu permintaan per jenis dalam satu transaksi dan memberi tahu penyetuju divisi tujuan.
 func (s *Service) Request(ctx context.Context, a Actor, in RequestInput) ([]int64, error) {
 	if !access.CanAskAccess(a.Sub) {
-		msg := "Akunmu sudah melihat semua divisi, jadi tidak perlu meminta akses."
-		if access.IsDireksi(a.Sub) {
-			msg = "Direksi tidak meminta akses. Task dan Timeline semua divisi sudah terbuka untukmu."
-		}
-		return nil, &ForbiddenError{Message: msg}
+		return nil, &ForbiddenError{Message: "Akunmu sudah melihat semua divisi, jadi tidak perlu meminta akses."}
 	}
 	if *a.Sub.Division == in.Division {
 		return nil, apperr.Invalid("Itu divisimu sendiri.")
+	}
+	if slices.Contains(a.Sub.Sees, in.Division) {
+		return nil, apperr.Invalid("Divisi itu sudah ada di daftar lihat divisi direksimu.")
 	}
 	kinds := []access.Kind{}
 	for _, k := range in.Kinds {
 		if !k.Valid() {
 			return nil, apperr.Invalid("Jenis akses tidak dikenal.")
+		}
+		// Revisi 78 e4: Aktivitas dan Whiteboard divisi biasa tetap tertutup untuk Direksi dan Sekretaris.
+		if access.IsDireksi(a.Sub) && !slices.Contains(access.DireksiAskKinds, k) {
+			return nil, apperr.Invalid("Direksi dan Sekretaris hanya bisa meminta akses Task, Arsip, dan Timeline.")
 		}
 		if !slices.Contains(kinds, k) {
 			kinds = append(kinds, k)
@@ -449,6 +452,8 @@ type Target struct {
 	Fallback  bool           `json:"fallback"`
 	Requests  []TargetStatus `json:"requests"`
 	MaxDays   int            `json:"max_days"`
+	// Kinds (revisi 78): jenis yang boleh diminta pelaku ke divisi ini.
+	Kinds []access.Kind `json:"kinds"`
 }
 
 type TargetStatus struct {
@@ -474,7 +479,11 @@ func (s *Service) Target(ctx context.Context, a Actor, division int64) (Target, 
 	} else if direksi {
 		return Target{}, errDireksiTarget
 	}
-	out := Target{Division: idName{division, name}, Approvers: []string{}, Requests: []TargetStatus{}, MaxDays: MaxDays}
+	out := Target{Division: idName{division, name}, Approvers: []string{}, Requests: []TargetStatus{}, MaxDays: MaxDays,
+		Kinds: access.Kinds}
+	if access.IsDireksi(a.Sub) {
+		out.Kinds = access.DireksiAskKinds
+	}
 	names, err := q.AccessApproverNames(ctx, division)
 	if err != nil {
 		return out, err

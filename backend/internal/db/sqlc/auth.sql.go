@@ -91,7 +91,17 @@ SELECT u.id, u.name, u.username, u.role, u.division_id, COALESCE(d.name, '')::te
        COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', r.kind, 'division', r.division_id, 'until', r.until))
                  FROM access_requests r
                  WHERE r.requester_id = u.id AND r.status = 'approved' AND r.until > now()
-                   AND u.is_active AND r.requester_division_id = u.division_id), '[]')::jsonb AS grants
+                   AND u.is_active AND r.requester_division_id = u.division_id), '[]')::jsonb AS grants,
+       -- Revisi 78: daftar lihat divisi direksi pelaku dan divisi direksi lain, hanya untuk Direksi dan Sekretaris.
+       (CASE WHEN u.role IN ('direksi', 'sekretaris') AND NOT u.is_service THEN
+          COALESCE((SELECT array_agg(v.division_id ORDER BY v.division_id) FROM direksi_views v
+                    JOIN divisions dv ON dv.id = v.division_id
+                    WHERE v.direksi_id = u.division_id AND dv.deleted_at IS NULL AND NOT dv.is_direksi), '{}')
+        ELSE '{}' END)::bigint[] AS direksi_sees,
+       (CASE WHEN u.role IN ('direksi', 'sekretaris') AND NOT u.is_service THEN
+          COALESCE((SELECT array_agg(p.id ORDER BY p.id) FROM divisions p
+                    WHERE p.is_direksi AND p.deleted_at IS NULL AND p.id <> u.division_id), '{}')
+        ELSE '{}' END)::bigint[] AS direksi_peers
 FROM users u
 LEFT JOIN divisions d ON d.id = u.division_id
 WHERE u.id = $1
@@ -114,6 +124,8 @@ type GetSessionUserRow struct {
 	CanManageNotes       bool
 	IsService            bool
 	Grants               []byte
+	DireksiSees          []int64
+	DireksiPeers         []int64
 }
 
 // grants: izin lihat yang berlaku (aturannya sama dengan ListActiveGrants), ikut di sini supaya aturan lihat tidak
@@ -138,6 +150,8 @@ func (q *Queries) GetSessionUser(ctx context.Context, id int64) (GetSessionUserR
 		&i.CanManageNotes,
 		&i.IsService,
 		&i.Grants,
+		&i.DireksiSees,
+		&i.DireksiPeers,
 	)
 	return i, err
 }

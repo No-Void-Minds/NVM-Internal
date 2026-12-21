@@ -42,7 +42,10 @@ async function load() {
     const res = await listCallTargets(division.value || undefined, c.signal)
     pickDivision.value = res.pick_division
     if (res.pick_division && !divisions.value.length) {
-      divisions.value = (await listDivisions()).filter((d) => d.is_active)
+      const allowed = res.divisions
+      divisions.value = (await listDivisions()).filter(
+        (d) => d.is_active && (!allowed || allowed.includes(d.id)),
+      )
     }
     people.value = res.people
     picked.value = picked.value.filter((id) => res.people.some((p) => p.id === id))

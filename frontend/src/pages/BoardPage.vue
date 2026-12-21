@@ -167,7 +167,8 @@ const notice = ref<{ kind: 'success' | 'error'; text: string } | null>(null)
 const total = computed(() => columns.value.reduce((n, c) => n + c.count, 0))
 // Revisi 68 P4: saklar "Dipinjam tim lain" hanya tampil bila papan memuat kartu pinjaman atau saklarnya dimatikan.
 const hasBorrowed = computed(() => !!board.value?.columns.some((c) => c.tasks.some((t) => t.borrowed)))
-// Revisi 73: saklar "Dari Direksi" hanya bila papan memuat task Direksi dari divisi lain, atau saklarnya dimatikan.
+// Revisi 73: saklar "Dari divisi direksi" hanya bila papan memuat task divisi direksi dari divisi lain, atau saklarnya
+// dimatikan.
 const isFromDireksi = (t: BoardTask) => t.from_direksi && t.division.id !== session.user?.division_id
 const hasDireksi = computed(() => !!board.value?.columns.some((c) => c.tasks.some(isFromDireksi)))
 const columns = computed(() => {
@@ -752,7 +753,7 @@ const buttonSecondary =
                   setQuery({ direksi: ($event.target as HTMLInputElement).checked ? undefined : 'hide' })
                 "
               />
-              Dari Direksi
+              Dari divisi direksi
             </label>
           </div>
         </FilterToolbar>

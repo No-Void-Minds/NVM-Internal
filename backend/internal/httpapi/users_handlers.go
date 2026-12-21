@@ -311,7 +311,9 @@ func (s *Server) writeAccountError(c *gin.Context, err error) {
 	case errors.Is(err, account.ErrServiceNoDelete):
 		writeError(c, http.StatusForbidden, CodeForbidden, "Akun layanan tidak bisa menghapus data. Hapus hanya oleh Direksi, Admin, atau Manajer.")
 	case errors.Is(err, account.ErrDashboardForbidden):
-		writeError(c, http.StatusForbidden, CodeForbidden, "Tautan Dashboard divisi ini hanya bisa diubah Manajer divisinya, Direksi untuk divisi Direksi, atau Admin.")
+		writeError(c, http.StatusForbidden, CodeForbidden, "Tautan Dashboard divisi ini hanya bisa diubah Manajer divisinya, Direksi atau Sekretaris divisi direksinya, atau Admin.")
+	case errors.Is(err, account.ErrDireksiForbidden):
+		writeError(c, http.StatusForbidden, CodeForbidden, "Divisi direksi dan daftar divisi yang boleh dilihatnya hanya diatur Admin dan Direksi divisi itu.")
 	case errors.Is(err, account.ErrDivisionNameTaken):
 		writeError(c, http.StatusConflict, CodeConflict, "Nama divisi sudah dipakai.")
 	default:

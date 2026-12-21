@@ -71,20 +71,20 @@ const navItems: NavItem[] = [
   {
     to: '/pengguna',
     label: 'Pengguna',
-    roles: ['direksi', 'admin', 'manager'],
+    roles: ['direksi', 'sekretaris', 'admin', 'manager'],
     iconPath:
       'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75',
   },
   {
     to: '/pengaturan',
     label: 'Pengaturan',
-    roles: ['direksi', 'admin', 'manager'],
+    roles: ['direksi', 'sekretaris', 'admin', 'manager'],
     iconPath: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
   },
   {
     to: '/audit-log',
     label: 'Audit Log',
-    roles: ['direksi', 'admin', 'manager'],
+    roles: ['direksi', 'sekretaris', 'admin', 'manager'],
     iconPath:
       'M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2M9 12h6M9 16h6',
   },
@@ -346,9 +346,10 @@ const contentWidth = computed(() =>
 
     <PushGate :inner="[gutter, contentWidth]" />
     <!-- Kolom pemberitahuan: di atas bar bawah ponsel (5rem) dan di bawah menu serta sheet (z-40 ke atas). Banner versi
-         dan toast panggilan ditumpuk di sini supaya tidak saling menutupi; gerbang notifikasi dialog modal di atas semua. -->
+         dan toast panggilan ditumpuk di sini supaya tidak saling menutupi; gerbang notifikasi dialog modal di atas semua.
+         Kolom kosong tetap setinggi celah antar anak, jadi hanya anaknya yang menerima ketukan. -->
     <div
-      class="fixed inset-x-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-30 flex flex-col gap-2 sm:left-auto sm:w-96 xl:bottom-4"
+      class="pointer-events-none fixed inset-x-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-30 flex flex-col gap-2 *:pointer-events-auto sm:left-auto sm:w-96 xl:bottom-4"
     >
       <VersionBanner />
       <div role="status">

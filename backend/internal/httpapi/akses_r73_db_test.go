@@ -136,10 +136,10 @@ func TestAksesR73PerPeran(t *testing.T) {
 		}
 	}
 
-	// Permintaan akses: Direksi tidak meminta; divisi Direksi tidak menerima permintaan.
+	// Permintaan akses: divisi di daftar lihat tidak perlu diminta (revisi 78); divisi Direksi tidak menerima permintaan.
 	until := time.Now().Add(24 * time.Hour).Format(time.RFC3339)
-	if code, _ := tm.ask(t, tm.direksi, tm.divB, `"task"`, until); code != http.StatusForbidden {
-		t.Errorf("Direksi meminta akses: %d, mau 403", code)
+	if code, _ := tm.ask(t, tm.direksi, tm.divB, `"task"`, until); code != http.StatusBadRequest {
+		t.Errorf("Direksi meminta akses divisi di daftar lihat: %d, mau 400", code)
 	}
 	var dir int64
 	if err := tm.pool.QueryRow(ctx, `SELECT id FROM divisions WHERE is_direksi`).Scan(&dir); err != nil {

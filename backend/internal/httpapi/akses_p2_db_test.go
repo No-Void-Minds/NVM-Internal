@@ -191,7 +191,7 @@ func TestAksesP2Pagar(t *testing.T) {
 		{"jenis tidak dikenal", tm.stafA, tm.divB, `"rahasia"`, officeDate(1), http.StatusBadRequest},
 		{"tanpa jenis", tm.stafA, tm.divB, ``, officeDate(1), http.StatusBadRequest},
 		{"divisi sendiri", tm.stafA, tm.liveServer.division, `"task"`, officeDate(1), http.StatusBadRequest},
-		{"Direksi", tm.direksi, tm.divB, `"task"`, officeDate(1), http.StatusForbidden},
+		{"Direksi ke divisi di daftar lihat", tm.direksi, tm.divB, `"task"`, officeDate(1), http.StatusBadRequest},
 		{"Admin", tm.admin, tm.divB, `"task"`, officeDate(1), http.StatusForbidden},
 		{"cocom", tm.cocom, tm.divB, `"task"`, officeDate(1), http.StatusCreated}, // revisi 73 keputusan 9
 		{"90 hari pas", tm.spvA, tm.divB, `"timeline"`, officeDate(90), http.StatusCreated},
@@ -199,6 +199,17 @@ func TestAksesP2Pagar(t *testing.T) {
 		if code, _ := tm.ask(t, tc.c, tc.div, tc.kinds, tc.until); code != tc.want {
 			t.Errorf("%s: %d, mau %d", tc.name, code, tc.want)
 		}
+	}
+
+	// Revisi 78 e4: divisi biasa di luar daftar lihat diminta seperti peran biasa, hanya Task, Arsip, dan Timeline.
+	if _, err := tm.pool.Exec(context.Background(), `DELETE FROM direksi_views WHERE division_id = $1`, tm.divB); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := tm.ask(t, tm.direksi, tm.divB, `"aktivitas"`, officeDate(1)); code != http.StatusBadRequest {
+		t.Errorf("Direksi meminta Aktivitas: %d, mau 400", code)
+	}
+	if code, _ := tm.ask(t, tm.direksi, tm.divB, `"task"`, officeDate(1)); code != http.StatusCreated {
+		t.Errorf("Direksi meminta Task di luar daftar: %d, mau 201", code)
 	}
 
 	// Batal hanya oleh peminta; orang lain mendapat 404.

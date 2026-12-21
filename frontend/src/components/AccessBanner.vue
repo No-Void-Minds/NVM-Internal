@@ -1,9 +1,9 @@
 <script setup lang="ts">
-// Satu baris di bawah judul saat melihat divisi lain lewat izin (docs/akses.md bagian 11), atau sebagai Direksi yang
-// melihat Task, Arsip, dan Timeline semua divisi tanpa mengubahnya (revisi 73).
+// Satu baris di bawah judul saat melihat divisi lain lewat izin (docs/akses.md bagian 11), atau sebagai Direksi dan
+// Sekretaris yang melihat divisi di daftar lihat dan divisi direksi lain tanpa mengubahnya (revisi 73 dan 78).
 import { computed } from 'vue'
 import { accessKindLabel } from '../api/akses'
-import { grantFor, seesAllOf, useSessionStore, type AccessKind } from '../stores/session'
+import { grantFor, seesAllOf, useSessionStore, viewsDivision, type AccessKind } from '../stores/session'
 import { untilShort } from '../utils/akses'
 
 const props = defineProps<{ kind: AccessKind; division: { id: number; name: string } | null }>()
@@ -11,11 +11,15 @@ const session = useSessionStore()
 const otherDivision = computed(
   () => !!props.division && !session.user?.sees_all && props.division.id !== session.user?.division_id,
 )
-const readOnlyAll = computed(() => otherDivision.value && seesAllOf(session.user, props.kind))
+// Izin dicek lebih dulu karena view_divisions dari server ikut memuat divisi lewat izin, dan banner izin butuh "sampai".
 const grant = computed(() =>
-  otherDivision.value && !readOnlyAll.value
-    ? grantFor(session.user, props.kind, props.division!.id)
-    : undefined,
+  otherDivision.value ? grantFor(session.user, props.kind, props.division!.id) : undefined,
+)
+const readOnlyAll = computed(
+  () =>
+    otherDivision.value &&
+    !grant.value &&
+    (seesAllOf(session.user, props.kind) || viewsDivision(session.user, props.kind, props.division!.id)),
 )
 </script>
 

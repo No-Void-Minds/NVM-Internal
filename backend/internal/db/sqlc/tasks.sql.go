@@ -60,6 +60,59 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (string,
 	return id, err
 }
 
+const direksiTaskOrigins = `-- name: DireksiTaskOrigins :many
+SELECT t.id, u.name::text AS name, u.role
+FROM tasks t
+JOIN divisions d ON d.id = t.division_id AND d.is_direksi
+JOIN users u ON u.id = t.requested_by
+WHERE t.id = ANY($1::text[])
+`
+
+type DireksiTaskOriginsRow struct {
+	ID   string
+	Name string
+	Role access.Role
+}
+
+// Revisi 78: task divisi direksi di antara ids beserta nama dan peran pembuatnya sekarang, untuk label kartu kuning
+// "Dari <nama> (<peran>)". Dihitung saat dibaca, jadi task lama ikut format baru.
+func (q *Queries) DireksiTaskOrigins(ctx context.Context, ids []string) ([]DireksiTaskOriginsRow, error) {
+	rows, err := q.db.Query(ctx, direksiTaskOrigins, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DireksiTaskOriginsRow{}
+	for rows.Next() {
+		var i DireksiTaskOriginsRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Role); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const direksiViewsDivision = `-- name: DireksiViewsDivision :one
+SELECT EXISTS (SELECT 1 FROM direksi_views WHERE direksi_id = $1 AND division_id = $2)::bool
+`
+
+type DireksiViewsDivisionParams struct {
+	DireksiID  int64
+	DivisionID int64
+}
+
+// Revisi 78 poin 7: divisi PIC task divisi direksi harus ada di daftar lihat divisi direksi itu.
+func (q *Queries) DireksiViewsDivision(ctx context.Context, arg DireksiViewsDivisionParams) (bool, error) {
+	row := q.db.QueryRow(ctx, direksiViewsDivision, arg.DireksiID, arg.DivisionID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const divisionIsDireksi = `-- name: DivisionIsDireksi :one
 SELECT coalesce((SELECT is_direksi FROM divisions WHERE id = $1), false)::bool
 `

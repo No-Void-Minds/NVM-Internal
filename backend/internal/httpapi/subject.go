@@ -17,7 +17,8 @@ func subjectOf(u sqlc.GetSessionUserRow) access.Subject {
 		d := u.DivisionID.Int64
 		division = &d
 	}
-	return access.Subject{ID: u.ID, Role: u.Role, Division: division, Service: u.IsService}
+	return access.Subject{ID: u.ID, Role: u.Role, Division: division, Service: u.IsService, Sees: u.DireksiSees,
+		Peers: u.DireksiPeers}
 }
 
 // taskRole: peran dasar di modul task (revisi 63 O2). Admin, Direksi, Manajer, dan SPV memimpin (aturan Manajer);

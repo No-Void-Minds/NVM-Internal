@@ -59,6 +59,8 @@ export type AccessTarget = {
   approvers: string[]
   fallback: boolean
   max_days: number
+  // Revisi 78: jenis yang boleh diminta pelaku ke divisi ini (Direksi dan Sekretaris tanpa Aktivitas dan Whiteboard).
+  kinds: AccessKind[]
   requests: {
     id: number
     kind: AccessKind
@@ -93,4 +95,3 @@ export const accessKindLabel: Record<AccessKind, string> = {
   timeline: 'Timeline',
   whiteboard: 'Whiteboard',
 }
-export const accessKinds: AccessKind[] = ['task', 'arsip', 'aktivitas', 'timeline', 'whiteboard']

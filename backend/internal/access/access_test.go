@@ -15,29 +15,34 @@ var (
 		service bool
 	}{
 		{"direksi", RoleDireksi, false},
+		{"sekretaris", RoleSekretaris, false},
 		{"admin", RoleAdmin, false},
 		{"manajer", RoleManager, false},
 		{"spv", RoleSPV, false},
 		{"staf", RoleStaff, false},
 		{"ai", RoleManager, true},
 	}
-	// pelaku > sasaran yang boleh dikelola.
+	// pelaku > sasaran yang boleh dikelola. Revisi 78: Sekretaris dibuat dan dikelola Direksi dan Admin; Sekretaris
+	// mengelola Manajer, SPV, dan Staf saja (akun AI tidak, jawaban e1).
 	manageAllowed = map[string]bool{
-		"direksi>direksi": true, "direksi>admin": true, "direksi>manajer": true, "direksi>spv": true,
-		"direksi>staf": true, "direksi>ai": true,
-		"admin>manajer": true, "admin>spv": true, "admin>staf": true, "admin>ai": true,
+		"direksi>direksi": true, "direksi>sekretaris": true, "direksi>admin": true, "direksi>manajer": true,
+		"direksi>spv": true, "direksi>staf": true, "direksi>ai": true,
+		"sekretaris>manajer": true, "sekretaris>spv": true, "sekretaris>staf": true,
+		"admin>sekretaris": true, "admin>manajer": true, "admin>spv": true, "admin>staf": true, "admin>ai": true,
 		"manajer>spv": true, "manajer>staf": true, "manajer>ai": true,
 	}
 	assignAllowed = map[string]bool{
-		"direksi>direksi": true, "direksi>admin": true, "direksi>manager": true, "direksi>spv": true, "direksi>staff": true,
-		"admin>manager": true, "admin>spv": true, "admin>staff": true,
+		"direksi>direksi": true, "direksi>sekretaris": true, "direksi>admin": true, "direksi>manager": true,
+		"direksi>spv": true, "direksi>staff": true,
+		"sekretaris>manager": true, "sekretaris>spv": true, "sekretaris>staff": true,
+		"admin>sekretaris": true, "admin>manager": true, "admin>spv": true, "admin>staff": true,
 		"manajer>spv": true, "manajer>staff": true,
 	}
 	// Penanda layanan: pelaku manusia yang mengelola kelas AI, terhadap sasaran yang boleh dikelolanya.
 	serviceAllowed = map[string]bool{
-		"direksi>direksi": true, "direksi>admin": true, "direksi>manajer": true, "direksi>spv": true,
-		"direksi>staf": true, "direksi>ai": true,
-		"admin>manajer": true, "admin>spv": true, "admin>staf": true, "admin>ai": true,
+		"direksi>direksi": true, "direksi>sekretaris": true, "direksi>admin": true, "direksi>manajer": true,
+		"direksi>spv": true, "direksi>staf": true, "direksi>ai": true,
+		"admin>sekretaris": true, "admin>manajer": true, "admin>spv": true, "admin>staf": true, "admin>ai": true,
 		"manajer>spv": true, "manajer>staf": true, "manajer>ai": true,
 	}
 )
@@ -69,7 +74,7 @@ func TestKelolaAkunSemuaPasangan(t *testing.T) {
 			t.Errorf("%s mengubah penanda dirinya", a.name)
 		}
 		// Revisi 68: akun layanan hanya melihat, tidak mengelola akun siapa pun.
-		wantPage := a.name == "direksi" || a.name == "admin" || a.name == "manajer"
+		wantPage := a.name == "direksi" || a.name == "sekretaris" || a.name == "admin" || a.name == "manajer"
 		if ManagesAccounts(s) != wantPage {
 			t.Errorf("halaman Pengguna %s: %v, mau %v", a.name, ManagesAccounts(s), wantPage)
 		}
@@ -78,11 +83,12 @@ func TestKelolaAkunSemuaPasangan(t *testing.T) {
 
 func TestHalamanPerPeran(t *testing.T) {
 	want := map[string][3]bool{ // audit, status, divisi
-		"direksi": {true, false, true},
-		"admin":   {true, true, true},
-		"manajer": {true, false, true},
-		"spv":     {false, false, false},
-		"staf":    {false, false, false},
+		"direksi":    {true, false, true},
+		"sekretaris": {true, false, true},
+		"admin":      {true, true, true},
+		"manajer":    {true, false, true},
+		"spv":        {false, false, false},
+		"staf":       {false, false, false},
 		// Revisi 73 jawaban c6: Status hanya Admin manusia.
 		"ai": {true, false, false},
 	}
@@ -95,14 +101,16 @@ func TestHalamanPerPeran(t *testing.T) {
 	}
 }
 
-// subjectFor: pelaku di divisi 1 (Manajer, SPV, Staf, dan AI di Commerce), Direksi di divisi Direksi (9), Admin
-// tanpa divisi (revisi 73).
+// subjectFor: pelaku di divisi 1 (Manajer, SPV, Staf, dan AI di Commerce), Direksi dan Sekretaris di divisi
+// direksi 9 dengan daftar lihat divisi 3 dan divisi direksi lain 8 (revisi 78), Admin tanpa divisi (revisi 73).
 func subjectFor(name string, role Role, service bool) Subject {
 	d1, dir := int64(1), int64(9)
 	s := Subject{ID: 1, Role: role, Service: service}
 	switch {
-	case role == RoleDireksi:
+	case role == RoleDireksi || role == RoleSekretaris:
 		s.Division = &dir
+		s.Sees = []int64{3}
+		s.Peers = []int64{8}
 	case role != RoleAdmin:
 		s.Division = &d1
 	}
@@ -119,13 +127,13 @@ func TestUbahPerDivisi(t *testing.T) {
 	// Revisi 73: Admin mengubah semua divisi dan Hub; Direksi hanya divisi Direksi; akun layanan hanya melihat.
 	modify := map[string]bool{
 		"admin,sama": true, "admin,lain": true, "admin,direksi": true, "admin,bersama": true,
-		"direksi,direksi": true,
-		"manajer,sama":    true, "spv,sama": true, "staf,sama": true,
+		"direksi,direksi": true, "sekretaris,direksi": true,
+		"manajer,sama": true, "spv,sama": true, "staf,sama": true,
 	}
 	lead := map[string]bool{
 		"admin,sama": true, "admin,lain": true, "admin,direksi": true,
-		"direksi,direksi": true,
-		"manajer,sama":    true, "spv,sama": true,
+		"direksi,direksi": true, "sekretaris,direksi": true,
+		"manajer,sama": true, "spv,sama": true,
 	}
 	for _, p := range people {
 		s := subjectFor(p.name, p.role, p.service)
@@ -179,15 +187,19 @@ func TestLihatPerDivisi(t *testing.T) {
 			}
 			continue
 		}
-		if p.name == "direksi" {
-			// Revisi 73: Task, Arsip, Timeline semua divisi; Aktivitas tidak sama sekali; Whiteboard hanya divisinya.
+		if p.name == "direksi" || p.name == "sekretaris" {
+			// Revisi 78: Task, Arsip, Timeline divisinya, daftar lihat (3), divisi direksi lain (8), dan izin; divisi
+			// biasa di luar daftar (1) tidak; Whiteboard divisinya dan divisi direksi lain; Aktivitas tidak sama sekali.
+			peer := int64(8)
 			for _, c := range []struct {
 				k    Kind
 				div  int64
 				want bool
 			}{
 				{KindTask, d3, true}, {KindArsip, d3, true}, {KindTimeline, d3, true}, {KindTimeline, dir, true},
-				{KindAktivitas, d3, false}, {KindAktivitas, dir, false},
+				{KindTask, d1, false}, {KindArsip, d1, false}, {KindTask, d2, true}, {KindArsip, d2, false},
+				{KindTask, peer, true}, {KindTimeline, peer, true}, {KindWhiteboard, peer, true},
+				{KindAktivitas, d3, false}, {KindAktivitas, dir, false}, {KindAktivitas, peer, false},
 				{KindWhiteboard, d3, false}, {KindWhiteboard, dir, true},
 			} {
 				if got := CanSee(s, c.k, c.div, now); got != c.want {
@@ -197,11 +209,12 @@ func TestLihatPerDivisi(t *testing.T) {
 			if all, ids := VisibleDivisions(s, KindAktivitas, now); all || len(ids) != 0 {
 				t.Errorf("direksi Aktivitas terlihat %v %v", all, ids)
 			}
-			if all, ids := VisibleDivisions(s, KindWhiteboard, now); all || len(ids) != 1 || ids[0] != dir {
+			if all, ids := VisibleDivisions(s, KindWhiteboard, now); all || len(ids) != 2 {
 				t.Errorf("direksi Whiteboard terlihat %v %v", all, ids)
 			}
-			if CanAskAccess(s) || CanApproveAccess(s, d1) || CanApproveAny(s) {
-				t.Error("Direksi tidak meminta dan tidak menyetujui akses")
+			// Jawaban e4: divisi di luar daftar diminta seperti peran biasa, tetapi Direksi tidak menyetujui.
+			if !CanAskAccess(s) || CanApproveAccess(s, d1) || CanApproveAny(s) {
+				t.Error("Direksi dan Sekretaris meminta akses tetapi tidak menyetujui")
 			}
 			continue
 		}
@@ -290,6 +303,23 @@ func TestCanEditDashboard(t *testing.T) {
 	} {
 		if got := CanEditDashboard(c.s, c.division); got != c.want {
 			t.Errorf("%s: %v, mau %v", c.name, got, c.want)
+		}
+	}
+}
+
+// Revisi 78 poin 2, 3, 6: divisi direksi dikelola Admin dan Direksi; daftar lihat diatur Admin dan Direksi divisi itu.
+func TestDivisiDireksiPerPeran(t *testing.T) {
+	for _, p := range people {
+		s := subjectFor(p.name, p.role, p.service)
+		manage := p.name == "direksi" || p.name == "admin"
+		if CanManageDireksiDivisions(s) != manage {
+			t.Errorf("%s kelola divisi direksi: %v, mau %v", p.name, !manage, manage)
+		}
+		if got := CanSetDireksiViews(s, 9); got != manage {
+			t.Errorf("%s atur daftar lihat divisinya: %v, mau %v", p.name, got, manage)
+		}
+		if got := CanSetDireksiViews(s, 8); got != (p.name == "admin") {
+			t.Errorf("%s atur daftar lihat divisi direksi lain: %v", p.name, got)
 		}
 	}
 }

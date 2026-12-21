@@ -10,7 +10,7 @@ import { useSessionStore } from '../stores/session'
 
 const props = defineProps<{ task: BoardTask }>()
 const session = useSessionStore()
-// Revisi 73: task Direksi di papan orang lain. Di papan Direksi sendiri semua task dari Direksi, jadi tanpa penanda.
+// Revisi 73 dan 78: task divisi direksi di papan orang lain. Di papan divisi direksinya sendiri tanpa penanda.
 const fromDireksi = computed(
   () => props.task.from_direksi && props.task.division.id !== session.user?.division_id,
 )
@@ -43,7 +43,7 @@ const percent = computed(() =>
     :data-direksi="fromDireksi ? '' : undefined"
   >
     <p v-if="fromDireksi" class="mb-2 text-sm font-medium text-direksi-ink" data-testid="direksi-label">
-      Dari Direksi
+      {{ task.from_label }}
     </p>
     <!-- Revisi 68 P4: task divisi lain yang meminjam PIC dari tim ini. Label teks selalu ada; warna bukan satu-satunya
          pembeda. -->
@@ -78,7 +78,7 @@ const percent = computed(() =>
         class="text-left after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
         @click="$emit('open', task.id)"
       >
-        {{ task.title }}<span v-if="fromDireksi" class="sr-only">, dari Direksi</span
+        {{ task.title }}<span v-if="fromDireksi" class="sr-only">, {{ task.from_label }}</span
         ><span v-else-if="task.borrowed" class="sr-only">, dari tim {{ task.division.name }}</span>
       </button>
     </h3>

@@ -37,6 +37,8 @@ func newAksesTeam(t *testing.T) aksesTeam {
 	tm.stafBID = testdb.User(t, s.pool, "staf.b", "staff", tm.divB, true)
 	tm.manBID = testdb.User(t, s.pool, "manajer.b", "manager", tm.divB, true)
 	tm.direksiID = testdb.User(t, s.pool, "direksi.x", "direksi", 0, true)
+	// Revisi 78: Direksi melihat divisi biasa hanya lewat daftar lihat; di sini A dan B masuk daftar.
+	testdb.DireksiSees(t, s.pool, testdb.DireksiDivision(t, s.pool), s.division, tm.divB)
 	tm.adminID = testdb.User(t, s.pool, "admin.x", "admin", 0, true)
 	tm.cocomID = testdb.User(t, s.pool, "cocom", "manager", s.division, true)
 	if _, err := s.pool.Exec(context.Background(),
@@ -487,4 +489,36 @@ func (s liveServer) wbHome(t *testing.T, c *http.Client) string {
 		t.Fatalf("papan divisi: %d %s", code, body)
 	}
 	return out.Error.Home
+}
+
+// Pemilih "Papan divisi lain" hanya menawarkan papan yang terlihat atau yang izin Whiteboard-nya bisa diminta peran itu.
+func TestHomesHanyaYangBisaDiminta(t *testing.T) {
+	tm := newAksesTeam(t)
+	dir := testdb.DireksiDivision(t, tm.pool)
+	peer := testdb.NewDireksiDivision(t, tm.pool, "Direksi Kedua")
+	if code := tm.call(t, tm.admin, http.MethodGet, "/api/whiteboard/boards/root", ""); code != http.StatusOK {
+		t.Fatalf("admin Hub: %d", code)
+	}
+	cases := []struct {
+		who      string
+		c        *http.Client
+		division int64
+		listed   bool
+		board    bool
+	}{
+		{"staf divisi direksi", tm.stafA, dir, false, false},
+		{"staf divisi direksi kedua", tm.stafA, peer, false, false},
+		{"staf divisi biasa lain", tm.stafA, tm.divB, true, false},
+		{"cocom divisi direksi", tm.cocom, dir, false, false},
+		{"cocom divisi biasa lain", tm.cocom, tm.divB, true, false},
+		{"direksi papan sendiri", tm.direksi, dir, true, true},
+		{"direksi divisi direksi lain", tm.direksi, peer, true, true},
+		{"direksi divisi biasa di daftar", tm.direksi, tm.divB, false, false},
+	}
+	for _, c := range cases {
+		board, listed := tm.homeOf(t, c.c, c.division)
+		if listed != c.listed || (board != "") != c.board {
+			t.Errorf("%s: tampil %v papan %q, ingin tampil %v papan %v", c.who, listed, board, c.listed, c.board)
+		}
+	}
 }

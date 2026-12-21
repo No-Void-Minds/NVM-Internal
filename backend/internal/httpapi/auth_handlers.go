@@ -77,6 +77,12 @@ type sessionUser struct {
 	DashboardURL     string      `json:"dashboard_url"`
 	CanEditDashboard bool        `json:"can_edit_dashboard"`
 	Grants           []grantJSON `json:"grants"`
+	// Revisi 78: ViewDivisions, divisi yang terlihat per jenis (divisi sendiri, daftar lihat divisi direksi, divisi
+	// direksi lain, izin); kosong untuk yang melihat semua. DireksiSees: daftar lihat divisi direksi pelaku (Panggil,
+	// calon PIC). CanManageDireksi: membuat dan mengatur divisi direksi (Admin dan Direksi).
+	ViewDivisions    map[access.Kind][]int64 `json:"view_divisions"`
+	DireksiSees      []int64                 `json:"direksi_sees"`
+	CanManageDireksi bool                    `json:"can_manage_direksi"`
 }
 
 type grantJSON struct {

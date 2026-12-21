@@ -103,9 +103,10 @@ function fakePush({ endpoint, p256dh, auth }) {
 }
 
 const browser = await chromium.launch({ channel: "msedge", headless: true });
-// Sesi tersimpan dibuat untuk localhost:5175; cookie tidak terikat port, jadi berlaku juga di 5176.
-const staf = await session(browser, "http://localhost:5175", "staf");
-const mgr = await session(browser, "http://localhost:5175", "manajer");
+// Sesi tersimpan diperiksa lewat server dev (bawaan 5175); cookie tidak terikat port, jadi berlaku juga di 5176.
+const SESSION_BASE = process.env.E2E_BASE || "http://localhost:5175";
+const staf = await session(browser, SESSION_BASE, "staf");
+const mgr = await session(browser, SESSION_BASE, "manajer");
 const mApi = await api(browser, BASE, mgr.state);
 const sApi = await api(browser, BASE, staf.state);
 const made = [];
@@ -125,6 +126,10 @@ try {
     const id = created.body.id;
     made.push(id);
 
+    // Tiap lebar memakai endpoint sendiri; perangkat dari lebar sebelumnya dibuang supaya "Perangkat ini" tetap satu.
+    for (const d of (await sApi.call("GET", "/push/subscriptions")).body?.items ?? []) {
+      await sApi.call("DELETE", `/push/subscriptions/${d.id}`);
+    }
     const ctx = await browser.newContext({ storageState: staf.state, viewport: { width, height: 900 } });
     await ctx.addInitScript(fakePush, { endpoint: `https://127.0.0.1:9443/push/csp-${stamp}-${width}`, ...keys });
     await ctx.addInitScript(() => {

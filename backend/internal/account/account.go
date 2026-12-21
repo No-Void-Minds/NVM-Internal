@@ -505,10 +505,12 @@ func ensureKeeperRemains(u sqlc.GetUserForUpdateRow, nextRole access.Role, nextS
 	return nil
 }
 
-// resolveDivision: divisi yang disimpan untuk peran itu (revisi 73). Akun layanan selalu di Commerce dan Direksi
-// selalu di divisi Direksi, jadi isian divisi dari form diabaikan untuk keduanya; Admin tanpa divisi. Peran lain wajib
-// memilih divisi aktif selain divisi Direksi. Divisi lama yang sudah nonaktif (old) boleh tetap dipakai.
+// resolveDivision: divisi yang disimpan untuk peran itu (revisi 73 dan 78). Akun layanan selalu di Commerce; Admin
+// tanpa divisi. Direksi dan Sekretaris memilih divisi direksi aktif (e3); tanpa pilihan dipakai divisi lamanya atau
+// satu-satunya divisi direksi aktif. Peran lain wajib memilih divisi aktif selain divisi direksi. Divisi lama yang
+// sudah nonaktif (old) boleh tetap dipakai.
 func resolveDivision(ctx context.Context, q *sqlc.Queries, role access.Role, service bool, in, old *int64) (*int64, error) {
+	direksiRole := role == access.RoleDireksi || role == access.RoleSekretaris
 	switch {
 	case service:
 		id, err := q.GetCommerceDivision(ctx)
@@ -516,25 +518,47 @@ func resolveDivision(ctx context.Context, q *sqlc.Queries, role access.Role, ser
 			return nil, invalid("Divisi Commerce tidak ditemukan. Akun AI selalu tercatat di Commerce, jadi buat atau pulihkan divisi itu dulu.")
 		}
 		return &id, err
-	case role == access.RoleDireksi:
-		id, err := q.GetDireksiDivision(ctx)
-		return &id, err
 	case !role.HasDivision():
 		return nil, nil
+	case direksiRole && in == nil && old != nil:
+		if isDireksi, err := q.DivisionIsDireksi(ctx, *old); err != nil || isDireksi {
+			return old, err
+		}
+		fallthrough
+	case direksiRole && in == nil:
+		ids, err := q.ListActiveDireksiDivisions(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if len(ids) != 1 {
+			return nil, withField(invalid("Pilih divisi direksi untuk akun Direksi dan Sekretaris."), "division_id")
+		}
+		return &ids[0], nil
 	case in == nil:
 		return nil, withField(invalid("Pilih divisi untuk Manajer, SPV, dan Staf."), "division_id")
-	case sameID(in, old):
-		return in, nil
 	}
-	d, err := q.GetActiveDivision(ctx, *in)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, withField(invalid("Divisi tidak ditemukan atau sudah nonaktif."), "division_id")
+	var isDireksi bool
+	if sameID(in, old) {
+		v, err := q.DivisionIsDireksi(ctx, *in)
+		if err != nil {
+			return nil, err
+		}
+		isDireksi = v
+	} else {
+		d, err := q.GetActiveDivision(ctx, *in)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, withField(invalid("Divisi tidak ditemukan atau sudah nonaktif."), "division_id")
+		}
+		if err != nil {
+			return nil, err
+		}
+		isDireksi = d.IsDireksi
 	}
-	if err != nil {
-		return nil, err
+	if direksiRole && !isDireksi {
+		return nil, withField(invalid("Akun Direksi dan Sekretaris harus di divisi direksi."), "division_id")
 	}
-	if d.IsDireksi {
-		return nil, withField(invalid("Divisi Direksi hanya untuk akun Direksi."), "division_id")
+	if !direksiRole && isDireksi {
+		return nil, withField(invalid("Divisi direksi hanya untuk akun Direksi dan Sekretaris."), "division_id")
 	}
 	return in, nil
 }

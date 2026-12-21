@@ -31,6 +31,10 @@ func TestTurunNaik000042(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// Skema dibawa ke 000044 dulu, seperti migrate down dari versi terbaru.
+	if _, err := tx.Exec(ctx, downSQL(t, "000045_sekretaris_divisi_direksi.down.sql")); err != nil {
+		t.Fatal(err)
+	}
 	divisionOf := func(id int64) (d *int64) {
 		t.Helper()
 		if err := tx.QueryRow(ctx, `SELECT division_id FROM users WHERE id = $1`, id).Scan(&d); err != nil {

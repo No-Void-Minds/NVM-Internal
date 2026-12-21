@@ -28,6 +28,8 @@ var Categories = map[string][]string{
 		"division_created", "division_renamed", "division_activated", "division_deactivated", "division_deleted",
 		// Revisi 77: tautan Dashboard divisi, dengan nilai lama dan baru.
 		"division_dashboard_changed",
+		// Revisi 78: divisi direksi baru dan daftar divisi yang boleh dilihatnya.
+		"direksi_division_created", "direksi_views_changed",
 	},
 	"label": {
 		"label_created", "label_updated", "label_activated", "label_deactivated", "label_deleted",
@@ -81,8 +83,9 @@ type Filter struct {
 	// Divisi pelaku saat ini; NoDivision untuk Direksi, Admin, akun layanan, dan baris tanpa pelaku.
 	Division   *int64
 	NoDivision bool
-	// Scope: batas lihat Manajer (revisi 68, jawaban e5); nil untuk Direksi, Admin, dan akun layanan.
-	Scope *int64
+	// Scope: batas lihat Manajer (revisi 68, jawaban e5), akun layanan, Direksi, dan Sekretaris (revisi 78 e7); nil
+	// untuk Admin.
+	Scope []int64
 	// Exclude: aksi yang tidak boleh terlihat pelaku (Direksi tanpa kategori Aktivitas, revisi 73).
 	Exclude []string
 	Page    int // dimulai dari 1
@@ -111,9 +114,7 @@ func List(ctx context.Context, q *sqlc.Queries, f Filter) ([]sqlc.ListAuditLogsR
 	if f.Division != nil {
 		p.DivisionID = pgtype.Int8{Int64: *f.Division, Valid: true}
 	}
-	if f.Scope != nil {
-		p.ScopeDivision = pgtype.Int8{Int64: *f.Scope, Valid: true}
-	}
+	p.Scoped, p.ScopeDivisions = f.Scope != nil, append([]int64{}, f.Scope...)
 	if f.From != nil {
 		p.FromTime = pgtype.Timestamptz{Time: *f.From, Valid: true}
 	}

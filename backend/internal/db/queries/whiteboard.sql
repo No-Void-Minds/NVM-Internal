@@ -656,7 +656,7 @@ SELECT (EXISTS (SELECT 1 FROM wb_cards c JOIN wb_boards b ON b.id = c.board_id
 
 -- name: ListWbHomes :many
 -- Revisi 68: pemilih "Papan divisi lain" untuk yang tidak membuka Hub. Divisi nonaktif tidak ditawarkan.
-SELECT d.id AS division_id, d.name, b.id AS board_id
+SELECT d.id AS division_id, d.name, b.id AS board_id, d.is_direksi
 FROM divisions d
 JOIN wb_boards b ON b.division_id = d.id AND b.is_division_home AND b.deleted_at IS NULL
 WHERE d.is_active

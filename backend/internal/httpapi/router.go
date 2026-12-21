@@ -157,7 +157,7 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 	app.GET("/users/:id/avatar", s.userAvatar)
 	// Revisi 63: Direksi ikut semua halaman pengelolaan; SPV tidak (tanpa Pengguna dan Audit log). Siapa boleh
 	// mengelola akun siapa diperiksa di account lewat aturan level paket access.
-	manage := app.Group("", requireRole(access.RoleDireksi, access.RoleAdmin, access.RoleManager))
+	manage := app.Group("", requireRole(access.RoleDireksi, access.RoleSekretaris, access.RoleAdmin, access.RoleManager))
 	// Hasil salinan Drive, isi halaman Status: hanya Admin manusia (revisi 73 keputusan 3 dan jawaban c6).
 	app.GET("/drive-export/status", requireStatus(), s.driveExportStatus)
 	manage.GET("/users", s.listUsers)
@@ -175,6 +175,9 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 	app.GET("/divisions", s.listDivisions)
 	app.GET("/divisions/:id/dashboard", s.divisionDashboard)
 	app.PUT("/divisions/:id/dashboard", s.setDivisionDashboard)
+	app.GET("/direksi-divisions", s.listDireksiDivisions)
+	app.POST("/direksi-divisions", s.createDireksiDivision)
+	app.PUT("/direksi-divisions/:id/views", s.setDireksiViews)
 	manage.POST("/divisions", s.createDivision)
 	manage.PUT("/divisions/:id", s.renameDivision)
 	manage.POST("/divisions/:id/deactivate", s.setDivisionActive(false))

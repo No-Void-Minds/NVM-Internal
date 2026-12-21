@@ -16,6 +16,8 @@ import {
 } from '../api/divisions'
 import LabelSettings from '../components/LabelSettings.vue'
 import DashboardSettings from '../components/DashboardSettings.vue'
+import DireksiSettings from '../components/DireksiSettings.vue'
+import { isDireksiRole } from '../utils/roles'
 import { useSessionStore } from '../stores/session'
 
 const session = useSessionStore()
@@ -120,9 +122,9 @@ async function activate(d: DivisionItem) {
 }
 
 function actionsFor(d: DivisionItem): MenuItem[] {
+  // Revisi 78 e2: divisi direksi hanya diatur Admin dan Direksi (can_manage dari server).
+  if (d.can_manage === false) return []
   const items: MenuItem[] = [{ label: 'Ganti nama', action: () => openForm(d) }]
-  // Revisi 73 jawaban c11: divisi Direksi hanya bisa diganti namanya; server juga menolak menonaktifkan dan menghapus.
-  if (d.is_direksi) return items
   if (d.is_active) {
     items.push({
       label: 'Nonaktifkan',
@@ -170,6 +172,14 @@ const buttonSecondary =
     <!-- Revisi 77: paling atas untuk yang berhak mengatur tautan Dashboard divisi. -->
     <div v-if="session.user?.can_edit_dashboard" class="mt-6 border-b border-line pb-8">
       <DashboardSettings />
+    </div>
+
+    <!-- Revisi 78: tepat di bawah Dashboard divisi, untuk Admin, Direksi, dan Sekretaris. -->
+    <div
+      v-if="session.user?.role === 'admin' || isDireksiRole(session.user?.role)"
+      class="mt-6 border-b border-line pb-8"
+    >
+      <DireksiSettings />
     </div>
 
     <div class="mt-8 flex flex-wrap items-center justify-between gap-3">
@@ -235,7 +245,9 @@ const buttonSecondary =
         <div class="min-w-0 flex-1">
           <p class="font-medium">{{ d.name }}</p>
           <p class="text-sm text-ink-muted">
-            {{ d.active_users }} pengguna aktif<template v-if="d.is_direksi">. Khusus akun Direksi.</template>
+            {{ d.active_users }} pengguna aktif<template v-if="d.is_direksi"
+              >. Divisi direksi, untuk akun Direksi dan Sekretaris.</template
+            >
           </p>
         </div>
         <span
@@ -244,7 +256,7 @@ const buttonSecondary =
         >
           {{ d.is_active ? 'Aktif' : 'Nonaktif' }}
         </span>
-        <RowMenu :items="actionsFor(d)" :label="`Aksi untuk divisi ${d.name}`" />
+        <RowMenu v-if="actionsFor(d).length" :items="actionsFor(d)" :label="`Aksi untuk divisi ${d.name}`" />
       </li>
     </ul>
 

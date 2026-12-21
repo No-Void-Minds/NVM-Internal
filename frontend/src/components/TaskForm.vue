@@ -28,7 +28,7 @@ import type { LabelItem } from '../api/labels'
 import { formatBytes, precheck } from '../utils/attachment'
 import { urgencies, urgencyLabel, type Urgency } from '../utils/task'
 import { useSessionStore } from '../stores/session'
-import { listDivisions, type DivisionItem } from '../api/divisions'
+import { listDireksiDivisions, listDivisions, type DivisionItem } from '../api/divisions'
 
 const props = defineProps<{
   // Isian diisi ulang setiap kali open menjadi true. Halaman penuh memberi true sejak awal.
@@ -95,11 +95,34 @@ async function loadDivisions() {
     divisionsError.value = true
   }
 }
-// Revisi 73: task divisi Direksi hanya ke Manajer, langsung aktif tanpa pinjaman (server menolak PIC lain).
+// Revisi 73 dan 78: task divisi direksi hanya ke Manajer dari divisi di daftar lihat divisi direksi itu, langsung
+// aktif tanpa pinjaman (server menolak PIC lain).
 const isDireksiTask = computed(() =>
   props.task
     ? props.task.from_direksi
     : !!divisions.value.find((d) => d.id === taskDivision.value)?.is_direksi,
+)
+// null: daftar belum atau tidak terbaca, jadi calon tidak disaring dan server yang menolak.
+const direksiViews = ref<number[] | null>(null)
+watch(
+  [isDireksiTask, taskDivision],
+  async ([direksi, division]) => {
+    direksiViews.value = null
+    if (!direksi || !division) return
+    if (division === session.user?.division_id && session.user.direksi_sees) {
+      direksiViews.value = session.user.direksi_sees
+      return
+    }
+    try {
+      const res = await listDireksiDivisions()
+      if (division === taskDivision.value) {
+        direksiViews.value = res.divisions.find((d) => d.id === division)?.views ?? []
+      }
+    } catch {
+      direksiViews.value = null
+    }
+  },
+  { immediate: true },
 )
 const divisionName = computed(
   () =>
@@ -118,7 +141,13 @@ const eligible = computed(() =>
 const inDivision = (u: PicCandidate) => u.division_id === taskDivision.value
 const picCandidates = computed(() =>
   eligible.value.filter(
-    (u) => picIds.value.includes(u.id) || (!u.is_service && (!isDireksiTask.value || u.role === 'manager')),
+    (u) =>
+      picIds.value.includes(u.id) ||
+      (!u.is_service &&
+        (!isDireksiTask.value ||
+          (u.role === 'manager' &&
+            (direksiViews.value === null ||
+              (u.division_id !== null && direksiViews.value.includes(u.division_id)))))),
   ),
 )
 // PIC aktif tersimpan dan PIC pinjaman yang menunggu, untuk tanda di chip.
@@ -479,12 +508,13 @@ const optionClass =
         class="mt-1"
       />
       <p v-if="isDireksiTask && picCandidates.length === 0" class="mt-2 text-sm text-danger" role="alert">
-        Belum ada Manajer aktif.
+        Belum ada Manajer aktif dari divisi di daftar lihat divisi direksi ini. Daftarnya diatur di
+        Pengaturan.
       </p>
       <p class="mt-2 text-sm text-ink-muted" aria-live="polite">
         {{
           isDireksiTask
-            ? 'Task Direksi hanya untuk Manajer. PIC langsung aktif tanpa persetujuan.'
+            ? 'Task divisi direksi hanya untuk Manajer dari divisi di daftar lihatnya. PIC langsung aktif tanpa persetujuan.'
             : divisionName
               ? `Divisi task: ${divisionName}. PIC dari divisi lain baru aktif setelah Manajer divisinya menyetujui.`
               : 'Pilih divisi task dulu untuk melihat calon PIC.'

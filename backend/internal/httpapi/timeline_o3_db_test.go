@@ -26,6 +26,7 @@ func newO3Team(t *testing.T) o3Team {
 	stafKrID := testdb.User(t, tm.pool, "staf.kr", "staff", kr, true)
 	spvID := testdb.User(t, tm.pool, "spv.a", "spv", tm.division, true)
 	bossID := testdb.User(t, tm.pool, "direksi.a", "direksi", 0, true)
+	testdb.DireksiSees(t, tm.pool, testdb.DireksiDivision(t, tm.pool), tm.division, kr)
 	var adminID int64
 	if err := tm.pool.QueryRow(context.Background(), `SELECT id FROM users WHERE username = 'admin.a'`).Scan(&adminID); err != nil {
 		t.Fatal(err)
@@ -352,5 +353,19 @@ func TestTimelineDireksi(t *testing.T) {
 	// c3: Admin ikut mengubah jadwal seluruh divisi.
 	if code := o.sendJSON(t, o.admin, http.MethodPut, fmt.Sprintf("/api/timeline/events/%d", all), `{"category":"launching","title":"Rapat umum baru","start_date":"2026-11-11","scope":"semua"}`, nil); code != http.StatusNoContent {
 		t.Errorf("Admin mengubah jadwal seluruh divisi: %d, mau 204", code)
+	}
+
+	// Revisi 78 poin 8: Seluruh divisi hanya sampai ke divisi di daftar lihat; Creative dikeluarkan dari daftar.
+	if _, err := o.pool.Exec(context.Background(), `DELETE FROM direksi_views WHERE division_id = $1`, o.creative); err != nil {
+		t.Fatal(err)
+	}
+	if kr, _ := o.events(t, o.stafKr, ""); kr[all].ID != 0 {
+		t.Error("jadwal seluruh divisi masih sampai ke divisi di luar daftar lihat")
+	}
+	if seen, _ := o.events(t, o.manager, ""); seen[all].ID == 0 {
+		t.Error("jadwal seluruh divisi hilang dari divisi di daftar lihat")
+	}
+	if code := o.sendJSON(t, o.boss, http.MethodGet, fmt.Sprintf("/api/timeline/events?month=2026-11&division=%d", o.creative), "", nil); code != http.StatusForbidden {
+		t.Errorf("Direksi membuka Timeline di luar daftar: %d, mau 403", code)
 	}
 }

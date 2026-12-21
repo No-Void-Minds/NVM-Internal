@@ -34,21 +34,23 @@ WHERE ($1::timestamptz IS NULL OR a.occurred_at >= $1::timestamptz)
   AND (NOT $7::boolean OR actor.division_id IS NULL)
   -- Revisi 68 (jawaban e5): Manajer hanya melihat kejadian yang pelakunya anggota divisinya atau datanya milik
   -- divisinya, termasuk permintaan akses ke atau dari divisinya.
-  AND ($8::bigint IS NULL
-       OR actor.division_id = $8::bigint
+  -- Revisi 78 (e7): Direksi dan Sekretaris memakai batas yang sama untuk divisinya, daftar lihat, dan divisi direksi lain.
+  AND (NOT $8::boolean
+       OR actor.division_id = ANY($9::bigint[])
        OR (a.entity = 'task' AND EXISTS (SELECT 1 FROM tasks t
-             WHERE t.id = a.entity_id AND t.division_id = $8::bigint))
-       OR (a.entity = 'user' AND target_user.division_id = $8::bigint)
-       OR (a.entity = 'division' AND a.entity_id = $8::bigint::text)
-       OR (a.entity = 'label' AND target_label.division_id = $8::bigint)
+             WHERE t.id = a.entity_id AND t.division_id = ANY($9::bigint[])))
+       OR (a.entity = 'user' AND target_user.division_id = ANY($9::bigint[]))
+       OR (a.entity = 'division' AND a.entity_id IN (SELECT x::text FROM unnest($9::bigint[]) x))
+       OR (a.entity = 'label' AND target_label.division_id = ANY($9::bigint[]))
        OR (a.entity = 'timeline_event' AND EXISTS (SELECT 1 FROM timeline_events e
-             WHERE e.id::text = a.entity_id AND e.division_id = $8::bigint))
+             WHERE e.id::text = a.entity_id AND e.division_id = ANY($9::bigint[])))
        OR (a.entity = 'timeline_note' AND EXISTS (SELECT 1 FROM timeline_notes n
-             WHERE n.id::text = a.entity_id AND n.division_id = $8::bigint))
+             WHERE n.id::text = a.entity_id AND n.division_id = ANY($9::bigint[])))
        OR (a.entity = 'access' AND EXISTS (SELECT 1 FROM access_requests r WHERE r.id::text = a.entity_id
-             AND $8::bigint IN (r.division_id, r.requester_division_id))))
+             AND (r.division_id = ANY($9::bigint[])
+                  OR r.requester_division_id = ANY($9::bigint[])))))
 ORDER BY a.occurred_at DESC, a.id DESC
-LIMIT $10::int OFFSET $9::int
+LIMIT $11::int OFFSET $10::int
 `
 
 type ListAuditLogsParams struct {
@@ -59,7 +61,8 @@ type ListAuditLogsParams struct {
 	ExcludeActions []string
 	DivisionID     pgtype.Int8
 	NoDivision     bool
-	ScopeDivision  pgtype.Int8
+	Scoped         bool
+	ScopeDivisions []int64
 	RowOffset      int32
 	RowLimit       int32
 }
@@ -92,7 +95,8 @@ func (q *Queries) ListAuditLogs(ctx context.Context, arg ListAuditLogsParams) ([
 		arg.ExcludeActions,
 		arg.DivisionID,
 		arg.NoDivision,
-		arg.ScopeDivision,
+		arg.Scoped,
+		arg.ScopeDivisions,
 		arg.RowOffset,
 		arg.RowLimit,
 	)

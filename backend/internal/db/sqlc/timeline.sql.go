@@ -235,7 +235,9 @@ LEFT JOIN users u ON u.id = e.user_id
 WHERE NOT e.is_deleted
   AND e.start_date <= $1::date
   AND coalesce(e.end_date, e.start_date) >= $2::date
-  AND ($3::bigint IS NULL OR e.division_id = $3 OR e.scope = 'semua')
+  AND ($3::bigint IS NULL OR e.division_id = $3
+       OR (e.scope = 'semua' AND EXISTS (SELECT 1 FROM direksi_views v
+                                         WHERE v.direksi_id = e.division_id AND v.division_id = $3)))
 ORDER BY e.start_date, e.category, e.id
 `
 
@@ -262,7 +264,8 @@ type ListTimelineEventsRow struct {
 
 // Semua event yang beririsan dengan rentang [from, to], termasuk event rentang yang mulai sebelum from atau
 // berakhir sesudah to. end_date NULL berarti satu hari. division NULL berarti semua divisi (revisi 63 O3). Jadwal
-// Direksi untuk seluruh divisi (scope semua, revisi 73) ikut di setiap divisi.
+// Seluruh divisi (scope semua, revisi 73) ikut hanya di divisi yang ada di daftar lihat divisi direksi penerbitnya
+// (revisi 78 poin 8).
 func (q *Queries) ListTimelineEvents(ctx context.Context, arg ListTimelineEventsParams) ([]ListTimelineEventsRow, error) {
 	rows, err := q.db.Query(ctx, listTimelineEvents, arg.ToDate, arg.FromDate, arg.Division)
 	if err != nil {

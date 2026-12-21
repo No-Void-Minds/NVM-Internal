@@ -4,14 +4,7 @@
 import { computed, ref, useId, watch } from 'vue'
 import BaseDialog from './BaseDialog.vue'
 import { ApiError } from '../api/client'
-import {
-  accessKindLabel,
-  accessKinds,
-  accessTarget,
-  cancelAccess,
-  requestAccess,
-  type AccessTarget,
-} from '../api/akses'
+import { accessKindLabel, accessTarget, cancelAccess, requestAccess, type AccessTarget } from '../api/akses'
 import type { AccessKind } from '../stores/session'
 import { accessPrompt, accessVersion, longDate, officeDatePlus } from '../utils/akses'
 import { formatDateTime } from '../utils/format'
@@ -52,6 +45,8 @@ const lastRejected = computed(() =>
   target.value?.requests.find((r) => r.kind === accessPrompt.kind && r.state === 'rejected'),
 )
 
+// Jenis yang boleh diminta ditentukan server (revisi 78: Direksi dan Sekretaris hanya Task, Arsip, Timeline).
+const askable = computed(() => target.value?.kinds ?? [])
 const until = computed(() => (span.value === 'custom' ? customDay.value : officeDatePlus(Number(span.value))))
 const maxDay = computed(() => officeDatePlus(target.value?.max_days ?? 90))
 
@@ -60,7 +55,10 @@ async function load() {
   formError.value = ''
   try {
     target.value = await accessTarget(accessPrompt.division.id)
-    kinds.value = openByKind.value.has(accessPrompt.kind) ? [] : [accessPrompt.kind]
+    kinds.value =
+      openByKind.value.has(accessPrompt.kind) || !askable.value.includes(accessPrompt.kind)
+        ? []
+        : [accessPrompt.kind]
     state.value = 'ready'
   } catch (e) {
     loadError.value = e instanceof ApiError ? e.message : 'Data permintaan tidak bisa dimuat. Coba lagi.'
@@ -168,7 +166,7 @@ const secondary =
         <legend class="font-medium">Yang ingin dilihat di {{ name }}</legend>
         <div class="mt-1 grid gap-1 sm:grid-cols-2">
           <label
-            v-for="k in accessKinds"
+            v-for="k in askable"
             :key="k"
             class="flex min-h-11 items-center gap-3 rounded-card px-1"
             :class="openByKind.has(k) ? 'text-ink-muted' : 'cursor-pointer'"

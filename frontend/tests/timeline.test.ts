@@ -22,11 +22,12 @@ test('geser bulan melewati batas tahun', () => {
   assert.equal(shiftMonth('2026-01', -1), '2025-12')
 })
 
-// Revisi 73: jadwal Direksi "Seluruh divisi" berlabel "Dari Direksi" di divisi lain, "Seluruh divisi" di divisi
-// Direksi sendiri, dan jadwal biasa tanpa label.
-test('label jadwal Direksi mengikuti scope dan divisi penonton', () => {
-  assert.equal(direksiLabel({ scope: 'semua', division_id: 9 }, 2), 'Dari Direksi')
-  assert.equal(direksiLabel({ scope: 'semua', division_id: 9 }, null), 'Dari Direksi')
-  assert.equal(direksiLabel({ scope: 'semua', division_id: 9 }, 9), 'Seluruh divisi')
-  assert.equal(direksiLabel({ scope: 'divisi', division_id: 9 }, 2), null)
+// Revisi 78: jadwal "Seluruh divisi" berlabel nama divisi direksinya di divisi lain, "Seluruh divisi" di divisi direksi
+// itu sendiri, dan jadwal biasa tanpa label.
+test('label jadwal divisi direksi mengikuti scope dan divisi penonton', () => {
+  const cm = { scope: 'semua' as const, division_id: 9, division_name: 'Creative Marketing' }
+  assert.equal(direksiLabel(cm, 2), 'Dari Creative Marketing')
+  assert.equal(direksiLabel(cm, null), 'Dari Creative Marketing')
+  assert.equal(direksiLabel(cm, 9), 'Seluruh divisi')
+  assert.equal(direksiLabel({ ...cm, scope: 'divisi' }, 2), null)
 })

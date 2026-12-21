@@ -16,6 +16,10 @@ function str(v: unknown): string {
   return typeof v === 'string' ? v : String(v ?? '')
 }
 
+function names(v: unknown): string {
+  return Array.isArray(v) && v.length ? `(${v.map(str).join(', ')})` : '(kosong)'
+}
+
 function role(v: unknown): string {
   return typeof v === 'string' && roles.includes(v as Role) ? roleLabel(v as Role) : str(v)
 }
@@ -115,6 +119,11 @@ export function describeAudit(e: AuditEntry, divisionName: (id: number) => strin
     // Revisi 77: tautan kosong berarti belum diatur.
     case 'division_dashboard_changed':
       return `Mengubah tautan Dashboard divisi ${target} dari ${str(before.dashboard_url) || '(kosong)'} menjadi ${str(after.dashboard_url) || '(kosong)'}`
+    // Revisi 78: daftar lihat menyimpan nama divisi saat diubah.
+    case 'direksi_division_created':
+      return `Membuat divisi direksi ${str(after.name)}`
+    case 'direksi_views_changed':
+      return `Mengubah daftar lihat divisi direksi ${target} dari ${names(before.divisions)} menjadi ${names(after.divisions)}`
     case 'division_activated':
       return `Mengaktifkan divisi ${target}`
     case 'division_deactivated':

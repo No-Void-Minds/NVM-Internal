@@ -59,14 +59,18 @@ func (s *Server) archive(c *gin.Context) {
 		s.internalError(c, err)
 		return
 	}
-	dir, ok := s.direksiDivision(c)
+	ids := make([]string, len(res.Tasks))
+	for i, r := range res.Tasks {
+		ids[i] = r.Task.ID
+	}
+	from, ok := s.direksiOrigins(c, ids)
 	if !ok {
 		return
 	}
 	items := make([]boardTask, 0, len(res.Tasks))
 	for _, r := range res.Tasks {
 		item := withMoveTo(actor, r, mine[r.Task.ID])
-		item.FromDireksi = r.Task.DivisionID == dir
+		item.FromLabel, item.FromDireksi = from[r.Task.ID], from[r.Task.ID] != ""
 		items = append(items, item)
 	}
 	c.JSON(http.StatusOK, gin.H{

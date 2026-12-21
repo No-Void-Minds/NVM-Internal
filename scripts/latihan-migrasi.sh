@@ -161,6 +161,14 @@ for f in "$Z-naik" "$Z-naik2"; do
     ok=0
   fi
 done
+# 000045: semua divisi biasa aktif masuk daftar lihat divisi direksi di kedua naik (baris ada bila Z >= 45).
+for f in "$Z-naik" "$Z-naik2"; do
+  lewat=$(sed -nE 's/^direksi_views\.divisi_terlewat\|([0-9]+)$/\1/p' "$DIR/$f.txt")
+  if [ -n "$lewat" ] && [ "$lewat" != 0 ]; then
+    echo "$f: $lewat divisi biasa aktif tidak masuk daftar lihat divisi direksi"
+    ok=0
+  fi
+done
 echo "-- $A-awal lawan $Z-naik"
 diff "$DIR/$A-awal.txt" "$DIR/$Z-naik.txt" || true
 

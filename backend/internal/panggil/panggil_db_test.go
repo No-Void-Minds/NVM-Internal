@@ -124,6 +124,11 @@ func TestPanggil(t *testing.T) {
 	if l, err := s.Targets(ctx, aDireksi, nil); err != nil || !l.PickDivision || len(l.People) != 0 {
 		t.Fatalf("direksi tanpa divisi: %+v %v", l, err)
 	}
+	// Revisi 78 e5: Direksi memanggil divisi di daftar lihatnya saja.
+	if _, err := s.Targets(ctx, aDireksi, div(cre)); !errors.As(err, &fe) {
+		t.Fatalf("direksi ke Creative di luar daftar lihat: %v", err)
+	}
+	aDireksi.Sub.Sees = []int64{cre}
 	if l, err := s.Targets(ctx, aDireksi, div(cre)); err != nil || len(l.People) != 1 || l.People[0].ID != lain {
 		t.Fatalf("sasaran direksi di Creative: %+v %v", l, err)
 	}

@@ -10,7 +10,13 @@ export type CallPerson = {
   avatar_id: string | null
 }
 
-export type CallTargets = { pick_division: boolean; division_id: number | null; people: CallPerson[] }
+// divisions (revisi 78): pilihan divisi Direksi dan Sekretaris; tidak ada untuk Admin, yang memilih semua divisi aktif.
+export type CallTargets = {
+  pick_division: boolean
+  division_id: number | null
+  people: CallPerson[]
+  divisions?: number[]
+}
 
 export function listCallTargets(division?: number, signal?: AbortSignal): Promise<CallTargets> {
   return apiGet<CallTargets>(`/panggil/targets${division ? `?division=${division}` : ''}`, signal)

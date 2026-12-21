@@ -107,7 +107,7 @@ docker exec "$PG_CONTAINER" psql -U nvm_internal_migrator -d nvm_internal_prod -
 docker exec "$PG_CONTAINER" rm /tmp/10-grants.sql
 ```
 
-Hasil query terakhir di `10-grants.sql` harus tepat tujuh belas tabel: `activity_attachments`, `audit_logs`, `notifications` dan `push_subscriptions` (sejak migrasi 000036, revisi 64), `subtask_assignees`, `subtask_result_links` (sejak migrasi 000043, revisi 76), `task_assignees`, `task_deliverable_links` (sejak migrasi 000041, revisi 72), `task_labels`, `task_subtasks`, `user_sessions`, `user_todos`, `wb_boards`, `wb_cards` (sejak migrasi 000023, Whiteboard W1), `wb_connectors`, `wb_files`, `wb_link_previews` (sejak migrasi 000024, Whiteboard W3).
+Hasil query terakhir di `10-grants.sql` harus tepat delapan belas tabel: `activity_attachments`, `audit_logs`, `direksi_views` (sejak migrasi 000045, revisi 78), `notifications` dan `push_subscriptions` (sejak migrasi 000036, revisi 64), `subtask_assignees`, `subtask_result_links` (sejak migrasi 000043, revisi 76), `task_assignees`, `task_deliverable_links` (sejak migrasi 000041, revisi 72), `task_labels`, `task_subtasks`, `user_sessions`, `user_todos`, `wb_boards`, `wb_cards` (sejak migrasi 000023, Whiteboard W1), `wb_connectors`, `wb_files`, `wb_link_previews` (sejak migrasi 000024, Whiteboard W3).
 
 Cek bahwa role aplikasi tidak bisa mengubah skema (harus `permission denied`):
 
@@ -600,7 +600,7 @@ Urutan `rilis.sh` tanpa opsi:
 5. `./deploy/backup.sh`; baris terakhir `backup.log` harus `OK`.
 6. Tag `nvm-internal-backend` dan `nvm-internal-frontend` `:latest` menjadi `:sebelum`.
 7. `git merge --ff-only <commit target>`. Bukan `git pull`, supaya yang naik tepat commit yang CI-nya sudah dicek.
-8. Bila ada migrasi baru: `migrate up` (image `migrate/migrate:v4.18.3` di `PG_NETWORK` dengan `MIGRATOR_URL`), lalu versi harus sama dengan migrasi terbaru dan tidak dirty. Bila ada migrasi baru atau `deploy/sql` berubah: `10-grants.sql` dijalankan sebagai `nvm_internal_migrator`. Berkas itu aman diulang, dan migrasi yang menambah tabel selalu butuh grants ulang walaupun `deploy/sql` tidak berubah. Cek keluarannya sama dengan daftar DELETE di langkah 3 (tujuh belas tabel sejak migrasi 000043).
+8. Bila ada migrasi baru: `migrate up` (image `migrate/migrate:v4.18.3` di `PG_NETWORK` dengan `MIGRATOR_URL`), lalu versi harus sama dengan migrasi terbaru dan tidak dirty. Bila ada migrasi baru atau `deploy/sql` berubah: `10-grants.sql` dijalankan sebagai `nvm_internal_migrator`. Berkas itu aman diulang, dan migrasi yang menambah tabel selalu butuh grants ulang walaupun `deploy/sql` tidak berubah. Cek keluarannya sama dengan daftar DELETE di langkah 3 (delapan belas tabel sejak migrasi 000045).
 9. `docker compose up -d --build`.
 10. Health check `http://127.0.0.1:8094/api/health` berulang sampai 60 detik.
 11. Bila build atau health gagal:
@@ -980,6 +980,79 @@ docker exec -i -e PGOPTIONS="-c default_transaction_read_only=on" nvm-internal-p
 - [ ] Akun Commerce: tombol Dashboard membuka Launcher di tab baru. Akun divisi lain: pemberitahuan "Tautan Dashboard divisi belum diatur." sampai Manajernya mengisi di Pengaturan.
 
 Tab yang masih memakai bundle lama tidak menampilkan tombol Dashboard sampai dimuat ulang (field `can_open_dashboard` diganti `can_open_launcher`); banner versi baru sudah meminta muat ulang. Kembali darurat: `rilis.sh --kembali` saja, image lama tidak membaca kolom baru. `migrate down` membuang semua tautan Dashboard divisi (nilainya tetap ada di audit log).
+
+### Daftar periksa rilis revisi 77 dan 78 (dirilis bersama)
+
+Revisi 77 dan 78 naik dalam satu rilis, jadi daftar ini menggantikan daftar revisi 77 di atas. Rilis menaikkan 000044 dan 000045 (produksi 43 ke 45): kolom `divisions.dashboard_url` (Commerce diisi tautan Launcher), peran `sekretaris`, tabel `direksi_views`, divisi Direksi berganti nama jadi Creative Marketing dan melihat semua divisi biasa yang aktif saat migrasi. Akun Direksi lama tetap Direksi di Creative Marketing; task, jadwal, dan papan lama tidak berubah. Aturan lengkap di `docs/direksi.md` bagian Revisi 78. Daftar DELETE grants jadi delapan belas tabel (`direksi_views` baru). Caddyfile tidak berubah.
+
+Sebelum rilis, di laptop:
+
+- [ ] Job CI `pra-deploy` commit target hijau (termasuk `TestTurunNaik000044`, `TestTurunNaik000045`, `TestLaporanR78`, `TestAksesR78`).
+- [ ] `./scripts/latihan-migrasi.sh` dengan backup produksi terbaru: `43: SAMA`, `45: SESUAI`, tanpa baris `divisi biasa aktif tidak masuk daftar lihat`, lalu `LATIHAN LOLOS`.
+
+Sebelum rilis, di VM (hanya baca):
+
+- [ ] Laporan `deploy/sql/laporan-r78.sql` (perintah di kepala berkas). Q1 tepat satu baris bernama Direksi dan aktif; Q2 dan Q4 kosong; Q3 berisi divisi yang akan dilihat Creative Marketing (cocokkan dengan Rifky); Q5 divisi nonaktif yang tidak ikut dilihat; Q6 task Direksi yang PIC-nya bukan Manajer divisi aktif (dicatat, tidak menghalangi); Q7 jadwal Seluruh divisi yang akan sampai ke divisi Q3.
+
+Rilis:
+
+- [ ] `./deploy/rilis.sh --uji`, lalu `./deploy/rilis.sh`. Keluaran migrate memuat NOTICE "Migrasi 000045: divisi direksi id ... bernama Creative Marketing, melihat ... divisi, 0 akun Sekretaris". Versi sesudahnya 45, tidak dirty; daftar DELETE grants delapan belas tabel (bagian 3).
+- [ ] Cek hanya baca sesudah rilis:
+
+```bash
+ro() { docker exec -e PGOPTIONS="-c default_transaction_read_only=on" nvm-internal-postgres \
+  psql -U nvm_internal_migrator -d nvm_internal_prod -Atc "$1"; }
+ro 'SELECT version, dirty FROM schema_migrations'                                    # 45|f
+ro "SELECT raw_name, is_direksi, dashboard_url FROM divisions WHERE deleted_at IS NULL ORDER BY id"
+ro "SELECT count(*) FROM direksi_views"                                              # sama dengan jumlah baris Q3
+ro "SELECT role, count(*) FROM users WHERE deleted_at IS NULL GROUP BY role ORDER BY role"   # sama dengan sebelum rilis
+```
+
+Sesudah rilis, di browser:
+
+- [ ] Akun Direksi: papan Task bernama "Papan Creative Marketing"; filter Divisi memuat divisi Q3; kartu task lama dari Direksi berlabel "Dari <nama> (Direksi)"; Pengaturan menampilkan "Dashboard divisi" lalu "Divisi direksi" dengan daftar lihat Creative Marketing berisi divisi Q3.
+- [ ] Akun Commerce: tombol Dashboard membuka Launcher di tab baru. Divisi lain: pemberitahuan tautan belum diatur.
+- [ ] Akun Manajer dan Staf: papan, Timeline, dan Whiteboard divisinya terbuka; jadwal Seluruh divisi berlabel "Dari Creative Marketing".
+- [ ] Sekretaris dibuat Direksi atau Admin lewat Pengguna bila memang dibutuhkan; tidak ada Sekretaris dari migrasi.
+
+Tab dengan bundle lama tetap memakai aturan lama sampai dimuat ulang; banner versi baru sudah memintanya. Hak tetap dicek server, jadi bundle lama tidak membuka data baru.
+
+#### Kembali darurat revisi 77 dan 78
+
+Langkah 1 (image saja) cukup selama belum ada akun Sekretaris dan baru ada satu divisi direksi. Image `:sebelum` (revisi 76) berjalan di skema 45 karena query-nya menyebut kolom satu per satu, tetapi tidak mengenal Sekretaris, daftar lihat, dan divisi direksi kedua; Direksi kembali melihat semua divisi seperti revisi 73. Cek dulu:
+
+```bash
+ro "SELECT count(*) FROM users WHERE role = 'sekretaris' AND deleted_at IS NULL"    # harus 0 untuk langkah 1 saja
+ro "SELECT count(*) FROM divisions WHERE is_direksi AND deleted_at IS NULL"          # harus 1 untuk langkah 1 saja
+```
+
+1. `./deploy/rilis.sh --kembali` (ketik ya pada peringatan migrasi). Skema tetap 45. Selesai bila kedua angka di atas 0 dan 1.
+
+2. Bila ada Sekretaris atau lebih dari satu divisi direksi: sebelum langkah 1, selagi image baru masih jalan, Admin atau Direksi mengosongkan, menonaktifkan, dan menghapus divisi direksi tambahan lewat Pengaturan sampai tersisa satu yang aktif. Sesudah langkah 1, turun ke 43 **hanya dengan persetujuan Rifky saat itu juga** (pola kembali darurat revisi 73 di atas: backup dulu, backend dihentikan selama turun):
+
+```bash
+./deploy/backup.sh && tail -1 backup/backup.log                                      # OK
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml stop backend
+docker run --rm --network "$PG_NETWORK" -v "$PWD/backend/migrations:/migrations:ro" \
+  migrate/migrate:v4.18.3 -path=/migrations -database "$MIGRATOR_URL" down 2 2>&1 | sed -E 's#postgres(ql)?://[^ ]*#***#g'
+ro 'SELECT version, dirty FROM schema_migrations'                                    # 43|f
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d backend
+```
+
+Turun 000045 mengubah setiap Sekretaris jadi Direksi **nonaktif** dengan sesi dicabut (dicatat di `org_migration_backup`, naik ulang memulihkannya), mengembalikan nama Creative Marketing ke Direksi, dan membuang daftar lihat; turun 000044 membuang tautan Dashboard divisi (nilainya ada di audit log). Turun berhenti tanpa mengubah apa pun bila masih ada lebih dari satu divisi direksi, divisi direksinya nonaktif, atau nama Direksi sudah dipakai divisi lain. Bila `down 2` galat atau `dirty`, jangan ulangi dan jangan `migrate force`: pulihkan dump pra-rilis seperti langkah 5 kembali darurat revisi 73.
+
+Sesudah `down 2`, akun bekas Sekretaris tercatat sebagai Direksi **nonaktif**. Akun itu **tidak boleh diaktifkan lagi** sebelum perannya dibetulkan: di skema 43 akun aktif berperan Direksi mendapat hak Direksi penuh (melihat semua divisi, mengelola Admin dan Direksi lain), jauh di atas hak Sekretaris. Pilihannya: biarkan nonaktif sampai revisi 78 dirilis ulang (naik 000045 memulihkannya jadi Sekretaris dengan status aktif semula), atau Direksi mengubah perannya ke peran lain lewat Pengguna dulu, baru mengaktifkannya. Daftar akunnya (hanya baca, cadangan `r78_sekretaris` tetap ada sampai naik ulang):
+
+```bash
+ro "SELECT u.id, u.username, u.name, u.role, u.is_active, b.old AS aktif_sebelum_turun
+    FROM org_migration_backup b JOIN users u ON u.id = b.row_id::bigint
+    WHERE b.tbl = 'users' AND b.col = 'r78_sekretaris' ORDER BY u.id"
+# Harus: role direksi, is_active f. Baris dengan is_active t berarti ada yang mengaktifkannya; nonaktifkan lagi
+# lewat Pengguna dan laporkan ke Rifky.
+```
+
+- [ ] Kirim daftar akun di atas ke Direksi dan Admin dengan pesan: jangan aktifkan sebelum perannya dibetulkan.
+- [ ] Tambah catatan di `deploy/rilis.log`: `KEMBALI, catatan: revisi 77 dan 78, <image saja | migrate down ke 43 dengan persetujuan Rifky>`.
 
 ### Darurat (manual)
 

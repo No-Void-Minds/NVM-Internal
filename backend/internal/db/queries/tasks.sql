@@ -306,3 +306,16 @@ SELECT t.version, t.division_id,
     AS borrow_divisions
 FROM tasks t
 WHERE t.id = @id;
+
+-- name: DireksiTaskOrigins :many
+-- Revisi 78: task divisi direksi di antara ids beserta nama dan peran pembuatnya sekarang, untuk label kartu kuning
+-- "Dari <nama> (<peran>)". Dihitung saat dibaca, jadi task lama ikut format baru.
+SELECT t.id, u.name::text AS name, u.role
+FROM tasks t
+JOIN divisions d ON d.id = t.division_id AND d.is_direksi
+JOIN users u ON u.id = t.requested_by
+WHERE t.id = ANY(@ids::text[]);
+
+-- name: DireksiViewsDivision :one
+-- Revisi 78 poin 7: divisi PIC task divisi direksi harus ada di daftar lihat divisi direksi itu.
+SELECT EXISTS (SELECT 1 FROM direksi_views WHERE direksi_id = @direksi_id AND division_id = @division_id)::bool;

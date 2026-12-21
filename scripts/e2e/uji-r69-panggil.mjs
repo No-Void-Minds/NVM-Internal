@@ -92,6 +92,7 @@ const A = {};
 for (const r of Object.keys(S)) A[r] = await api(browser, BASE, S[r].state);
 
 let divId = 0;
+let oldViews = null;
 const divName = `UJI R69 PANGGIL ${stamp}`;
 const users = [];
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -150,6 +151,12 @@ try {
   expect(r.status === 201, "buat divisi uji", `${r.status} ${text(r)}`);
   divId = r.body.id;
   await A.direksi.call("POST", `/divisions/${divId}/activate`);
+  // Revisi 78: divisi baru tidak otomatis masuk daftar lihat divisi direksi, padahal Panggil Direksi dibatasi ke daftar itu.
+  const dirDiv = (await A.direksi.call("GET", "/auth/me")).body.user.division_id;
+  const before = ((await A.direksi.call("GET", "/direksi-divisions")).body.divisions ?? []).find((d) => d.id === dirDiv);
+  oldViews = { id: dirDiv, ids: before?.views ?? [] };
+  r = await A.direksi.call("PUT", `/direksi-divisions/${dirDiv}/views`, { division_ids: [...oldViews.ids, divId] });
+  expect(r.status === 200, "divisi uji masuk daftar lihat Direksi", `${r.status} ${text(r)}`);
   const caller = await makeUser("staff", "a", `Panggil A ${stamp}`);
   const b = await makeUser("staff", "b", `Panggil B ${stamp}`);
   const c = await makeUser("spv", "c", `Panggil C ${stamp}`);
@@ -459,6 +466,7 @@ try {
     expect(d.status === 204, `hapus akun ${u.username}`, `${d.status} ${text(d)}`);
     await u.ctx.close();
   }
+  if (oldViews) await A.direksi.call("PUT", `/direksi-divisions/${oldViews.id}/views`, { division_ids: oldViews.ids });
   if (divId) {
     await A.direksi.call("POST", `/divisions/${divId}/deactivate`);
     const d = await A.direksi.call("POST", `/divisions/${divId}/delete`, { confirm: divName });

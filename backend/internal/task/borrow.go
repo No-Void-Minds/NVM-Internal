@@ -24,8 +24,11 @@ const (
 	NotifBorrowRejected = "borrow_rejected"
 )
 
-// errDireksiPIC: task Direksi ditugaskan ke Manajer, yang lalu membagi sub task ke timnya (revisi 73).
-var errDireksiPIC = apperr.Invalid("Task Direksi hanya untuk Manajer. Pilih Manajer sebagai PIC task.")
+// errDireksiPIC: task divisi direksi ditugaskan ke Manajer, yang lalu membagi sub task ke timnya (revisi 73).
+var errDireksiPIC = apperr.Invalid("Task dari divisi direksi hanya untuk Manajer. Pilih Manajer sebagai PIC task.")
+
+// errDireksiPICDivision (revisi 78 poin 7): Manajer dari divisi di luar daftar lihat divisi direksi task.
+var errDireksiPICDivision = apperr.Invalid("PIC task ini hanya Manajer dari divisi yang ada di daftar lihat divisi direksinya. Atur daftarnya di Pengaturan.")
 
 // ErrBorrowNotFound: pinjaman tidak ada, atau pelaku bukan penyetuju divisi PIC-nya.
 var ErrBorrowNotFound = errors.New("task: pinjaman PIC tidak ditemukan")
@@ -44,8 +47,9 @@ func placePIC(ctx context.Context, q *sqlc.Queries, actor Actor, taskID string, 
 	if !p.DivisionID.Valid {
 		return false, apperr.Invalid("PIC dari divisi lain harus punya divisi.")
 	}
-	// Revisi 73 keputusan 6: PIC task Direksi hanya Manajer divisi mana pun, langsung aktif tanpa persetujuan
-	// pinjaman. PIC sub task-nya tetap lewat pinjaman, yang langsung disetujui bila pelakunya Manajer divisi PIC itu.
+	// Revisi 73 keputusan 6 dan 78 poin 7: PIC task divisi direksi hanya Manajer dari divisi di daftar lihat divisi
+	// direksi itu, langsung aktif tanpa persetujuan pinjaman. PIC sub task-nya tetap lewat pinjaman, yang langsung
+	// disetujui bila pelakunya Manajer divisi PIC itu.
 	if subtaskID == 0 {
 		direksi, err := q.DivisionIsDireksi(ctx, division)
 		if err != nil {
@@ -54,6 +58,14 @@ func placePIC(ctx context.Context, q *sqlc.Queries, actor Actor, taskID string, 
 		if direksi {
 			if p.Role != "manager" {
 				return false, errDireksiPIC
+			}
+			listed, err := q.DireksiViewsDivision(ctx, sqlc.DireksiViewsDivisionParams{DireksiID: division,
+				DivisionID: p.DivisionID.Int64})
+			if err != nil {
+				return false, err
+			}
+			if !listed {
+				return false, errDireksiPICDivision
 			}
 			return true, nil
 		}

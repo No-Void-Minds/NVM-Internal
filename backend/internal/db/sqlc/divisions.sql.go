@@ -11,12 +11,42 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const addDireksiViews = `-- name: AddDireksiViews :exec
+INSERT INTO direksi_views (direksi_id, division_id, created_by)
+SELECT $1, x, $2 FROM unnest($3::bigint[]) AS x
+ON CONFLICT DO NOTHING
+`
+
+type AddDireksiViewsParams struct {
+	ID      int64
+	ActorID pgtype.Int8
+	Ids     []int64
+}
+
+func (q *Queries) AddDireksiViews(ctx context.Context, arg AddDireksiViewsParams) error {
+	_, err := q.db.Exec(ctx, addDireksiViews, arg.ID, arg.ActorID, arg.Ids)
+	return err
+}
+
 const countActiveDivisionUsers = `-- name: CountActiveDivisionUsers :one
 SELECT count(*)::int FROM users WHERE division_id = $1::bigint AND is_active
 `
 
 func (q *Queries) CountActiveDivisionUsers(ctx context.Context, id int64) (int32, error) {
 	row := q.db.QueryRow(ctx, countActiveDivisionUsers, id)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countAddableViews = `-- name: CountAddableViews :one
+SELECT count(*)::int FROM divisions
+WHERE id = ANY($1::bigint[]) AND is_active AND deleted_at IS NULL AND NOT is_direksi
+`
+
+// Divisi yang baru dimasukkan ke daftar lihat harus divisi biasa yang aktif dan belum dihapus.
+func (q *Queries) CountAddableViews(ctx context.Context, ids []int64) (int32, error) {
+	row := q.db.QueryRow(ctx, countAddableViews, ids)
 	var column_1 int32
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -56,6 +86,32 @@ func (q *Queries) CountDivisionRunningSeries(ctx context.Context, id int64) (int
 	return column_1, err
 }
 
+const countOtherActiveDireksiDivisions = `-- name: CountOtherActiveDireksiDivisions :one
+SELECT count(*)::int FROM (SELECT id FROM divisions
+                           WHERE is_direksi AND is_active AND deleted_at IS NULL AND id <> $1 FOR UPDATE) x
+`
+
+// Revisi 78 poin 11: minimal satu divisi direksi aktif. Baris lain dikunci supaya dua penonaktifan serentak tidak
+// sama-sama lolos.
+func (q *Queries) CountOtherActiveDireksiDivisions(ctx context.Context, id int64) (int32, error) {
+	row := q.db.QueryRow(ctx, countOtherActiveDireksiDivisions, id)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const createDireksiDivision = `-- name: CreateDireksiDivision :one
+INSERT INTO divisions (raw_name, is_direksi) VALUES ($1, true) RETURNING id
+`
+
+// Revisi 78 poin 2: divisi direksi baru mulai tanpa daftar lihat (poin 3).
+func (q *Queries) CreateDireksiDivision(ctx context.Context, name string) (int64, error) {
+	row := q.db.QueryRow(ctx, createDireksiDivision, name)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const createDivision = `-- name: CreateDivision :one
 INSERT INTO divisions (raw_name) VALUES ($1) RETURNING id
 `
@@ -65,6 +121,31 @@ func (q *Queries) CreateDivision(ctx context.Context, name string) (int64, error
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const divisionNamesByIDs = `-- name: DivisionNamesByIDs :many
+SELECT name::text FROM divisions WHERE id = ANY($1::bigint[]) ORDER BY name
+`
+
+// Nama untuk audit daftar lihat (revisi 78), supaya log tetap terbaca walau divisinya nanti diganti nama.
+func (q *Queries) DivisionNamesByIDs(ctx context.Context, ids []int64) ([]string, error) {
+	rows, err := q.db.Query(ctx, divisionNamesByIDs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getDivisionDashboard = `-- name: GetDivisionDashboard :one
@@ -114,6 +195,108 @@ func (q *Queries) GetDivisionName(ctx context.Context, id int64) (string, error)
 	return name, err
 }
 
+const listDireksiDivisions = `-- name: ListDireksiDivisions :many
+SELECT d.id, d.name, d.is_active,
+       count(u.id) FILTER (WHERE u.is_active AND u.role = 'direksi')::int AS direksi_count,
+       count(u.id) FILTER (WHERE u.is_active AND u.role = 'sekretaris')::int AS sekretaris_count
+FROM divisions d
+LEFT JOIN users u ON u.division_id = d.id
+WHERE d.is_direksi AND d.deleted_at IS NULL
+GROUP BY d.id
+ORDER BY d.id
+`
+
+type ListDireksiDivisionsRow struct {
+	ID              int64
+	Name            string
+	IsActive        bool
+	DireksiCount    int32
+	SekretarisCount int32
+}
+
+func (q *Queries) ListDireksiDivisions(ctx context.Context) ([]ListDireksiDivisionsRow, error) {
+	rows, err := q.db.Query(ctx, listDireksiDivisions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDireksiDivisionsRow{}
+	for rows.Next() {
+		var i ListDireksiDivisionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.IsActive,
+			&i.DireksiCount,
+			&i.SekretarisCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDireksiMembers = `-- name: ListDireksiMembers :many
+SELECT id FROM users WHERE division_id = $1 AND role IN ('direksi', 'sekretaris') AND NOT is_service
+`
+
+func (q *Queries) ListDireksiMembers(ctx context.Context, id pgtype.Int8) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listDireksiMembers, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDireksiViews = `-- name: ListDireksiViews :many
+SELECT v.direksi_id, v.division_id
+FROM direksi_views v
+JOIN divisions d ON d.id = v.division_id
+WHERE d.deleted_at IS NULL
+ORDER BY v.direksi_id, v.division_id
+`
+
+type ListDireksiViewsRow struct {
+	DireksiID  int64
+	DivisionID int64
+}
+
+func (q *Queries) ListDireksiViews(ctx context.Context) ([]ListDireksiViewsRow, error) {
+	rows, err := q.db.Query(ctx, listDireksiViews)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDireksiViewsRow{}
+	for rows.Next() {
+		var i ListDireksiViewsRow
+		if err := rows.Scan(&i.DireksiID, &i.DivisionID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDivisions = `-- name: ListDivisions :many
 SELECT d.id, d.name, d.is_active, (d.deleted_at IS NOT NULL)::bool AS deleted, d.is_direksi,
        count(u.id) FILTER (WHERE u.is_active)::int AS active_users
@@ -154,6 +337,30 @@ func (q *Queries) ListDivisions(ctx context.Context) ([]ListDivisionsRow, error)
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockDireksiViews = `-- name: LockDireksiViews :many
+SELECT division_id FROM direksi_views WHERE direksi_id = $1 ORDER BY division_id FOR UPDATE
+`
+
+func (q *Queries) LockDireksiViews(ctx context.Context, id int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, lockDireksiViews, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var division_id int64
+		if err := rows.Scan(&division_id); err != nil {
+			return nil, err
+		}
+		items = append(items, division_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -211,6 +418,20 @@ func (q *Queries) MarkDivisionLabelsDeleted(ctx context.Context, arg MarkDivisio
 		return nil, err
 	}
 	return items, nil
+}
+
+const removeDireksiViews = `-- name: RemoveDireksiViews :exec
+DELETE FROM direksi_views WHERE direksi_id = $1 AND division_id = ANY($2::bigint[])
+`
+
+type RemoveDireksiViewsParams struct {
+	ID  int64
+	Ids []int64
+}
+
+func (q *Queries) RemoveDireksiViews(ctx context.Context, arg RemoveDireksiViewsParams) error {
+	_, err := q.db.Exec(ctx, removeDireksiViews, arg.ID, arg.Ids)
+	return err
 }
 
 const renameDivision = `-- name: RenameDivision :exec

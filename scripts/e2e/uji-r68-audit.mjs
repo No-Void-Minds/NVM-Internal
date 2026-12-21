@@ -5,8 +5,11 @@
 // audit log, keputusan izin dan PIC milik divisi lain, dan WebSocket Whiteboard. Akun layanan (cocom) mencoba menulis
 // ke semua jalur tulis utama, membaca divisi lain tanpa izin, dan diperlakukan sebagai Manajer (revisi 73 keputusan 9).
 // Realtime /tasks/ws per izin diuji di TestAksesP3TaskLive.
+// Revisi 78: Direksi di divisi direksi kedua (daftar lihat kosong) ikut menembus divisi B lewat semua jalur di atas,
+// dan Sekretaris Creative Marketing menembus divisi uji yang dibuat sesudah migrasi (tidak ada di daftar lihatnya),
+// pengaturan daftar lihat, dan akun Direksi. Realtime per daftar lihat diuji di TestAksesR78.
 //
-// Prasyarat: DB dev versi 39, divisi B punya task, papan Whiteboard divisi, dan (sebaiknya) lampiran. Data uji
+// Prasyarat: DB dev versi 45, divisi B punya task, papan Whiteboard divisi, dan (sebaiknya) lampiran. Data uji
 // (divisi "UJI R68 AUDIT", akun "uji.r68audit.*", satu permintaan akses yang dibatalkan) dibuat sendiri lalu dihapus.
 //
 // Cara menjalankan (dari scripts/e2e):
@@ -26,6 +29,7 @@ const expect = (ok, where, msg) => {
 const text = (r) => JSON.stringify(r.body)?.slice(0, 200);
 const stamp = Date.now() % 1000000;
 const divName = `UJI R68 AUDIT ${stamp}`;
+const dir2Name = `UJI R78 DIREKSI ${stamp}`;
 
 // Nilai di bawah key tertentu di seluruh JSON, untuk mencari id task, lampiran, dan berkas tanpa bergantung bentuknya.
 function collect(obj, key, out = new Set()) {
@@ -45,6 +49,7 @@ const A = {};
 for (const r of Object.keys(S)) A[r] = await api(browser, BASE, S[r].state);
 const users = [];
 let divId = 0;
+let dir2Id = 0;
 // Sampel di divisi B yang dibuat Staf uji dev, dihapus di akhir: [jenis, papan atau task, id].
 const made = [];
 // PNG 1x1, cukup untuk unggahan Whiteboard dan lampiran task.
@@ -52,14 +57,16 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const upload = (url, who = "staf") =>
   A[who].ctx.request.post(BASE + "/api" + url, { headers: { Origin: BASE }, multipart: { file: { name: "uji.png", mimeType: "image/png", buffer: PNG } } });
 
-async function makeUser(role, label) {
+// Akun Direksi dibuat dan dihapus Direksi; Admin tidak mengelola Direksi.
+async function makeUser(role, label, division = divId) {
   const username = `uji.r68audit.${label}.${stamp}`;
   const temp = crypto.randomBytes(12).toString("base64url");
-  const r = await A.admin.call("POST", "/users", {
+  const by = role === "direksi" ? A.direksi : A.admin;
+  const r = await by.call("POST", "/users", {
     name: `Audit ${label} ${stamp}`,
     username,
     role,
-    division_id: divId,
+    division_id: division,
     password: temp,
     can_manage_timeline: false,
     can_manage_notes: false,
@@ -84,7 +91,7 @@ async function makeUser(role, label) {
     await new Promise((ok) => setTimeout(ok, 40000));
   }
   if (ch.status() >= 300) throw new Error(`ganti sandi ${label}: ${ch.status()} ${(await ch.text()).slice(0, 160)}`);
-  const u = { id: r.body.id, username, ctx, label };
+  const u = { id: r.body.id, username, ctx, label, by };
   u.call = async (method, url, data) => {
     const x = await ctx.request.fetch(BASE + "/api" + url, {
       method,
@@ -149,13 +156,21 @@ try {
   r = await A.admin.call("POST", `/users/${cocom.id}/service`, { on: true });
   expect(r.status < 300, "nyalakan akun layanan", `${r.status} ${text(r)}`);
 
+  r = await A.admin.call("POST", "/direksi-divisions", { name: dir2Name });
+  if (r.status !== 201) throw new Error(`buat divisi direksi kedua: ${r.status} ${text(r)}`);
+  dir2Id = r.body.id;
+  const d2 = await makeUser("direksi", "direksi2", dir2Id);
+  d2.own = dir2Id;
+  const cmId = S.direksi.user.division_id;
+  const sek = await makeUser("sekretaris", "sek", cmId);
+
   const denied = (res) => res.status === 403 || res.status === 404;
   const leaks = (res) => [...taskIds(res.body)].filter((id) => bTasks.has(id));
 
-  for (const u of probes) {
+  for (const u of [...probes, d2]) {
     const who = u.label;
     // Kontrol positif: akun uji benar-benar bisa memakai aplikasi, jadi 403 di bawah berasal dari aturan akses.
-    r = await u.call("GET", `/board?division=${divId}`);
+    r = await u.call("GET", `/board?division=${u.own ?? divId}`);
     expect(r.status === 200, `${who} membaca papan divisinya sendiri`, `${r.status} ${text(r)}`);
     r = await u.call("GET", `/whiteboard/boards/root`);
     expect(r.status === 403 && r.body?.error?.code === "no_access" && !!r.body.error.home, `${who} Hub dialihkan ke papan divisinya`, `${r.status} ${text(r)}`);
@@ -229,11 +244,70 @@ try {
     expect(leaks(r).length === 0, `${who} notifikasi`, `bocor ${leaks(r).join(",")}`);
   }
 
-  // Audit log Manajer: hanya kejadian divisinya (e5).
+  // Audit log Manajer: hanya kejadian divisinya (e5). Direksi kedua: divisinya dan daftar lihat (revisi 78 e7).
   const man = probes[2];
-  r = await man.call("GET", `/audit-logs?division=${B}`);
-  const rows = r.body?.logs ?? r.body?.items ?? [];
-  expect(r.status === 403 || rows.length === 0, "Manajer audit log divisi B", `${r.status} ${rows.length} baris`);
+  for (const u of [man, d2]) {
+    r = await u.call("GET", `/audit-logs?division=${B}`);
+    const rows = r.body?.logs ?? r.body?.items ?? [];
+    expect(r.status === 403 || rows.length === 0, `${u.label} audit log divisi B`, `${r.status} ${rows.length} baris`);
+  }
+
+  // Revisi 78: Sekretaris Creative Marketing ke divisi uji di luar daftar lihatnya.
+  r = await man.call("POST", "/tasks", { title: `Uji audit R78 ${stamp}`, urgency: "low", pic_ids: [probes[0].id], label_ids: [], subtasks: [] });
+  expect(r.status === 201, "task divisi uji", `${r.status} ${text(r)}`);
+  const uTask = r.body?.id;
+  r = await sek.call("GET", `/board?division=${cmId}`);
+  expect(r.status === 200, "sek membaca papan divisinya", `${r.status}`);
+  for (const p of [`/board?division=${divId}`, `/archive?division=${divId}`, `/timeline/events?division=${divId}&month=${today.slice(0, 7)}`,
+    `/timeline/notes?division=${divId}`, `/activities?division=${divId}&from=${monthAgo}&to=${today}`, `/activities/export?from=${monthAgo}&to=${today}&division=${divId}`]) {
+    r = await sek.call("GET", p);
+    expect(denied(r), `sek ${p}`, `${r.status}`);
+  }
+  if (uTask) {
+    r = await sek.call("GET", `/tasks/${uTask}`);
+    expect(denied(r), "sek detail task divisi uji", `${r.status}`);
+    for (const q of ["scope=all", "", `q=${encodeURIComponent(uTask)}`]) {
+      r = await sek.call("GET", `/tasks?${q}`);
+      expect(!JSON.stringify(r.body ?? "").includes(uTask), `sek /tasks?${q}`, "task divisi uji bocor");
+    }
+    r = await sek.call("GET", "/archive?scope=all");
+    expect(!JSON.stringify(r.body ?? "").includes(uTask), "sek Arsip semua", "task divisi uji bocor");
+    r = await sek.call("GET", `/audit-logs?division=${divId}`);
+    expect(r.status === 403 || (r.body?.logs ?? r.body?.items ?? []).length === 0, "sek audit log divisi uji", `${r.status}`);
+  }
+  r = await sek.call("POST", "/akses/requests", { division_id: divId, kinds: ["aktivitas"], until: today, note: "uji" });
+  expect(r.status === 400, "sek minta akses Aktivitas", `${r.status} ${text(r)}`);
+  r = await sek.call("POST", "/akses/requests", { division_id: divId, kinds: ["task"], until: today, note: "uji" });
+  expect(r.status === 201, "sek minta akses Task di luar daftar", `${r.status} ${text(r)}`);
+  if (r.body?.ids?.[0]) await sek.call("POST", `/akses/requests/${r.body.ids[0]}/cancel`, {});
+  const cm = (await A.admin.call("GET", "/direksi-divisions")).body.divisions.find((d) => d.id === cmId);
+  for (const [name, who, method, url, body] of [
+    ["sek atur daftar lihat", sek, "PUT", `/direksi-divisions/${cmId}/views`, { division_ids: [...cm.views, divId] }],
+    ["direksi2 atur daftar lihat Creative Marketing", d2, "PUT", `/direksi-divisions/${cmId}/views`, { division_ids: [...cm.views, divId] }],
+    ["sek buat divisi direksi", sek, "POST", "/direksi-divisions", { name: `UJI R78 SEK ${stamp}` }],
+    ["sek nonaktifkan Direksi", sek, "POST", `/users/${S.direksi.user.id}/deactivate`, undefined],
+    ["sek ubah peran Direksi", sek, "PUT", `/users/${S.direksi.user.id}`, { name: S.direksi.user.name, role: "staff", division_id: divId }],
+    ["sek ganti nama divisi direksi", sek, "PUT", `/divisions/${cmId}`, { name: "Coba" }],
+  ]) {
+    r = await who.call(method, url, body);
+    expect(denied(r), name, `${r.status} ${text(r)}`);
+  }
+  r = await sek.call("POST", "/users", { name: "x", username: `uji.r78.x.${stamp}`, role: "direksi", division_id: cmId, password: "sementara12", can_manage_timeline: false, can_manage_notes: false });
+  expect(r.status === 403 || r.status === 400, "sek membuat Direksi", `${r.status} ${text(r)}`);
+  // Divisi direksi saling lihat, hanya lihat (poin 5).
+  r = await d2.call("GET", `/board?division=${cmId}`);
+  expect(r.status === 200, "direksi2 papan Creative Marketing", `${r.status}`);
+  const cmHome = homes.find((h) => h.division_id === cmId)?.board_id;
+  if (cmHome) {
+    r = await d2.call("GET", `/whiteboard/boards/${cmHome}`);
+    expect(r.status === 200, "direksi2 Whiteboard Creative Marketing", `${r.status}`);
+    r = await d2.call("POST", `/whiteboard/boards/${cmHome}/cards`, { kind: "note", x: 0, y: 0, w: 200, h: 120 });
+    expect(denied(r), "direksi2 menulis Whiteboard Creative Marketing", `${r.status}`);
+  }
+  if (uTask) {
+    const t = (await man.call("GET", `/tasks/${uTask}`)).body?.task;
+    await man.call("DELETE", `/tasks/${uTask}?version=${t?.version ?? 1}`);
+  }
 
   // Keputusan izin dan PIC milik divisi lain.
   const staf = probes[0];
@@ -352,10 +426,15 @@ try {
   for (const u of users) {
     // Akun layanan tidak bisa dihapus, jadi penandanya dimatikan lebih dulu.
     if (u.label === "cocom") await A.admin.call("POST", `/users/${u.id}/service`, { on: false, role: "staff", division_id: divId });
-    await A.admin.call("POST", `/users/${u.id}/deactivate`);
-    const del = await A.admin.call("POST", `/users/${u.id}/delete`, { confirm: u.username });
+    await u.by.call("POST", `/users/${u.id}/deactivate`);
+    const del = await u.by.call("POST", `/users/${u.id}/delete`, { confirm: u.username });
     expect(del.status === 204, `hapus akun ${u.username}`, `${del.status} ${text(del)}`);
     await u.ctx.close();
+  }
+  if (dir2Id) {
+    await A.admin.call("POST", `/divisions/${dir2Id}/deactivate`);
+    const del = await A.admin.call("POST", `/divisions/${dir2Id}/delete`, { confirm: dir2Name });
+    expect(del.status === 204, "hapus divisi direksi uji", `${del.status} ${text(del)}`);
   }
   if (divId) {
     await A.admin.call("POST", `/divisions/${divId}/deactivate`);

@@ -186,8 +186,8 @@ const optionClass =
         <p class="mt-2 text-sm text-ink-muted" aria-live="polite">
           {{
             scope === 'semua'
-              ? 'Jadwal ini tampil di Timeline setiap divisi.'
-              : 'Jadwal ini hanya tampil di Timeline Direksi.'
+              ? 'Jadwal ini tampil di Timeline divisi yang ada di daftar lihat divisi direksi ini.'
+              : 'Jadwal ini hanya tampil di Timeline divisi direksi ini.'
           }}
         </p>
       </fieldset>

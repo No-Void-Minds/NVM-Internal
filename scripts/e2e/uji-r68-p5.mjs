@@ -125,7 +125,10 @@ try {
     const row = picker.getByRole("button", { name: new RegExp(other.name) });
     await row.waitFor({ timeout: 8000 }).catch(() => {});
     expect((await row.count()) === 1, `${W} pemilih memuat divisi lain`, await picker.textContent().catch(() => "tidak ada"));
-    expect(!(await picker.textContent()).includes(me.division_name), `${W} pemilih tanpa divisi sendiri`, "divisi sendiri tampil");
+    // Nama tombol diawali nama divisi; cocokkan di awal supaya "Creative Marketing" (revisi 78) tidak dihitung "Marketing".
+    const esc = me.division_name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const own = new RegExp(`^${esc} (Hanya lihat|Belum ada akses)`);
+    expect((await picker.getByRole("button", { name: own }).count()) === 0, `${W} pemilih tanpa divisi sendiri`, "divisi sendiri tampil");
     const note = row.locator("span").nth(1);
     expect((await note.textContent())?.includes("Belum ada akses"), `${W} keterangan tanpa izin`, await note.textContent());
     const ratio = await contrastOf(note);

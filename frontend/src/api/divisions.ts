@@ -8,8 +8,10 @@ export type DivisionItem = {
   active_users: number
   // Revisi 66: divisi nonaktif yang boleh dihapus pelaku. Syarat akun dan task diperiksa server saat menghapus.
   can_delete?: boolean
-  // Revisi 73: divisi khusus Direksi, tidak bisa dinonaktifkan atau dihapus.
+  // Revisi 73 dan 78: divisi direksi, hanya untuk akun Direksi dan Sekretaris. can_manage: nama, status, dan hapus
+  // boleh diubah pelaku (divisi direksi hanya Admin dan Direksi).
   is_direksi: boolean
+  can_manage?: boolean
 }
 
 // Divisi yang dihapus (revisi 66) hanya dipakai halaman Audit log untuk menerjemahkan riwayat; pemilih dan filter
@@ -44,4 +46,29 @@ export async function getDivisionDashboard(id: number): Promise<string> {
 // Kosong berarti dikosongkan. Server merapikan spasi di tepi dan mengembalikan nilai yang disimpan.
 export async function setDivisionDashboard(id: number, url: string): Promise<string> {
   return (await apiPut<{ url: string }>(`/divisions/${id}/dashboard`, { url })).url
+}
+
+// Revisi 78: bagian "Divisi direksi" di Pengaturan. views: divisi biasa yang boleh dilihat; can_edit dari server
+// (Admin dan Direksi divisi itu).
+export type DireksiDivision = {
+  id: number
+  name: string
+  is_active: boolean
+  direksi_count: number
+  sekretaris_count: number
+  views: number[]
+  can_edit: boolean
+}
+
+export function listDireksiDivisions() {
+  return apiGet<{ divisions: DireksiDivision[]; can_create: boolean }>('/direksi-divisions')
+}
+
+export function createDireksiDivision(name: string) {
+  return apiPost<{ id: number }>('/direksi-divisions', { name })
+}
+
+export async function setDireksiViews(id: number, divisionIds: number[]): Promise<number[]> {
+  return (await apiPut<{ views: number[] }>(`/direksi-divisions/${id}/views`, { division_ids: divisionIds }))
+    .views
 }

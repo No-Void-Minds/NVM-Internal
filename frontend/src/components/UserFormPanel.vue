@@ -4,7 +4,7 @@ import BaseDialog from './BaseDialog.vue'
 import { ApiError } from '../api/client'
 import { createUser, updateUser, type UserAccess, type UserItem } from '../api/users'
 import type { DivisionItem } from '../api/divisions'
-import { roleHasDivision, roleLabel, roles as allRoles, type Role } from '../utils/roles'
+import { isDireksiRole, roleHasDivision, roleLabel, roles as allRoles, type Role } from '../utils/roles'
 import { useSessionStore } from '../stores/session'
 import { MIN_PASSWORD_LENGTH } from '../utils/password'
 
@@ -48,11 +48,11 @@ const accessItems: { key: keyof UserAccess; label: string; hint: string }[] = [
   },
 ]
 const alwaysAccess = computed(
-  () => role.value === 'manager' || role.value === 'spv' || role.value === 'direksi',
+  () => role.value === 'manager' || role.value === 'spv' || isDireksiRole(role.value),
 )
 const accessNote = computed(() =>
-  role.value === 'direksi'
-    ? 'Direksi selalu punya akses ini di divisi Direksi.'
+  isDireksiRole(role.value)
+    ? `${roleLabel(role.value)} selalu punya akses ini di divisi direksinya.`
     : alwaysAccess.value
       ? `${roleLabel(role.value)} selalu punya akses ini di divisinya.`
       : role.value === 'admin'
@@ -62,11 +62,17 @@ const accessNote = computed(() =>
 const submitting = ref(false)
 const error = ref<string | null>(null)
 
-// Divisi nonaktif disembunyikan, kecuali divisi yang sedang dipakai akun yang diubah. Divisi Direksi hanya untuk akun
-// Direksi, yang tidak memilih divisi (revisi 73).
+// Divisi nonaktif disembunyikan, kecuali divisi yang sedang dipakai akun yang diubah. Divisi direksi hanya untuk
+// Direksi dan Sekretaris, yang hanya memilih divisi direksi (revisi 73 dan 78).
 const divisionOptions = computed(() =>
-  props.divisions.filter((d) => !d.is_direksi && (d.is_active || d.id === props.user?.division_id)),
+  props.divisions.filter(
+    (d) => d.is_direksi === isDireksiRole(role.value) && (d.is_active || d.id === props.user?.division_id),
+  ),
 )
+// Ganti peran antara peran biasa dan peran direksi mengganti jenis divisinya, jadi pilihan lama dibuang.
+watch(divisionOptions, (opts) => {
+  if (!opts.some((d) => d.id === divisionId.value)) divisionId.value = opts[0]?.id ?? null
+})
 
 watch(
   () => props.open,
@@ -94,7 +100,11 @@ function validate(): string | null {
   if (!isEdit.value && !/^[A-Za-z0-9._-]{3,50}$/.test(username.value.trim())) {
     return 'Username 3 sampai 50 karakter: huruf, angka, titik, garis bawah, atau tanda hubung, tanpa spasi.'
   }
-  if (showDivision.value && divisionId.value === null) return 'Pilih divisi untuk Manajer, SPV, dan Staf.'
+  if (showDivision.value && divisionId.value === null) {
+    return isDireksiRole(role.value)
+      ? 'Pilih divisi direksi untuk Direksi dan Sekretaris.'
+      : 'Pilih divisi untuk Manajer, SPV, dan Staf.'
+  }
   if (!isEdit.value && [...password.value].length < MIN_PASSWORD_LENGTH) {
     return `Password awal minimal ${MIN_PASSWORD_LENGTH} karakter.`
   }
@@ -182,16 +192,10 @@ const optionClass =
       </fieldset>
 
       <p v-if="!showDivision" class="text-sm text-ink-muted">
-        {{
-          user?.is_service
-            ? 'Akun AI tercatat di Commerce.'
-            : role === 'direksi'
-              ? 'Akun Direksi masuk divisi Direksi.'
-              : `${roleLabel(role)} tidak terikat divisi.`
-        }}
+        {{ user?.is_service ? 'Akun AI tercatat di Commerce.' : `${roleLabel(role)} tidak terikat divisi.` }}
       </p>
       <fieldset v-else>
-        <legend class="text-sm font-medium">Divisi</legend>
+        <legend class="text-sm font-medium">{{ isDireksiRole(role) ? 'Divisi direksi' : 'Divisi' }}</legend>
         <div class="mt-1 grid grid-cols-2 gap-2">
           <label v-for="d in divisionOptions" :key="d.id" :class="optionClass">
             <input v-model="divisionId" type="radio" name="user-division" :value="d.id" class="sr-only" />

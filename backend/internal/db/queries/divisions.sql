@@ -49,3 +49,53 @@ SELECT dashboard_url FROM divisions WHERE id = @id AND deleted_at IS NULL;
 
 -- name: SetDivisionDashboard :exec
 UPDATE divisions SET dashboard_url = @url WHERE id = @id;
+
+-- name: CreateDireksiDivision :one
+-- Revisi 78 poin 2: divisi direksi baru mulai tanpa daftar lihat (poin 3).
+INSERT INTO divisions (raw_name, is_direksi) VALUES (@name, true) RETURNING id;
+
+-- name: CountOtherActiveDireksiDivisions :one
+-- Revisi 78 poin 11: minimal satu divisi direksi aktif. Baris lain dikunci supaya dua penonaktifan serentak tidak
+-- sama-sama lolos.
+SELECT count(*)::int FROM (SELECT id FROM divisions
+                           WHERE is_direksi AND is_active AND deleted_at IS NULL AND id <> @id FOR UPDATE) x;
+
+-- name: ListDireksiDivisions :many
+SELECT d.id, d.name, d.is_active,
+       count(u.id) FILTER (WHERE u.is_active AND u.role = 'direksi')::int AS direksi_count,
+       count(u.id) FILTER (WHERE u.is_active AND u.role = 'sekretaris')::int AS sekretaris_count
+FROM divisions d
+LEFT JOIN users u ON u.division_id = d.id
+WHERE d.is_direksi AND d.deleted_at IS NULL
+GROUP BY d.id
+ORDER BY d.id;
+
+-- name: ListDireksiViews :many
+SELECT v.direksi_id, v.division_id
+FROM direksi_views v
+JOIN divisions d ON d.id = v.division_id
+WHERE d.deleted_at IS NULL
+ORDER BY v.direksi_id, v.division_id;
+
+-- name: LockDireksiViews :many
+SELECT division_id FROM direksi_views WHERE direksi_id = @id ORDER BY division_id FOR UPDATE;
+
+-- name: CountAddableViews :one
+-- Divisi yang baru dimasukkan ke daftar lihat harus divisi biasa yang aktif dan belum dihapus.
+SELECT count(*)::int FROM divisions
+WHERE id = ANY(@ids::bigint[]) AND is_active AND deleted_at IS NULL AND NOT is_direksi;
+
+-- name: RemoveDireksiViews :exec
+DELETE FROM direksi_views WHERE direksi_id = @id AND division_id = ANY(@ids::bigint[]);
+
+-- name: AddDireksiViews :exec
+INSERT INTO direksi_views (direksi_id, division_id, created_by)
+SELECT @id, x, @actor_id FROM unnest(@ids::bigint[]) AS x
+ON CONFLICT DO NOTHING;
+
+-- name: ListDireksiMembers :many
+SELECT id FROM users WHERE division_id = @id AND role IN ('direksi', 'sekretaris') AND NOT is_service;
+
+-- name: DivisionNamesByIDs :many
+-- Nama untuk audit daftar lihat (revisi 78), supaya log tetap terbaca walau divisinya nanti diganti nama.
+SELECT name::text FROM divisions WHERE id = ANY(@ids::bigint[]) ORDER BY name;

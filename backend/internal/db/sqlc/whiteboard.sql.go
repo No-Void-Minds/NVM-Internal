@@ -1862,7 +1862,7 @@ func (q *Queries) ListWbExpiredBatches(ctx context.Context, before pgtype.Timest
 }
 
 const listWbHomes = `-- name: ListWbHomes :many
-SELECT d.id AS division_id, d.name, b.id AS board_id
+SELECT d.id AS division_id, d.name, b.id AS board_id, d.is_direksi
 FROM divisions d
 JOIN wb_boards b ON b.division_id = d.id AND b.is_division_home AND b.deleted_at IS NULL
 WHERE d.is_active
@@ -1873,6 +1873,7 @@ type ListWbHomesRow struct {
 	DivisionID int64
 	Name       string
 	BoardID    pgtype.UUID
+	IsDireksi  bool
 }
 
 // Revisi 68: pemilih "Papan divisi lain" untuk yang tidak membuka Hub. Divisi nonaktif tidak ditawarkan.
@@ -1885,7 +1886,12 @@ func (q *Queries) ListWbHomes(ctx context.Context) ([]ListWbHomesRow, error) {
 	items := []ListWbHomesRow{}
 	for rows.Next() {
 		var i ListWbHomesRow
-		if err := rows.Scan(&i.DivisionID, &i.Name, &i.BoardID); err != nil {
+		if err := rows.Scan(
+			&i.DivisionID,
+			&i.Name,
+			&i.BoardID,
+			&i.IsDireksi,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -84,13 +84,70 @@ func TestAturanLevelAkun(t *testing.T) {
 	if err := create(asManajer, "spv.b", access.RoleSPV); err != nil {
 		t.Errorf("Manajer membuat SPV: %v", err)
 	}
-	if err := create(asDireksi, "direksi.b", access.RoleDireksi); err != nil {
+	// Revisi 78: sejak ada beberapa divisi direksi, Direksi di divisi biasa ditolak, bukan dipindah diam-diam.
+	var veDir *ValidationError
+	if err := create(asDireksi, "direksi.y", access.RoleDireksi); !errors.As(err, &veDir) || veDir.Field != "division_id" {
+		t.Errorf("Direksi di divisi biasa: %v", err)
+	}
+	if _, err := f.svc.Create(ctx, asDireksi, CreateInput{Name: "direksi.b", Username: "direksi.b",
+		Role: access.RoleDireksi, Division: &direksiDiv, Password: "sementara1"}); err != nil {
 		t.Errorf("Direksi membuat Direksi: %v", err)
 	}
-	// Divisi mengikuti peran (revisi 73): Direksi selalu di divisi Direksi walau form mengirim divisi lain; SPV tanpa
-	// divisi ditolak; Staf tidak bisa dimasukkan ke divisi Direksi.
 	if n := scalar[int](t, f.pool, `SELECT count(*) FROM users WHERE username = 'direksi.b' AND division_id = $1`, direksiDiv); n != 1 {
 		t.Errorf("Direksi baru tidak di divisi Direksi")
+	}
+
+	// Revisi 78 poin 6: Sekretaris dibuat Direksi dan Admin; Sekretaris mengelola Manajer, SPV, Staf, tetapi tidak
+	// Direksi, Admin, Sekretaris lain, atau akun AI (e1). Tanpa divisi, akun ikut satu-satunya divisi direksi aktif.
+	sek, err := f.svc.Create(ctx, asAdmin, CreateInput{Name: "sek.a", Username: "sek.a", Role: access.RoleSekretaris,
+		Password: "sementara1"})
+	if err != nil {
+		t.Fatalf("Admin membuat Sekretaris: %v", err)
+	}
+	if n := scalar[int](t, f.pool, `SELECT count(*) FROM users WHERE id = $1 AND division_id = $2 AND role = 'sekretaris'`,
+		sek, direksiDiv); n != 1 {
+		t.Error("Sekretaris baru tidak di divisi direksi")
+	}
+	sek2, err := f.svc.Create(ctx, asDireksi, CreateInput{Name: "sek.b", Username: "sek.b", Role: access.RoleSekretaris,
+		Division: &direksiDiv, Password: "sementara1"})
+	if err != nil {
+		t.Fatalf("Direksi membuat Sekretaris: %v", err)
+	}
+	asSek := Actor{ID: sek, Role: access.RoleSekretaris, Division: &direksiDiv}
+	for _, tc := range []struct {
+		name   string
+		target int64
+		want   error
+	}{
+		{"Sekretaris ke Direksi", direksi, ErrNotManageable},
+		{"Sekretaris ke Admin", admin2, ErrNotManageable},
+		{"Sekretaris ke Sekretaris", sek2, ErrNotManageable},
+		{"Sekretaris ke AI", ai, ErrNotManageable},
+		{"Sekretaris ke Manajer", manajer2, nil},
+		{"Sekretaris ke Staf", staf, nil},
+	} {
+		err := f.svc.SetActive(ctx, asSek, tc.target, false)
+		if !errors.Is(err, tc.want) {
+			t.Errorf("%s: err %v, mau %v", tc.name, err, tc.want)
+		}
+		if err == nil {
+			if err := f.svc.SetActive(ctx, asSek, tc.target, true); err != nil {
+				t.Errorf("%s mengaktifkan lagi: %v", tc.name, err)
+			}
+		}
+	}
+	for _, r := range []access.Role{access.RoleSekretaris, access.RoleDireksi, access.RoleAdmin} {
+		if _, err := f.svc.Create(ctx, asSek, CreateInput{Name: "x" + string(r), Username: "x." + string(r), Role: r,
+			Division: &direksiDiv, Password: "sementara1"}); !errors.Is(err, ErrRoleNotAllowed) {
+			t.Errorf("Sekretaris membuat %s: %v", r, err)
+		}
+	}
+	if err := create(asSek, "staf.sek", access.RoleStaff); err != nil {
+		t.Errorf("Sekretaris membuat Staf: %v", err)
+	}
+	if n := scalar[int](t, f.pool, `SELECT count(*) FROM audit_logs WHERE action = 'user_created'
+		AND entity_id = $1::bigint::text`, sek); n != 1 {
+		t.Error("pembuatan Sekretaris tidak tercatat di audit log")
 	}
 	_, err0 := f.svc.Create(ctx, asDireksi, CreateInput{Name: "Staf D", Username: "staf.d", Role: access.RoleStaff,
 		Password: "sementara1", Division: &direksiDiv})
@@ -98,7 +155,7 @@ func TestAturanLevelAkun(t *testing.T) {
 	if !errors.As(err0, &ve0) || ve0.Field != "division_id" {
 		t.Errorf("Staf di divisi Direksi: %v", err0)
 	}
-	_, err := f.svc.Create(ctx, asManajer, CreateInput{Name: "SPV C", Username: "spv.c", Role: access.RoleSPV, Password: "sementara1"})
+	_, err = f.svc.Create(ctx, asManajer, CreateInput{Name: "SPV C", Username: "spv.c", Role: access.RoleSPV, Password: "sementara1"})
 	var ve *ValidationError
 	if !errors.As(err, &ve) || ve.Field != "division_id" {
 		t.Errorf("SPV tanpa divisi: %v", err)
