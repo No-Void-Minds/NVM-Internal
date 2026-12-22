@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, inject, nextTick, ref, watch } from 'vue'
 import WbRichText from './WbRichText'
 import WbChecklist from './WbChecklist.vue'
 import WbTable from './WbTable.vue'
@@ -21,6 +21,7 @@ import { cropBox } from '../../utils/wbCrop'
 import { AVATAR_PX, type PersonContent } from '../../utils/wbPerson'
 import { initials } from '../../utils/person'
 import {
+  DRAG_OFFSET,
   LOD_ZOOM,
   cardLabel,
   cardTitle,
@@ -49,6 +50,8 @@ const props = defineProps<{
   // Geser sementara saat kartu ini ikut diseret; ditambahkan ke posisi tersimpan.
   dx: number
   dy: number
+  // Ikut offset seret halaman (DRAG_OFFSET).
+  dragged?: boolean
   dw: number
   dh: number
   // Revisi 76: kartu sedang diseret, diberi bayangan angkat.
@@ -69,6 +72,10 @@ const props = defineProps<{
   // Revisi 57b: mode geser posisi gambar bingkai.
   panning?: boolean
 }>()
+const drag = inject(DRAG_OFFSET, null)
+const ox = computed(() => (props.dragged && drag ? drag.value.dx : 0))
+const oy = computed(() => (props.dragged && drag ? drag.value.dy : 0))
+
 const emit = defineEmits<{
   grab: [e: PointerEvent]
   resize: [e: PointerEvent, handle?: Handle]
@@ -119,7 +126,7 @@ const isShape = computed(() => props.card.kind === 'shape')
 const shape = computed(() => props.card.content as ShapeContent)
 const deg = computed(() => (isShape.value ? (props.rotation ?? shape.value.rotation ?? 0) : 0))
 const style = computed(() => ({
-  transform: `translate(${props.card.x + props.dx}px, ${props.card.y + props.dy}px)${deg.value ? ` rotate(${deg.value}deg)` : ''}`,
+  transform: `translate(${props.card.x + props.dx + ox.value}px, ${props.card.y + props.dy + oy.value}px)${deg.value ? ` rotate(${deg.value}deg)` : ''}`,
   height: isShape.value ? `${props.card.h + props.dh}px` : undefined,
   width: `${props.card.w + props.dw}px`,
   minHeight: `${props.card.h + props.dh}px`,

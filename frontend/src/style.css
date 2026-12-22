@@ -270,16 +270,22 @@
     opacity: 1;
   }
 }
-/* Kartu yang masuk kolom (setelah dipindah) dan bergeser posisinya: umpan balik singkat, bukan dekorasi. */
-.card-enter-active,
-.card-move {
-  transition:
-    opacity 200ms ease-out,
-    transform 200ms ease-out;
+/* Kartu yang masuk kolom (setelah dipindah, dibuat, atau event realtime): umpan balik singkat, bukan dekorasi. */
+@keyframes card-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
 }
-.card-enter-from {
-  opacity: 0;
-  transform: translateY(-6px);
+.card-arrive {
+  animation: card-arrive 200ms ease-out;
+}
+/* Revisi 80 O2: kartu Task di luar layar tidak ikut dilayout dan dipaint. Margin klip menjaga outline fokus kartu
+   (2 px + offset 2 px) tetap terlihat. */
+.board-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 9rem;
+  overflow-clip-margin: 0.5rem;
 }
 
 /* Versi diam: semua transisi dan animasi dimatikan untuk pengguna yang memintanya di sistem operasi. */
@@ -489,8 +495,11 @@ html[data-keyboard] :is(.bar-bawah, .aksi-utama) {
   }
 }
 
-/* Whiteboard (docs/whiteboard.md). Titik grid dekoratif, mengikuti zoom lewat background-size dari CSSOM. */
+/* Whiteboard (docs/whiteboard.md). Titik grid dekoratif, mengikuti zoom lewat background-size dari CSSOM. Revisi 80 O3:
+   lapisan sendiri satu jarak titik lebih besar dari kanvas yang digeser dengan transform (sisa bagi jaraknya), bukan
+   background-position, supaya menggeser kanvas tidak memaint ulang. */
 .wb-grid {
+  will-change: transform;
   background-image: radial-gradient(
     circle,
     color-mix(in srgb, var(--color-line) 45%, transparent) 1px,
@@ -576,6 +585,8 @@ html[data-keyboard] :is(.bar-bawah, .aksi-utama) {
    Garis pilihan tetap ada. Transisi singkat saat terangkat saja (umpan balik seret, MOTION 2); turunnya langsung. Mati saat reduced motion. */
 .wb-card-lifted {
   box-shadow: 0 8px 20px color-mix(in srgb, var(--color-ink) 22%, transparent);
+  /* Revisi 80 O3: layer sendiri selama diseret, jadi geserannya tidak memaksa layerize ulang seluruh papan. */
+  will-change: transform;
 }
 .wb-card-selected.wb-card-lifted {
   box-shadow:
@@ -860,10 +871,10 @@ img.ProseMirror-separator {
   fill: var(--color-line);
   opacity: 0.6;
 }
+/* Bingkai layar minimap (revisi 80 O3): div dengan garis 1,5 px berpusat di tepinya, padanan stroke svg sebelumnya. */
 .wb-mini-screen {
-  fill: none;
-  stroke: var(--color-mark);
-  stroke-width: 1.5;
+  outline: 1.5px solid var(--color-mark);
+  outline-offset: -0.75px;
 }
 /* Label garis penghubung: teks tinta dengan halo warna kanvas, supaya tetap terbaca di atas garis (W3). */
 .wb-connector-label {

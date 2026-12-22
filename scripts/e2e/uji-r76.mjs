@@ -354,10 +354,14 @@ try {
     // Panduan jarak tidak menarik: y mengikuti grid biasa, bukan dipaksa ke jarak tertentu.
     expect(h2.y % 8 === 0 && Math.abs(h2.y - target.y) <= 8, where, `y tersimpan ${h2.y}, tujuan ${target.y}`);
     // Titik latar 48 px pada zoom sekarang, hilang di bawah 50%.
-    const grid = await p.locator(".wb-canvas").evaluate((el) => ({ on: el.classList.contains("wb-grid"), size: el.style.backgroundSize }));
+    // Revisi 80 O3: titik grid lapisan sendiri di dalam kanvas.
+    const grid = await p.locator(".wb-canvas").evaluate((el) => {
+      const g = el.querySelector(":scope > .wb-grid");
+      return { on: !!g, size: g?.style.backgroundSize ?? "" };
+    });
     expect(grid.on && Math.abs(parseFloat(grid.size) - 48 * z) < 0.5, where, `grid ${JSON.stringify(grid)} zoom ${z}`);
     for (let i = 0; i < 8 && (await zoomOf(p)) >= 0.5; i++) await p.getByRole("button", { name: "Perkecil" }).click();
-    const small = await p.locator(".wb-canvas").evaluate((el) => el.classList.contains("wb-grid"));
+    const small = await p.locator(".wb-canvas").evaluate((el) => !!el.querySelector(":scope > .wb-grid"));
     expect(!small && (await zoomOf(p)) < 0.5, where, "titik latar masih tampil di bawah zoom 50%");
     await ctx.close();
   }

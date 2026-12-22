@@ -1,0 +1,94 @@
+{
+  "when": "2026-12-22T05:50:57.159Z",
+  "dist": "dist-o0",
+  "seed": {
+    "tasksVisibleManajer": 1400,
+    "board": "a41a8096-3d53-4632-980b-3ad11404da78"
+  },
+  "profiles": {
+    "desktop": {},
+    "ponsel": {}
+  },
+  "api": {},
+  "memory": {
+    "desktop": {
+      "minutes": 5,
+      "hops": 195,
+      "pages": 8,
+      "start": {
+        "heapMB": 42.6,
+        "nodes": 74187,
+        "listeners": 9226
+      },
+      "end": {
+        "heapMB": 50,
+        "nodes": 74200,
+        "listeners": 9252
+      }
+    },
+    "ponsel": {
+      "minutes": 5,
+      "hops": 196,
+      "pages": 8,
+      "start": {
+        "heapMB": 42.6,
+        "nodes": 71876,
+        "listeners": 9226
+      },
+      "end": {
+        "heapMB": 49.9,
+        "nodes": 71889,
+        "listeners": 9252
+      }
+    }
+  },
+  "bundle": {
+    "jsKB": 1569.1,
+    "jsGzKB": 487.1,
+    "cssKB": 75.4,
+    "files": 38,
+    "largest": [
+      {
+        "f": "WbNoteEditor-DSeeOkbu.js",
+        "kb": 565.8,
+        "gzKB": 164.4
+      },
+      {
+        "f": "WhiteboardPage-Ba6Trw75.js",
+        "kb": 379.1,
+        "gzKB": 116
+      },
+      {
+        "f": "index-CDzfbmLx.js",
+        "kb": 197.4,
+        "gzKB": 60.7
+      },
+      {
+        "f": "index-DGVGPa8X.css",
+        "kb": 75.4,
+        "gzKB": 15.2
+      },
+      {
+        "f": "runtime-core.esm-bundler-BX2KspQw.js",
+        "kb": 67,
+        "gzKB": 26
+      },
+      {
+        "f": "TaskFormPanel-Cnv08pOq.js",
+        "kb": 62,
+        "gzKB": 17.6
+      },
+      {
+        "f": "BoardPage-DRENhsvU.js",
+        "kb": 46.9,
+        "gzKB": 14.4
+      },
+      {
+        "f": "TaskForm-oB596bXx.js",
+        "kb": 36.3,
+        "gzKB": 11.2
+      }
+    ]
+  },
+  "errors": []
+}

@@ -1,3 +1,4 @@
+import type { InjectionKey, Ref } from 'vue'
 // Logika murni Whiteboard (docs/whiteboard.md): tipe data, geometri kanvas, navigasi keyboard antar kartu, dan teks
 // riwayat. Tanpa Vue dan tanpa klien API, supaya bisa diuji dengan node --test.
 
@@ -165,6 +166,9 @@ export type Card = {
 }
 
 export type Rect = { x: number; y: number; w: number; h: number }
+// Offset seret yang sedang berjalan, dari halaman papan ke kartu yang diseret (revisi 80 O3).
+export const DRAG_OFFSET: InjectionKey<Ref<{ dx: number; dy: number }>> = Symbol('wb-drag-offset')
+
 export type Viewport = { x: number; y: number; zoom: number }
 
 export const GRID = 8

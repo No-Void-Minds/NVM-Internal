@@ -1,5 +1,16 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  provide,
+  ref,
+  shallowRef,
+  useId,
+  watch,
+  watchEffect,
+} from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import BaseDialog from '../components/BaseDialog.vue'
 import UserAvatar from '../components/UserAvatar.vue'
@@ -9,10 +20,12 @@ import WbDivisionPicker from '../components/whiteboard/WbDivisionPicker.vue'
 import { accessVersion, lockedDivision } from '../utils/akses'
 import WbRichText from '../components/whiteboard/WbRichText'
 import { usePhone } from '../composables/usePhone'
-import AiBadge from '../components/AiBadge.vue'
 import WbCard from '../components/whiteboard/WbCard.vue'
 import WbTrashPanel from '../components/whiteboard/WbTrashPanel.vue'
 import WbConnector from '../components/whiteboard/WbConnector.vue'
+import WbMinimap from '../components/whiteboard/WbMinimap.vue'
+import WbIsland from '../components/whiteboard/WbIsland.vue'
+import WbCursors, { type RemoteCursor } from '../components/whiteboard/WbCursors.vue'
 import WbConnectorDialog from '../components/whiteboard/WbConnectorDialog.vue'
 import WbCommentsPanel from '../components/whiteboard/WbCommentsPanel.vue'
 import WbMoveDialog from '../components/whiteboard/WbMoveDialog.vue'
@@ -170,6 +183,7 @@ import {
   wheelPixels,
   wheelZoomFactor,
   zoomAt,
+  DRAG_OFFSET,
   type Activity,
   type CaptionContent,
   type Card,
@@ -335,6 +349,7 @@ async function load(keepView = false) {
     const res = await getBoard(boardKey.value, ctrl.signal)
     board.value = res.board
     canWrite.value = res.can_write
+    if (!keepView) startMount()
     cards.value = res.board.cards
     connectors.value = res.board.connectors ?? []
     lastSeq = res.board.seq
@@ -504,6 +519,11 @@ onMounted(() => document.addEventListener('pointerdown', onDocPointer))
 
 const canvas = ref<HTMLElement | null>(null)
 const view = ref<Viewport>({ x: 48, y: 48, zoom: 1 })
+// Revisi 80 O3: template dan computed yang dirender hanya membaca zoom. Geser (x, y) tidak boleh me-render ulang
+// halaman; transform dunia dan posisi grid ditulis langsung ke elemen di bawah. computed tidak memicu ulang bila
+// nilainya sama, jadi geser tanpa zoom tidak menyentuh pembacanya.
+const zoom = computed(() => view.value.zoom)
+const viewOf = () => view.value
 const size = ref({ w: 0, h: 0 })
 let ro: ResizeObserver | null = null
 
@@ -541,23 +561,41 @@ function fit() {
 function zoomBy(factor: number) {
   view.value = zoomAt(view.value, size.value.w / 2, size.value.h / 2, view.value.zoom * factor)
 }
-const zoomPercent = computed(() => Math.round(view.value.zoom * 100))
+const zoomPercent = computed(() => Math.round(zoom.value * 100))
 
-const worldStyle = computed(() => ({
-  transform: `translate(${view.value.x}px, ${view.value.y}px) scale(${view.value.zoom})`,
-}))
+const world = ref<HTMLElement | null>(null)
+const gridEl = ref<HTMLElement | null>(null)
 const gridOn = ref(true)
 // Snap terpisah dari grid sejak revisi 50 (menu klik kanan punya keduanya).
 const snapOn = ref(true)
 // Revisi 76 D9: titik tiap 48 px dan disembunyikan di bawah zoom 50%, supaya papan yang diperkecil tidak berbintik.
 // Snap tetap 8 px (GRID).
-const gridShown = computed(() => gridOn.value && view.value.zoom >= 0.5)
-const gridStyle = computed(() => {
-  const step = GRID * 6 * view.value.zoom
-  return gridShown.value
-    ? { backgroundSize: `${step}px ${step}px`, backgroundPosition: `${view.value.x}px ${view.value.y}px` }
-    : {}
-})
+const gridShown = computed(() => gridOn.value && zoom.value >= 0.5)
+// Selama tampilan bergerak dunia jadi layer komposit sendiri, jadi geser dan zoom dikerjakan compositor tanpa paint
+// ulang 500 kartu (trace O3: Layerize 1,4 detik dalam 6 detik gestur). Dilepas 200 ms setelah diam supaya teks
+// di-raster ulang tajam di zoom baru; will-change permanen membuat teks buram setelah zoom.
+let stillTimer = 0
+onBeforeUnmount(() => window.clearTimeout(stillTimer))
+watchEffect(
+  () => {
+    const v = view.value
+    const w = world.value
+    if (w) {
+      w.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.zoom})`
+      w.style.willChange = 'transform'
+      window.clearTimeout(stillTimer)
+      stillTimer = window.setTimeout(() => (w.style.willChange = ''), 200)
+    }
+    const g = gridEl.value
+    if (!g) return
+    const step = GRID * 6 * v.zoom
+    const mod = (n: number) => ((n % step) + step) % step
+    g.style.inset = `${-step}px 0 0 ${-step}px`
+    g.style.backgroundSize = `${step}px ${step}px`
+    g.style.transform = `translate(${mod(v.x)}px, ${mod(v.y)}px)`
+  },
+  { flush: 'post' },
+)
 
 function centerWorld() {
   return toWorld(view.value, size.value.w / 2, size.value.h / 2)
@@ -581,6 +619,12 @@ function reveal(stored: Card) {
 
 const selected = ref<Set<string>>(new Set())
 const focusedId = ref<string | null>(null)
+// Revisi 80 O3: handler tetap, bukan `focusedId = c.id` inline. focus bukan emit kartu, jadi fungsi inline yang baru
+// di setiap render dianggap attr berubah dan memaksa 500 kartu render ulang di setiap gerakan seret atau geser.
+function onCardFocus(e: FocusEvent) {
+  const id = (e.currentTarget as HTMLElement).dataset.card
+  if (id) focusedId.value = id
+}
 const editingId = ref<string | null>(null)
 
 function select(ids: string[]) {
@@ -594,8 +638,18 @@ const remoteMoves = shallowRef<Map<string, { x: number; y: number; w: number; h:
 
 // Culling: hanya kartu di area terlihat plus satu layar margin yang di-mount. Kartu terpilih, terfokus, dan yang
 // sedang diedit selalu ikut, supaya fokus keyboard dan editor tidak hilang saat kanvas digeser.
+// Area culling dibulatkan ke seperempat layar, supaya geser kecil tidak menghitung ulang daftar kartu. Margin satu
+// layar di visibleWorld jauh lebih besar dari galat pembulatan itu.
+const cullKey = computed(() => {
+  const qw = (size.value.w || 1) / 4
+  const qh = (size.value.h || 1) / 4
+  return `${Math.round(view.value.x / qw)},${Math.round(view.value.y / qh)},${view.value.zoom}`
+})
 const rendered = computed(() => {
-  const area = visibleWorld(view.value, size.value.w || 1, size.value.h || 1)
+  const [qx, qy, z] = cullKey.value.split(',').map(Number) as [number, number, number]
+  const w = size.value.w || 1
+  const h = size.value.h || 1
+  const area = visibleWorld({ x: (qx * w) / 4, y: (qy * h) / 4, zoom: z }, w, h)
   const keep = new Set([...selected.value, focusedId.value, editingId.value])
   const moves = remoteMoves.value
   const list = shownCards.value.map((c) => {
@@ -608,12 +662,50 @@ const rendered = computed(() => {
   // ikut isi (revisi 57d3), dan node DOM yang berpindah urutan kehilangan fokus editornya.
   const ed = editingId.value
   const at = ed ? editBefore.get(ed) : undefined
-  if (!at) return readingOrder(shown)
+  const cap = mountCap.value
+  const capped = (cs: Card[]) => (cap === Infinity ? cs : cs.filter((c, i) => i < cap || keep.has(c.id)))
+  if (!at) return capped(readingOrder(shown))
   const real = new Map(shown.map((c) => [c.id, c]))
-  return readingOrder(shown.map((c) => (c.id === ed ? { ...c, x: at.x, y: at.y } : c))).map((c) =>
-    real.get(c.id)!,
+  return capped(
+    readingOrder(shown.map((c) => (c.id === ed ? { ...c, x: at.x, y: at.y } : c))).map((c) =>
+      real.get(c.id)!,
+    ),
   )
 })
+
+// Revisi 80 O3: setelah papan dimuat kartu di-mount bertahap saat browser diam, urut baca dari atas, supaya 500 kartu
+// tidak memblokir main thread sekaligus (ponsel: long task 0,9 detik). Langkah membesar selama di bawah anggaran,
+// karena sebagian biayanya tetap per langkah (pola yang sama dengan papan Task).
+const MOUNT_FIRST = 40
+const MOUNT_BUDGET_MS = 40
+const mountCap = ref(Infinity)
+let mountHandle = 0
+let mountStep = 20
+const hasIdle = 'requestIdleCallback' in window
+const onIdle = (cb: () => void) =>
+  hasIdle ? requestIdleCallback(cb, { timeout: 200 }) : window.setTimeout(cb, 16)
+const cancelIdle = (h: number) => (hasIdle ? cancelIdleCallback(h) : window.clearTimeout(h))
+function mountMore() {
+  mountHandle = onIdle(async () => {
+    const t0 = performance.now()
+    const next = mountCap.value + mountStep
+    mountCap.value = next >= shownCards.value.length ? Infinity : next
+    await nextTick()
+    const dt = performance.now() - t0
+    // Tidak turun di bawah 20: ponsel 4x mengukur ~30 ms per langkah baik 4 maupun 20 kartu (patch kartu yang sudah
+    // ada), jadi langkah kecil hanya menambah jumlah langkah (mount penuh 9 detik).
+    if (dt < MOUNT_BUDGET_MS * 0.6) mountStep = Math.ceil(mountStep * 1.5)
+    else if (dt > MOUNT_BUDGET_MS) mountStep = Math.max(20, Math.floor(mountStep * 0.6))
+    if (mountCap.value !== Infinity) mountMore()
+  })
+}
+function startMount() {
+  cancelIdle(mountHandle)
+  mountStep = 20
+  mountCap.value = MOUNT_FIRST
+  mountMore()
+}
+onBeforeUnmount(() => cancelIdle(mountHandle))
 const ordered = computed(() => readingOrder(shownCards.value.filter((c) => !mind.value.hidden.has(c.id))))
 
 // Kartu ikut bergeser saat diseret bila kartu itu sendiri atau kolomnya terpilih, atau ia anggota wadah yang
@@ -1290,29 +1382,14 @@ function onCanvasPointerMove(e: PointerEvent) {
   send({ t: 'cursor', x: Math.round(w.x), y: Math.round(w.y) })
 }
 
-const cursorList = computed(() => {
-  const v = view.value
+const cursorList = computed<RemoteCursor[]>(() => {
   const now = Date.now()
   return Object.entries(cursors.value)
     .filter(
       ([, c]) =>
         c.user !== myId.value && now - c.at < 10000 && !people.value.find((p) => p.id === c.user)?.idle,
     )
-    .map(([key, c]) => {
-      const sx = c.x * v.zoom + v.x
-      const sy = c.y * v.zoom + v.y
-      // Perkiraan lebar label (teks xs sekitar 7 px per huruf plus padding); cukup untuk memilih sisi.
-      const labelW = c.name.length * 7.5 + 32
-      return {
-        key,
-        name: c.name,
-        user: c.user,
-        color: c.color,
-        flipX: sx + 20 + labelW > size.value.w,
-        flipY: sy + 30 > size.value.h,
-        style: { transform: `translate(${sx}px, ${sy}px)` },
-      }
-    })
+    .map(([key, c]) => ({ key, name: c.name, user: c.user, color: c.color, x: c.x, y: c.y }))
 })
 // Kursor dan gerakan seret yang berhenti dibersihkan berkala; kartu orang yang putus di tengah seret kembali ke
 // posisi tersimpan setelah 3 detik.
@@ -4495,14 +4572,14 @@ const quickSource = computed(() => {
 const quickAdds = computed(() => {
   const c = quickSource.value
   if (!c || connectDraft.value) return []
-  const s = 44 / view.value.zoom
-  const off = QUICK_OFFSET / view.value.zoom
+  const s = 44 / zoom.value
+  const off = QUICK_OFFSET / zoom.value
   const at: Record<Dir, Pt> = {
     right: { x: c.x + c.w + off, y: c.y + c.h / 2 },
     down: { x: c.x + c.w / 2, y: c.y + c.h + off },
     left: { x: c.x - off, y: c.y + c.h / 2 },
     // Pegangan putar ada 100 px di atas bentuk, jadi tombol atas 150 px, di luar area sentuhnya.
-    up: { x: c.x + c.w / 2, y: c.y - (QUICK_OFFSET + 50) / view.value.zoom },
+    up: { x: c.x + c.w / 2, y: c.y - (QUICK_OFFSET + 50) / zoom.value },
   }
   // Tombol yang menimpa kartu lain tidak ditampilkan, supaya tidak menghalangi klik ke kartu itu; arah itu tetap bisa
   // lewat Ctrl+Enter atau menu, dan letak bentuk barunya menghindari kartu.
@@ -4601,7 +4678,7 @@ const portHandles = computed(() => {
   const rot = rotations.value.get(id) ?? 0
   // Pegangan port 48 px layar di luar tepi, searah port: di tepi kartu ada pegangan ubah ukuran 44 px yang sama
   // letaknya, dan klik di sana harus mengubah ukuran, bukan menarik garis. Garis tetap menempel di port aslinya.
-  const out = PORT_OFFSET / view.value.zoom
+  const out = PORT_OFFSET / zoom.value
   return portsFor(card.kind === 'shape').map((port) => {
     const { p, dir } = portPoint(b, port as Exclude<Port, 'auto'>, rot, insetOf(id, b))
     return { card: id, port, p, h: { x: p.x + dir.x * out, y: p.y + dir.y * out } }
@@ -4939,17 +5016,17 @@ const mindSideOf = (id: string) =>
 // akan menutupi cabangnya; di kedua keadaan itu lipat lewat menu klik kanan.
 const mindFolds = computed(() => {
   if (!canWrite.value) return []
-  const s = 44 / view.value.zoom
+  const s = 44 / zoom.value
   return rendered.value.flatMap((c) => {
     const kids = mind.value.byId.has(c.id) ? mindKidsOf(c.id) : 0
-    if (!kids || editingId.value === c.id || c.h * view.value.zoom < 44) return []
+    if (!kids || editingId.value === c.id || c.h * zoom.value < 44) return []
     const sc = c.content as ShapeContent
     // Revisi 76 D9: tombol lipat hanya tampil saat node dipilih (juga di ponsel, tanpa hover); "+n" cabang terlipat
     // tetap terlihat karena itu keadaan. Saat terpilih tombolnya digeser keluar dari pegangan port di tepi node.
     const sel = selected.value.has(c.id)
     if (!sc.folded && !sel) return []
     // Pegangan port berpusat PORT_OFFSET dari tepi dengan area sentuh 22 px; tombol 44 px diletakkan sesudahnya.
-    const out = sel ? (PORT_OFFSET + 22 + 26) / view.value.zoom : 0
+    const out = sel ? (PORT_OFFSET + 22 + 26) / zoom.value : 0
     const x = mindSideOf(c.id) === 'left' ? c.x - out : c.x + c.w + out
     return [
       {
@@ -5304,34 +5381,6 @@ function goParent() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Minimap: persegi per kartu dan bingkai layar, klik memindah tampilan ke titik itu.
-
-const MINI_W = 160
-const MINI_H = 100
-const minimap = computed(() => {
-  if (shownCards.value.length === 0 || size.value.w === 0) return null
-  const v = view.value
-  const tl = toWorld(v, 0, 0)
-  const screen = { x: tl.x, y: tl.y, w: size.value.w / v.zoom, h: size.value.h / v.zoom }
-  const b = bounds([...shownCards.value, screen])!
-  const scale = Math.min(MINI_W / b.w, MINI_H / b.h)
-  const map = (r: { x: number; y: number; w: number; h: number }) => ({
-    x: (r.x - b.x) * scale,
-    y: (r.y - b.y) * scale,
-    w: Math.max(1, r.w * scale),
-    h: Math.max(1, r.h * scale),
-  })
-  return { rects: shownCards.value.map((c) => ({ id: c.id, ...map(c) })), screen: map(screen), b, scale }
-})
-
-function onMinimapClick(e: MouseEvent) {
-  const m = minimap.value
-  if (!m) return
-  const r = (e.currentTarget as SVGElement).getBoundingClientRect()
-  centerOn(m.b.x + (e.clientX - r.left) / m.scale, m.b.y + (e.clientY - r.top) / m.scale)
-}
-
-// ---------------------------------------------------------------------------------------------------------------
 // Gestur: seret kartu, ubah ukuran, geser kanvas, kotak seleksi, pinch
 
 type Gesture =
@@ -5366,6 +5415,9 @@ let gesture: Gesture | null = null
 const touches = new Map<number, { x: number; y: number }>()
 let pinchStart: { dist: number; mid: { x: number; y: number }; view: Viewport } | null = null
 const dragOffset = ref({ dx: 0, dy: 0 })
+// Revisi 80 O3: kartu yang diseret membaca offset ini sendiri, jadi halaman tidak me-render ulang 500 kartu di
+// setiap gerakan seret.
+provide(DRAG_OFFSET, dragOffset)
 // dx dan dy dipakai pegangan kiri dan atas (W5), yang menggeser kartu sambil mengubah ukurannya.
 const resizeDelta = ref({ dx: 0, dy: 0, dw: 0, dh: 0 })
 const box = ref<{ x: number; y: number; w: number; h: number } | null>(null)
@@ -6684,8 +6736,7 @@ const toolBtn =
           :aria-describedby="`${uid}-help`"
           tabindex="-1"
           class="wb-canvas absolute inset-0 touch-none overflow-hidden bg-canvas outline-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-mark"
-          :class="[gridShown ? 'wb-grid' : '', spaceHeld || panMode ? 'cursor-grab' : '']"
-          :style="gridStyle"
+          :class="spaceHeld || panMode ? 'cursor-grab' : ''"
           @pointerdown="onCanvasDown"
           @pointermove="onCanvasPointerMove"
           @keydown="onKeydown"
@@ -6696,30 +6747,38 @@ const toolBtn =
           @dragleave="fileOver = false"
           @drop="onDrop"
         >
-          <div class="wb-world absolute top-0 left-0 origin-top-left" :style="worldStyle">
-            <WbConnector
-              v-for="l in lines"
-              :key="l.id"
-              :line="l"
-              :selected="selectedConnector === l.id"
-              :zoom="view.zoom"
-              @select="onConnectorSelect"
-              @open="connectorIds = [$event]"
-            />
-            <!-- Bingkai grup terpilih (revisi 50): putus-putus di sekeliling seluruh anggotanya. -->
-            <div
-              v-for="(f, i) in groupFrames"
-              :key="`grup-${i}`"
-              aria-hidden="true"
-              class="wb-group-frame pointer-events-none absolute top-0 left-0"
-              :style="{
-                transform: `translate(${f.x}px, ${f.y}px)`,
-                width: `${f.w}px`,
-                height: `${f.h}px`,
-                '--wb-ring': `${2 / view.zoom}px`,
-              }"
-              data-testid="wb-group-frame"
-            />
+          <div
+            v-if="gridShown"
+            ref="gridEl"
+            aria-hidden="true"
+            class="wb-grid pointer-events-none absolute"
+          />
+          <div ref="world" class="wb-world absolute top-0 left-0 origin-top-left">
+            <WbIsland>
+              <WbConnector
+                v-for="l in lines"
+                :key="l.id"
+                :line="l"
+                :selected="selectedConnector === l.id"
+                :zoom="zoom"
+                @select="onConnectorSelect"
+                @open="connectorIds = [$event]"
+              />
+              <!-- Bingkai grup terpilih (revisi 50): putus-putus di sekeliling seluruh anggotanya. -->
+              <div
+                v-for="(f, i) in groupFrames"
+                :key="`grup-${i}`"
+                aria-hidden="true"
+                class="wb-group-frame pointer-events-none absolute top-0 left-0"
+                :style="{
+                  transform: `translate(${f.x}px, ${f.y}px)`,
+                  width: `${f.w}px`,
+                  height: `${f.h}px`,
+                  '--wb-ring': `${2 / zoom}px`,
+                }"
+                data-testid="wb-group-frame"
+              />
+            </WbIsland>
             <template v-for="c in rendered" :key="c.id">
               <WbInk
                 v-if="c.kind === 'drawing'"
@@ -6727,12 +6786,13 @@ const toolBtn =
                 :card="c"
                 :selected="selected.has(c.id)"
                 :focusable="rovingId === c.id"
-                :zoom="view.zoom"
-                :dx="dragged(c) ? dragOffset.dx : 0"
-                :dy="dragged(c) ? dragOffset.dy : 0"
+                :zoom="zoom"
+                :dragged="dragged(c)"
+                :dx="0"
+                :dy="0"
                 :pen="penOn"
                 :remote="remoteFor(c.id)"
-                @focus="focusedId = c.id"
+                @focus="onCardFocus"
                 @grab="onCardGrab(c, $event)"
               />
               <WbCard
@@ -6748,9 +6808,10 @@ const toolBtn =
                 :editing="editingId === c.id"
                 :can-write="canWrite"
                 :focusable="rovingId === c.id"
-                :zoom="view.zoom"
-                :dx="(dragged(c) ? dragOffset.dx : 0) + (gestureResizeId === c.id ? resizeDelta.dx : 0)"
-                :dy="(dragged(c) ? dragOffset.dy : 0) + (gestureResizeId === c.id ? resizeDelta.dy : 0)"
+                :zoom="zoom"
+                :dragged="dragged(c)"
+                :dx="gestureResizeId === c.id ? resizeDelta.dx : 0"
+                :dy="gestureResizeId === c.id ? resizeDelta.dy : 0"
                 :dw="gestureResizeId === c.id ? resizeDelta.dw : 0"
                 :lifted="lifting && dragged(c)"
                 :dh="gestureResizeId === c.id ? resizeDelta.dh : 0"
@@ -6760,7 +6821,7 @@ const toolBtn =
                 :readonly-by="readonlyFor?.id === c.id ? readonlyFor.name : null"
                 :panning="imagePan === c.id"
                 :aria-describedby="mindHint && selected.has(c.id) ? 'wb-mind-hint' : undefined"
-                @focus="focusedId = c.id"
+                @focus="onCardFocus"
                 @grab="onCardGrab(c, $event)"
                 @resize="(e: PointerEvent, h?: Handle) => onResizeStart(c, e, h)"
                 @rotate="onRotateStart(c, $event)"
@@ -6857,18 +6918,20 @@ const toolBtn =
                 </svg>
               </span>
             </button>
-            <WbDiagramHandles
-              v-if="portHandles.length || selectedStops || tempLine"
-              :zoom="view.zoom"
-              :ports="portHandles"
-              :stops="selectedStops"
-              :no-insert="selectedIsMessage"
-              :temp="tempLine"
-              @port="onPortDown"
-              @bend="(i: number, e: PointerEvent) => onBendDown(i, false, e)"
-              @insert="(i: number, e: PointerEvent) => onBendDown(i, true, e)"
-              @unbend="onUnbend"
-            />
+            <WbIsland>
+              <WbDiagramHandles
+                v-if="portHandles.length || selectedStops || tempLine"
+                :zoom="zoom"
+                :ports="portHandles"
+                :stops="selectedStops"
+                :no-insert="selectedIsMessage"
+                :temp="tempLine"
+                @port="onPortDown"
+                @bend="(i: number, e: PointerEvent) => onBendDown(i, false, e)"
+                @insert="(i: number, e: PointerEvent) => onBendDown(i, true, e)"
+                @unbend="onUnbend"
+              />
+            </WbIsland>
             <!-- Goresan yang sedang digambar (sendiri dan orang lain) dan yang belum dijawab server. -->
             <svg
               v-if="inkLayer.length"
@@ -6891,41 +6954,43 @@ const toolBtn =
             </svg>
             <!-- Panduan seret (revisi 76 D9): garis sejajar dan jarak ke tetangga terdekat, tebal 1 px layar. Hanya
                  penanda visual; letak akhirnya diumumkan lewat live region seperti seret biasa. -->
-            <template v-if="guides">
-              <div
-                v-for="(l, i) in guides.lines"
-                :key="`sejajar-${i}`"
-                aria-hidden="true"
-                class="pointer-events-none absolute top-0 left-0 z-[1000000002] bg-mark"
-                data-testid="wb-guide-line"
-                :style="{
-                  transform: `translate(${l.x1}px, ${l.y1}px)`,
-                  width: `${Math.max(l.x2 - l.x1, 1 / view.zoom)}px`,
-                  height: `${Math.max(l.y2 - l.y1, 1 / view.zoom)}px`,
-                }"
-              />
-              <template v-for="(g, i) in guides.gaps" :key="`jarak-${i}`">
+            <WbIsland>
+              <template v-if="guides">
                 <div
+                  v-for="(l, i) in guides.lines"
+                  :key="`sejajar-${i}`"
                   aria-hidden="true"
-                  class="pointer-events-none absolute top-0 left-0 z-[1000000002] bg-ink-muted"
+                  class="pointer-events-none absolute top-0 left-0 z-[1000000002] bg-mark"
+                  data-testid="wb-guide-line"
                   :style="{
-                    transform: `translate(${g.x1}px, ${g.y1}px)`,
-                    width: `${Math.max(g.x2 - g.x1, 1 / view.zoom)}px`,
-                    height: `${Math.max(g.y2 - g.y1, 1 / view.zoom)}px`,
+                    transform: `translate(${l.x1}px, ${l.y1}px)`,
+                    width: `${Math.max(l.x2 - l.x1, 1 / zoom)}px`,
+                    height: `${Math.max(l.y2 - l.y1, 1 / zoom)}px`,
                   }"
                 />
-                <span
-                  aria-hidden="true"
-                  class="pointer-events-none absolute top-0 left-0 z-[1000000002] rounded-chip border border-line bg-surface px-1 text-xs whitespace-nowrap text-ink"
-                  data-testid="wb-guide-gap"
-                  :style="{
-                    transform: `translate(${(g.x1 + g.x2) / 2}px, ${(g.y1 + g.y2) / 2}px) scale(${1 / view.zoom}) translate(-50%, -50%)`,
-                    transformOrigin: '0 0',
-                  }"
-                  >{{ g.gap }} px</span
-                >
+                <template v-for="(g, i) in guides.gaps" :key="`jarak-${i}`">
+                  <div
+                    aria-hidden="true"
+                    class="pointer-events-none absolute top-0 left-0 z-[1000000002] bg-ink-muted"
+                    :style="{
+                      transform: `translate(${g.x1}px, ${g.y1}px)`,
+                      width: `${Math.max(g.x2 - g.x1, 1 / zoom)}px`,
+                      height: `${Math.max(g.y2 - g.y1, 1 / zoom)}px`,
+                    }"
+                  />
+                  <span
+                    aria-hidden="true"
+                    class="pointer-events-none absolute top-0 left-0 z-[1000000002] rounded-chip border border-line bg-surface px-1 text-xs whitespace-nowrap text-ink"
+                    data-testid="wb-guide-gap"
+                    :style="{
+                      transform: `translate(${(g.x1 + g.x2) / 2}px, ${(g.y1 + g.y2) / 2}px) scale(${1 / zoom}) translate(-50%, -50%)`,
+                      transformOrigin: '0 0',
+                    }"
+                    >{{ g.gap }} px</span
+                  >
+                </template>
               </template>
-            </template>
+            </WbIsland>
           </div>
           <!-- Mode pena: lapisan penangkap penunjuk di atas semua kartu. -->
           <div
@@ -6938,27 +7003,7 @@ const toolBtn =
             @pointerup="onPenUp"
             @pointercancel="onPenUp"
           />
-          <div
-            v-for="cur in cursorList"
-            :key="cur.key"
-            aria-hidden="true"
-            class="pointer-events-none absolute top-0 left-0 z-10 flex items-start"
-            :style="cur.style"
-            :data-collab="cur.color"
-            data-testid="wb-cursor"
-          >
-            <svg viewBox="0 0 16 16" class="wb-cursor-arrow size-4"><path d="M1 1l5 14 2-6 6-2z" /></svg>
-            <!-- Di dekat tepi kanan label pindah ke kiri panah, di dekat tepi bawah naik ke atasnya, supaya tidak
-                 terpotong kanvas. -->
-            <span
-              class="wb-remote-label absolute rounded-chip px-1.5 py-0.5 text-xs font-medium whitespace-nowrap"
-              :class="[cur.flipX ? 'right-5' : 'left-5', cur.flipY ? 'bottom-1' : 'top-0']"
-            >
-              {{ cur.name }}
-              <!-- Revisi 60: kursor agen AI cocom. -->
-              <AiBadge :user-id="cur.user" class="ml-1" />
-            </span>
-          </div>
+          <WbCursors :cursors="cursorList" :size="size" :view-of="viewOf" />
           <div
             v-if="box"
             aria-hidden="true"
@@ -7136,32 +7181,14 @@ const toolBtn =
           Terputus, menyambung ulang. Perubahan disimpan saat tersambung lagi.
         </p>
 
-        <!-- Minimap (mulai 768 px): dekoratif untuk pembaca layar; navigasi aksesibel lewat panah dan Pas ke layar. -->
-        <svg
-          v-if="state === 'ok' && minimap && !listMode"
-          aria-hidden="true"
-          :width="MINI_W"
-          :height="MINI_H"
-          class="absolute right-2 bottom-16 z-20 hidden cursor-pointer rounded-card border border-line bg-surface md:block"
-          @click="onMinimapClick"
-        >
-          <rect
-            v-for="r in minimap.rects"
-            :key="r.id"
-            :x="r.x"
-            :y="r.y"
-            :width="r.w"
-            :height="r.h"
-            class="wb-mini-card"
-          />
-          <rect
-            :x="minimap.screen.x"
-            :y="minimap.screen.y"
-            :width="minimap.screen.w"
-            :height="minimap.screen.h"
-            class="wb-mini-screen"
-          />
-        </svg>
+        <!-- Minimap mulai 768 px: persegi per kartu dan bingkai layar, klik memindah tampilan ke titik itu. -->
+        <WbMinimap
+          v-if="state === 'ok' && !listMode && !phone"
+          :cards="shownCards"
+          :size="size"
+          :view-of="viewOf"
+          @go="centerOn"
+        />
 
         <WbListView
           v-if="state === 'ok' && listMode"

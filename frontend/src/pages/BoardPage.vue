@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import LoadingSkeleton from '../components/LoadingSkeleton.vue'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { toArchiveRouteQuery } from '../utils/archiveQuery'
 import KeywordSearch from '../components/KeywordSearch.vue'
@@ -158,7 +158,8 @@ function clearFilters() {
   })
 }
 
-const board = ref<Board | null>(null)
+// shallowRef: papan selalu diganti utuh setiap muat, jadi ribuan kartu tidak perlu dibungkus proxy reaktif.
+const board = shallowRef<Board | null>(null)
 const loadState = ref<'loading' | 'ready' | 'error'>('loading')
 const loadError = ref('')
 // Revisi 68: divisi lain tanpa izin (403 no_access) menampilkan keadaan terkunci, bukan galat.
@@ -184,6 +185,77 @@ const columns = computed(() => {
   })
 })
 
+// Revisi 80 O2: 1.400 kartu sekaligus memblokir main thread lebih dari 1 detik (docs/optimasi.md temuan 1). Kartu
+// dirender bertahap saat browser diam sampai semua ada di DOM, jadi hasil akhirnya sama dengan sebelumnya.
+const FIRST_CARDS = 24
+// Anggaran script per langkah. Layout dan paint menyusul di task yang sama, jadi dibuat di bawah batas long task 50 ms.
+const STEP_BUDGET_MS = 40
+const shownCards = ref(Infinity)
+let fillHandle = 0
+let step = 8
+const hasIdle = 'requestIdleCallback' in window
+// timeout: pengisian tetap maju walaupun browser tidak pernah benar-benar diam.
+const onIdle = (cb: () => void) =>
+  hasIdle ? requestIdleCallback(cb, { timeout: 200 }) : window.setTimeout(cb, 16)
+const cancelIdle = (h: number) => (hasIdle ? cancelIdleCallback(h) : window.clearTimeout(h))
+function fillStep() {
+  fillHandle = onIdle(async () => {
+    const longest = Math.max(0, ...columns.value.map((c) => c.tasks.length))
+    const next = shownCards.value + step
+    const t0 = performance.now()
+    shownCards.value = next >= longest ? Infinity : next
+    await nextTick()
+    // Sebagian besar biaya langkah adalah render ulang halaman, bukan jumlah kartunya, jadi langkah dibesarkan
+    // selama masih jauh di bawah anggaran dan dikecilkan kalau melewatinya.
+    const dt = performance.now() - t0
+    if (dt < STEP_BUDGET_MS * 0.6) step = Math.ceil(step * 1.5)
+    else if (dt > STEP_BUDGET_MS) step = Math.max(2, Math.floor(step * 0.6))
+    if (shownCards.value !== Infinity) fillStep()
+  })
+}
+function startFill() {
+  cancelIdle(fillHandle)
+  step = 8
+  shownCards.value = FIRST_CARDS
+  fillStep()
+}
+onBeforeUnmount(() => cancelIdle(fillHandle))
+
+// Di bawah @2xl kontainer (42rem) hanya kolom aktif yang tampil. Kolom lain tidak dirender sama sekali; sebelumnya
+// dirender lengkap lalu disembunyikan dengan CSS.
+const colsEl = ref<HTMLElement | null>(null)
+const wide = ref(true)
+const ro = new ResizeObserver(([e]) => {
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+  if (e) wide.value = e.contentRect.width >= 42 * rem
+})
+watch(colsEl, (el) => {
+  ro.disconnect()
+  if (el) ro.observe(el)
+})
+onBeforeUnmount(() => ro.disconnect())
+
+function cardsOf(col: { status: TaskStatus; tasks: BoardTask[] }): BoardTask[] {
+  if (!wide.value && col.status !== activeColumn.value) return []
+  return shownCards.value === Infinity ? col.tasks : col.tasks.slice(0, shownCards.value)
+}
+
+// Kartu yang pindah kolom atau baru muncul saat muat ulang diam-diam mendapat animasi masuk (.card-arrive).
+const arriving = ref(new Set<string>())
+let arriveTimer = 0
+function markArrivals(prev: Board | null, next: Board) {
+  if (!prev) return
+  const where = new Map<string, string>()
+  for (const c of prev.columns) for (const t of c.tasks) where.set(t.id, c.status)
+  const ids = new Set<string>()
+  for (const c of next.columns) for (const t of c.tasks) if (where.get(t.id) !== c.status) ids.add(t.id)
+  if (!ids.size) return
+  arriving.value = ids
+  window.clearTimeout(arriveTimer)
+  arriveTimer = window.setTimeout(() => (arriving.value = new Set()), 300)
+}
+onBeforeUnmount(() => window.clearTimeout(arriveTimer))
+
 function messageOf(err: unknown): string {
   return err instanceof ApiError ? err.message : 'Terjadi kesalahan yang tidak terduga. Coba lagi.'
 }
@@ -200,7 +272,7 @@ async function load(quiet = false) {
   // Angka kartu profil tidak bergantung pada filter, jadi hanya dimuat ulang setelah aksi, bukan tiap filter berubah.
   if (quiet) void loadCounts()
   try {
-    board.value = await getBoard(
+    const b = await getBoard(
       {
         ...query.value,
         borrowed: undefined,
@@ -209,6 +281,10 @@ async function load(quiet = false) {
       },
       c.signal,
     )
+    // Muat ulang diam-diam (setelah aksi atau event realtime) tidak mengulang pengisian bertahap.
+    if (!quiet) startFill()
+    else markArrivals(board.value, b)
+    board.value = b
     loadState.value = 'ready'
     locked.value = null
   } catch (err) {
@@ -513,6 +589,7 @@ watch(board, (b) => {
 })
 
 function chooseColumn(status: TaskStatus) {
+  if (status !== activeColumn.value && !wide.value) startFill()
   activeColumn.value = status
   columnChosen = true
 }
@@ -812,7 +889,7 @@ const buttonSecondary =
           </p>
 
           <!-- Container query, bukan breakpoint layar: lebar papan bergantung pada sidebar AppShell, bukan lebar jendela. -->
-          <div class="@container mt-6">
+          <div ref="colsEl" class="@container mt-6">
             <!-- Di ponsel tab status menempel di atas saat menggulir, supaya pindah status tidak perlu kembali ke atas. -->
             <div
               class="grid grid-cols-4 gap-1 @2xl:hidden max-md:sticky max-md:top-0 max-md:z-10 max-md:-mx-4 max-md:bg-canvas max-md:px-4 max-md:py-2"
@@ -865,23 +942,26 @@ const buttonSecondary =
                 <p v-if="col.status === 'completed'" class="px-1 pb-2 text-sm text-ink-muted">
                   Hanya yang selesai {{ board.completed_days }} hari terakhir.
                 </p>
-                <!-- Kartu yang masuk kolom (mis. setelah dipindah) muncul dengan transisi singkat sebagai umpan balik. -->
-                <TransitionGroup v-if="col.tasks.length" tag="ul" name="card" class="space-y-2">
+                <!-- Kartu yang masuk kolom (mis. setelah dipindah) muncul dengan animasi singkat sebagai umpan balik.
+                     Revisi 80 O2: animasi CSS per kartu, bukan TransitionGroup, yang membaca posisi semua kartu di
+                     setiap render. -->
+                <ul v-if="col.tasks.length" class="space-y-2">
                   <li
-                    v-for="t in col.tasks"
+                    v-for="t in cardsOf(col)"
                     :key="t.id"
                     :draggable="t.move_to.length > 0"
-                    class="rounded-card"
+                    class="board-card rounded-card"
                     :class="[
                       t.move_to.length ? 'cursor-grab' : '',
                       lifting === t.id ? 'rotate-1 shadow-drag' : dragging?.id === t.id ? 'opacity-40' : '',
+                      arriving.has(t.id) ? 'card-arrive' : '',
                     ]"
                     @dragstart="onDragStart($event, t)"
                     @dragend="onDragEnd"
                   >
                     <TaskCard :task="t" @open="detailId = $event" @move="openMove" />
                   </li>
-                </TransitionGroup>
+                </ul>
                 <p v-else class="px-1 py-4 text-center text-sm text-ink-muted">Tidak ada task.</p>
                 <p
                   v-if="col.status === 'completed' && col.count > col.tasks.length"

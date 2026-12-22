@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { cardLabel, type Card, type DrawingContent, type Stroke } from '../../utils/whiteboard'
+import { computed, inject, ref } from 'vue'
+import { cardLabel, DRAG_OFFSET, type Card, type DrawingContent, type Stroke } from '../../utils/whiteboard'
 import { inkColor } from './wbColors'
 
 // Objek gambar bebas (revisi A): goresan tanpa bingkai dan tanpa latar, di atas kartu. Elemennya tidak menangkap
@@ -13,10 +13,16 @@ const props = defineProps<{
   zoom: number
   dx: number
   dy: number
+  // Ikut offset seret halaman (DRAG_OFFSET).
+  dragged?: boolean
   // Mode pena: garis tidak menangkap penunjuk, supaya pena bisa mencoret di atas gambar lain.
   pen: boolean
   remote?: { color: number; label: string; strong: boolean } | null
 }>()
+const drag = inject(DRAG_OFFSET, null)
+const ox = computed(() => (props.dragged && drag ? drag.value.dx : 0))
+const oy = computed(() => (props.dragged && drag ? drag.value.dy : 0))
+
 const emit = defineEmits<{ grab: [e: PointerEvent] }>()
 
 const root = ref<HTMLElement | null>(null)
@@ -24,7 +30,7 @@ defineExpose({ el: root })
 
 const strokes = computed(() => (props.card.content as DrawingContent).strokes)
 const style = computed(() => ({
-  transform: `translate(${props.card.x + props.dx}px, ${props.card.y + props.dy}px)`,
+  transform: `translate(${props.card.x + props.dx + ox.value}px, ${props.card.y + props.dy + oy.value}px)`,
   width: `${props.card.w}px`,
   height: `${props.card.h}px`,
   '--wb-ring': `${2 / props.zoom}px`,

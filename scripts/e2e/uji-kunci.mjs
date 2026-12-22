@@ -90,7 +90,8 @@ try {
 
     // G hanya grid, Shift+G hanya snap.
     const states = async () => {
-      const grid = await p.locator(".wb-canvas").evaluate((el) => el.classList.contains("wb-grid"));
+      // Revisi 80 O3: titik grid lapisan sendiri di dalam kanvas.
+      const grid = await p.locator(".wb-canvas").evaluate((el) => !!el.querySelector(":scope > .wb-grid"));
       const cb = await p.locator(".wb-canvas").boundingBox();
       await p.mouse.click(cb.x + cb.width - 30, cb.y + 80, { button: "right" });
       await p.getByTestId("wb-menu").first().waitFor({ timeout: 5000 });

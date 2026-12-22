@@ -146,6 +146,28 @@ func (s *Service) Board(ctx context.Context, f BoardFilter, now time.Time) ([]Bo
 	return cols, nil
 }
 
+// Counts menghitung kartu per kolom dengan aturan Board (Completed dipotong CompletedLimit) tanpa memuat PIC dan
+// label, yang hanya dibutuhkan kartu (revisi 80 O1: angka Task saya dulu menghitung papan lengkap).
+func (s *Service) Counts(ctx context.Context, f BoardFilter, now time.Time) (map[Status]int, error) {
+	params, err := f.params(now)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := sqlc.New(s.pool).ListBoardTasks(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	counts := make(map[Status]int, len(boardOrder))
+	for _, st := range boardOrder {
+		counts[st] = 0
+	}
+	for _, r := range rows {
+		counts[Status(r.Status)]++
+	}
+	counts[Completed] = min(counts[Completed], CompletedLimit)
+	return counts, nil
+}
+
 // sortCompleted: yang paling baru masuk Completed di atas. solved_date adalah timestamptz yang diisi now() setiap
 // kali task masuk Completed dan dikosongkan saat keluar, jadi nilainya selalu waktu perpindahan terakhir, termasuk
 // task yang pernah dikembalikan lalu Completed lagi. Seri dipecah dengan nomor task terbesar dulu.

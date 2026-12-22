@@ -116,14 +116,14 @@ func (s *Server) userAvatar(c *gin.Context) {
 // myTaskCounts memakai aturan papan scope=mine tanpa filter lain, jadi angkanya tidak ikut berubah saat filter
 // papan diganti. Completed hanya menghitung task CompletedDays hari terakhir, sama seperti kolom papan.
 func (s *Server) myTaskCounts(c *gin.Context) {
-	cols, err := s.tasks.Board(c.Request.Context(), mineFilter(task.BoardFilter{Viewer: s.taskViewer(c)}, currentUser(c).ID), time.Now())
+	byStatus, err := s.tasks.Counts(c.Request.Context(), mineFilter(task.BoardFilter{Viewer: s.taskViewer(c)}, currentUser(c).ID), time.Now())
 	if err != nil {
 		s.writeTaskError(c, err)
 		return
 	}
-	counts := make(map[string]int, len(cols))
-	for _, col := range cols {
-		counts[string(col.Status)] = len(col.Tasks)
+	counts := make(map[string]int, len(byStatus))
+	for st, n := range byStatus {
+		counts[string(st)] = n
 	}
 	c.JSON(http.StatusOK, gin.H{"counts": counts, "completed_days": task.CompletedDays})
 }
