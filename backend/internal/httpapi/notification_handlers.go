@@ -20,6 +20,7 @@ import (
 	"nvm-internal/internal/db/sqlc"
 	"nvm-internal/internal/notify"
 	"nvm-internal/internal/task"
+	"nvm-internal/internal/whiteboard"
 )
 
 // Lonceng notifikasi (revisi 64, docs/notifikasi.md bagian 4). Semua rute memakai akun yang login, tidak pernah id
@@ -50,6 +51,20 @@ type notificationItem struct {
 	Borrow *notifBorrow `json:"borrow"`
 	// CallMessage: pesan panggilan (revisi 69); null untuk jenis lain, "" bila dipanggil tanpa pesan.
 	CallMessage *string `json:"call_message"`
+	// Mention: komentar Whiteboard yang menyebut penerima (revisi 81).
+	Mention *notifMention `json:"mention"`
+}
+
+// notifMention: Hidden berarti papan tidak lagi terlihat; judul dan potongan komentar tidak dikirim. Gone berarti
+// komentar, kartu, atau papannya sudah dihapus.
+type notifMention struct {
+	BoardID    string `json:"board_id"`
+	CardID     string `json:"card_id"`
+	CommentID  string `json:"comment_id"`
+	BoardTitle string `json:"board_title"`
+	Excerpt    string `json:"excerpt"`
+	Hidden     bool   `json:"hidden"`
+	Gone       bool   `json:"gone"`
 }
 
 type notifBorrow struct {
@@ -123,6 +138,21 @@ func (s *Server) listNotifications(c *gin.Context) {
 	}
 	actor := taskActor(c)
 	sub := s.viewer(c)
+	mentioned := []int64{}
+	for _, r := range rows {
+		mentioned = append(mentioned, whiteboard.MentionIDs(r.WbCommentBody.String)...)
+	}
+	names := map[int64]string{}
+	if len(mentioned) > 0 {
+		nr, err := q.ListUserNamesByIDs(ctx, mentioned)
+		if err != nil {
+			s.internalError(c, err)
+			return
+		}
+		for _, n := range nr {
+			names[n.ID] = n.Name
+		}
+	}
 	items := make([]notificationItem, len(rows))
 	for i, r := range rows {
 		items[i] = notificationItem{
@@ -142,6 +172,18 @@ func (s *Server) listNotifications(c *gin.Context) {
 				CanDecide: r.Kind == "access_request" && r.AccessStatus.String == "pending" &&
 					access.CanApproveAccess(sub, r.AccessDivisionID.Int64),
 			}
+		}
+		if r.WbCommentID.Valid && r.WbBoardID.Valid {
+			m := &notifMention{BoardID: r.WbBoardID.String(), CardID: r.WbCardID.String(),
+				CommentID: r.WbCommentID.String(), Gone: r.WbGone,
+				Hidden: !(whiteboard.Actor{Sub: sub}).CanSeeBoard(int8Ptr(r.WbBoardDivisionID))}
+			if !m.Hidden {
+				m.BoardTitle = r.WbBoardTitle.String
+				if !m.Gone {
+					m.Excerpt = whiteboard.MentionExcerpt(r.WbCommentBody.String, names)
+				}
+			}
+			items[i].Mention = m
 		}
 		if r.BorrowID.Valid {
 			items[i].Borrow = &notifBorrow{
@@ -267,6 +309,7 @@ var notificationKinds = []string{
 	// Revisi 68. access_expiring tidak ada di sini karena memang tidak pernah dikirim sebagai push.
 	akses.NotifRequest, akses.NotifApproved, akses.NotifRejected, akses.NotifRevoked,
 	task.NotifBorrowRequest, task.NotifBorrowApproved, task.NotifBorrowRejected,
+	whiteboard.NotifMention,
 }
 
 func (s *Server) getNotificationSettings(c *gin.Context) {

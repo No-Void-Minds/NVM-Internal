@@ -26,6 +26,7 @@ const groups: { label: string; kinds: NotificationKind[] }[] = [
     label: 'PIC dari divisi lain: permintaan persetujuan dan jawabannya',
     kinds: ['borrow_request', 'borrow_approved', 'borrow_rejected'],
   },
+  { label: 'Disebut di komentar Whiteboard', kinds: ['wb_mention'] },
 ]
 
 // pushOn[i]: kelompok i dikirim ke perangkat. Disimpan ke server sebagai daftar jenis yang dimatikan.

@@ -277,6 +277,16 @@ func (s *Server) wbComments(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"comments": out, "me": currentUser(c).ID, "can_moderate": mod})
 }
 
+// wbMentionCandidates: daftar @ di kolom komentar (revisi 81). Server tetap memeriksa ulang saat komentar disimpan.
+func (s *Server) wbMentionCandidates(c *gin.Context) {
+	out, err := s.whiteboard.MentionCandidates(c.Request.Context(), s.wbActor(c), c.Param("id"))
+	if err != nil {
+		s.writeWbError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"people": out})
+}
+
 func (s *Server) wbAddComment(c *gin.Context) {
 	var in struct {
 		Body string `json:"body"`

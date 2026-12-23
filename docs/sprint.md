@@ -2046,6 +2046,32 @@ Audit operasi garis (sebelum revisi 55):
 
 **Hasil:** revisi 58 selesai, dirilis ke produksi 2026-12-01 bersama 57a sampai 57d1, commit `ac1cb3a`; migrasi produksi di versi 30, grants tidak berubah.
 
+## Revisi 81: Sebut orang di komentar Whiteboard, ajak ke tampilanku, perbaikan uji pecahan
+
+Migrasi 000046 (produksi 45 ke 46). Rilis di `docs/runbook-deploy.md`, "Daftar periksa rilis revisi 81".
+
+- [x] A1 Data: jenis notifikasi `wb_mention` dan kolom `notifications.wb_comment_id` (FK ke `wb_comments`, CASCADE). Down membuang notifikasi sebutan dan mengubah token `<@id>` di komentar jadi `@Nama` (dipotong ke 2.000 karakter). Grants tetap (tidak ada tabel baru).
+- [x] A2 Server: sebutan disimpan di body sebagai `<@id pengguna>`; `GET /api/whiteboard/boards/:id/mention-candidates`; tambah dan ubah komentar memvalidasi sebutan (`whiteboard/mention.go`); daftar komentar membawa `mentions` (nama terkini per id); notifikasi dan push `wb_mention`; jenisnya bisa dibisukan di Profil.
+- [x] A3 UI: daftar @ di kolom komentar baru dan ubah (`WbMentionInput.vue`, combobox dan listbox: panah, Enter, Escape, mouse, sentuh), nama tebal di komentar, lonceng "Papan <judul>" dengan penyebut dan potongan komentar, klik membuka papan di kartu dan komentarnya (`?kartu=&komentar=`).
+- [x] B Ajak ke tampilanku lewat WS (tanpa migrasi): `lead_start`, `lead_view` (10 per detik per koneksi), `lead_stop`, `unfollow` di hub; banner "Mengikuti <nama>" dan "N orang mengikuti tampilanmu"; menu Opsi papan (ponsel), tombol di kepala papan (layar lebar), pintasan Alt+Shift+F di daftar pintasan.
+- [x] C uji-r54b, uji-r54c, uji-r57d4 membandingkan koordinat dengan toleransi 1e-6; uji-r51 Shift+klik di titik kartu kedua yang paling atas (`elementFromPoint`).
+- Uji: `TestWbSebutanKomentar`, `TestHubAjakKeTampilan`, `TestMentionMessage`, `TestTurunNaik000046`, `scripts/e2e/uji-r81.mjs`.
+
+**Keputusan (revisi 81, 2026-12-23):**
+
+- Calon sebutan dan validasi memakai aturan lihat Whiteboard yang sama dengan `mayView` (revisi 68, 73, 78, 79): Admin manusia semua papan, anggota divisi papan, pemegang izin Whiteboard yang berlaku, Direksi dan Sekretaris untuk papan divisi direksi lain. Hub hanya Admin. Akun layanan, nonaktif, dan terhapus tidak bisa disebut (400 dengan nama orangnya).
+- Batas 20 orang berbeda per komentar; nama yang sama disebut dua kali dihitung sekali. Token ikut dihitung dalam batas 2.000 karakter.
+- Menyebut diri sendiri boleh di teks, tanpa notifikasi.
+- Mengubah komentar hanya memeriksa dan memberi notifikasi ke sebutan yang baru ditambahkan. Sebutan lama yang orangnya sudah tidak bisa melihat papan tidak menghalangi penulis mengubah komentarnya (pilihan paling aman untuk penulis; menunggu jawaban Manajer bila ingin diperiksa ulang).
+- Menghapus komentar tidak memicu apa pun. Notifikasi yang sudah terkirim tetap ada; di lonceng tampil "Komentar, kartu, atau papannya sudah dihapus." dan tidak bisa diklik.
+- Lonceng menyembunyikan judul papan dan potongan komentar bila papan tidak lagi terlihat oleh penerima ("Papan divisi lain").
+- Push tanpa nama penyebut dan tanpa isi komentar (revisi 64): judul "Disebut di komentar", isi "Kamu disebut di komentar papan <judul>".
+- Audit: Aktivitas papan `comment_added` mencatat potongan dengan `@Nama` saat ditulis dan `mentions` berisi id. Ubah dan hapus komentar tetap tidak dicatat, sama seperti komentar biasa.
+- Ajak ke tampilanku per tab: tab lain milik pengaju tidak ikut; yang membuka papan sesudah ajakan tidak otomatis mengikuti (menunggu jawaban Manajer; pilihan ini tidak memindahkan tampilan orang tanpa diminta). Akun hanya baca juga boleh mengajak. Ajakan berakhir saat pengaju menekan Selesai, keluar papan, atau putus; sambung ulang tidak memulihkannya.
+- Tampilan pengikut pindah langsung tanpa animasi untuk semua orang, karena posisi datang sampai 10 kali per detik; ini juga memenuhi reduced motion.
+- Tombol "Ajak ke tampilanku" di layar lebar ada di kepala papan karena menu Opsi papan hanya ada di ponsel.
+- uji-r51: pegangan port punya area sentuh 44 px di layar (aturan tap target), jadi pada zoom kecil bisa menutupi tengah kartu tetangga. Itu disengaja, bukan bug; ujinya yang diubah.
+
 ## Revisi 79: Admin mengelola semua akun
 
 Tanpa migrasi. Rancangan di `docs/direksi.md` bagian Revisi 79.
@@ -2674,6 +2700,7 @@ Masih terbuka: uji restart Windows di PC tim (S14-18), salinan backup ke luar VM
 | 74 | 2026-12-16 | Banner versi baru untuk PWA yang tidak pernah ditutup (`/version.json` no-store, dicek saat terlihat, pindah halaman, tiap 10 menit, tanpa muat ulang otomatis); tombol Dashboard dan `verify?app=dashboard` hanya untuk Admin manusia dan anggota manusia Commerce (Caddyfile Launcher perlu `?app=dashboard`); jalur ketuk 44 px di sel Aktivitas yang berchip tautan; ubah label dan pindah status di detail task tanpa skeleton dan fokus tetap | Revisi 74 (di atas Revisi 73) |
 | 75 | 2026-12-17 | Kolom kiri papan Task: kartu profil ringkas dengan Task saya 2x2, To Do dan Panggil satu pola kepala panel dan hanya satu terbuka, panel terbuka mengisi sisa tinggi tanpa gulir kolom di 1920x720 sampai 1920x1080, isi Panggil dirombak (cari di atas, Semua baris pertama, chip pilihan, pesan dan tombol menempel di kaki, konfirmasi dengan jam) dan dipakai juga di panel bar dan lembar ponsel | Revisi 75 (di atas Revisi 74) |
 | 76 | 2026-12-18 | Hasil sub task banyak tautan (migrasi 000043, pola Deliverable revisi 72, komponen `LinkList` bersama); detail task satu pola bagian (`SectionHead`, aksi bagian di kepala, kelola task terpisah dari pindah status); kepala kartu profil kembali seperti sebelum revisi 75 dengan ajakan jabatan; Whiteboard: kartu yang diedit bisa diseret dari tepinya, teks bebas lewat klik dua kali, bilah format menempel di kartu, seret halus dengan bayangan saat diangkat, panduan sejajar dan jarak, tombol lipat mind map hanya saat terpilih, titik latar 48 px | Revisi 76 (di atas Revisi 75) |
+| 81 | 2026-12-23 | Sebut orang (@nama) di komentar Whiteboard (migrasi 000046, notifikasi `wb_mention`, push tanpa nama, bisa dibisukan), Ajak ke tampilanku lewat WS, uji pecahan r54b, r54c, r57d4 dengan toleransi dan uji-r51 klik titik yang tidak tertutup | Revisi 81 (di atas Revisi 79) |
 | 79 | 2026-12-21 | Admin manusia mengelola semua akun termasuk Direksi, Sekretaris, dan Admin lain; minimal satu Admin manusia aktif; akun sendiri tetap tidak lewat halaman Pengguna | Revisi 79 (di atas Revisi 78) |
 | 78 | 2026-12-21 | Sekretaris dan beberapa divisi direksi (migrasi 000045): Direksi menjadi Creative Marketing, divisi direksi baru dari Pengaturan, daftar divisi yang boleh dilihat per divisi direksi (diatur Admin dan Direksi divisinya), divisi direksi saling lihat, peran Sekretaris (hak Direksi tanpa kelola Direksi dan daftar lihat), PIC task Direksi dari daftar lihat dengan label "Dari <nama> (<peran>)", jadwal Seluruh divisi hanya ke daftar | Revisi 78 (di atas Revisi 77) |
 | 77 | 2026-12-21 | Tautan Dashboard per divisi (migrasi 000044, Commerce berisi tautan Launcher): diatur Admin, Manajer divisinya, dan Direksi untuk divisi Direksi di Pengaturan; tombol Dashboard untuk semua akun manusia, tautan kosong memunculkan pemberitahuan; Admin tetap ke Launcher; `can_open_dashboard` menjadi `can_open_launcher` | Revisi 77 (di atas Revisi 76) |

@@ -12,6 +12,8 @@
 //   - Revisi 67: izin granted tanpa pendaftaran (keadaan sesudah login ulang) terdaftar otomatis dan menerima push.
 //   - Revisi 70: isi push PIC dijalankan di service worker: notifikasi tampil seperti dulu (tanpa requireInteraction),
 //     baik tab terlihat maupun tersembunyi, dan tidak ada toast panggilan.
+//   - Revisi 81: push "Disebut di komentar" tanpa nama penyebut dan isi komentar, membuka kartu dan komentarnya;
+//     tidak dikirim bila wb_mention dibisukan.
 //
 // Backend uji harus dijalankan dengan VAPID_* dan PUSH_TEST_HOSTS=127.0.0.1:9443. Sertifikat tiruan:
 //   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=127.0.0.1 \
@@ -23,7 +25,7 @@ import fs from "node:fs";
 import https from "node:https";
 import path from "node:path";
 import { chromium } from "playwright-core";
-import { api, contrastOf, layout, realLogins, session } from "./sesi.mjs";
+import { api, contrastOf, layout, realLogins, session, wbHome } from "./sesi.mjs";
 import { swClear, swPush } from "./sw-push.mjs";
 
 const BASE = process.env.E2E_BASE || "http://localhost:5173";
@@ -305,6 +307,55 @@ try {
     await out.ctx.close();
     for (const d of (await sApi.call("GET", "/push/subscriptions")).body.items) {
       await sApi.call("DELETE", `/push/subscriptions/${d.id}`);
+    }
+  }
+  // Revisi 81: disebut di komentar Whiteboard. Isi push tanpa nama penyebut dan tanpa isi komentar, membuka kartu dan
+  // komentarnya; bila jenis wb_mention dibisukan, push tidak dikirim.
+  {
+    const W = "wb_mention";
+    const dev = `n3-sebut-${stamp}`;
+    const put = await sApi.call("PUT", "/push/subscriptions", {
+      endpoint: `https://${MOCK}/push/${dev}`,
+      keys: { p256dh: b64u(ua.getPublicKey()), auth: b64u(authSecret) },
+    });
+    expect(put.status === 200, W, `daftar perangkat ${put.status}`);
+    const title = `E2E r64 N3 sebut ${stamp}`;
+    const holder = (await sApi.call("POST", `/whiteboard/boards/${await wbHome(sApi.call)}/cards`, { kind: "board", title, x: 9700, y: 9700, w: 200, h: 120 })).body.card;
+    try {
+      const board = holder.ref.id;
+      const note = (await sApi.call("POST", `/whiteboard/boards/${board}/cards`, { kind: "note", x: 0, y: 0, w: 240, h: 160 })).body.card;
+      received.length = 0;
+      const c = await mApi.call("POST", `/whiteboard/boards/${board}/cards/${note.id}/comments`, { body: `rahasia N3 untuk <@${staf.user.id}>` });
+      expect(c.status === 201, W, `komentar ${c.status}`);
+      const comment = (await sApi.call("GET", `/whiteboard/boards/${board}/cards/${note.id}/comments`)).body?.comments?.[0];
+      const hit = await waitPush(dev, 8000);
+      expect(!!hit, W, "push sebutan tidak sampai");
+      if (hit && comment) {
+        expect(hit.headers.urgency === "normal", W, `urgency ${hit.headers.urgency}`);
+        const msg = decrypt(hit.body);
+        expect(
+          msg.title === "Disebut di komentar" && msg.body === `Kamu disebut di komentar papan ${title}` && msg.url === `/whiteboard/${board}?kartu=${note.id}&komentar=${comment.id}`,
+          W,
+          `isi push ${JSON.stringify(msg)}`,
+        );
+        const raw = JSON.stringify(msg);
+        expect(!raw.includes(mgr.user.name) && !raw.includes("rahasia"), W, "isi push memuat nama penyebut atau isi komentar");
+      }
+      const before = (await sApi.call("GET", "/notifications/settings")).body;
+      await sApi.call("PUT", "/notifications/settings", { push_muted_kinds: [...before.push_muted_kinds, "wb_mention"], reminder_enabled: before.reminder_enabled });
+      try {
+        received.length = 0;
+        await mApi.call("POST", `/whiteboard/boards/${board}/cards/${note.id}/comments`, { body: `lagi <@${staf.user.id}>` });
+        expect(!(await waitPush(dev, 3000)), W, "push tetap dikirim padahal wb_mention dibisukan");
+      } finally {
+        await sApi.call("PUT", "/notifications/settings", before);
+      }
+    } finally {
+      await sApi.call("POST", `/whiteboard/boards/${await wbHome(sApi.call)}/cards/delete`, { ids: [holder.id] });
+      for (const d of (await sApi.call("GET", "/push/subscriptions")).body.items) {
+        await sApi.call("DELETE", `/push/subscriptions/${d.id}`);
+      }
+      await sApi.call("POST", "/notifications/read-all");
     }
   }
   expect(errors.length === 0, "galat halaman", errors.join(" | "));

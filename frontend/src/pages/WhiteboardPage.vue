@@ -3,6 +3,7 @@ import {
   computed,
   nextTick,
   onBeforeUnmount,
+  toRaw,
   onMounted,
   provide,
   ref,
@@ -852,7 +853,9 @@ async function jumpToQueryCard() {
     (b.id !== boardKey.value && !(boardKey.value === 'root' && b.is_root))
   )
     return
-  void router.replace({ query: { ...route.query, kartu: undefined } })
+  // Revisi 81: dari notifikasi sebutan, komentarnya ikut dibuka.
+  const comment = typeof route.query.komentar === 'string' ? route.query.komentar : ''
+  void router.replace({ query: { ...route.query, kartu: undefined, komentar: undefined } })
   if (!byId.value.has(id)) {
     showToast('Kartu itu sudah tidak ada di papan ini.')
     return
@@ -861,6 +864,10 @@ async function jumpToQueryCard() {
   await nextTick()
   select([id])
   await focusCard(id)
+  if (comment) {
+    commentFocus.value = comment
+    commentsFor.value = id
+  }
 }
 watch(
   () => route.query.kartu,
@@ -1155,10 +1162,122 @@ function colorOf(userId: number) {
   return people.value.find((p) => p.id === userId)?.color ?? (((userId % 8) + 8) % 8) + 1
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Ajak ke tampilanku (revisi 81). Hub meneruskan titik tengah layar (koordinat dunia) dan zoom pengaju, jadi layar
+// dengan ukuran berbeda tetap melihat bagian yang sama. Pengikut berhenti sendiri saat menggeser, zoom, atau Escape.
+
+const following = ref<Who | null>(null)
+const leading = ref(false)
+const followers = ref(0)
+// Objek view terakhir dari pengaju; watch berjalan sesudah perubahan, jadi flag biasa sudah kembali saat dicek.
+let remoteView: Viewport | null = null
+let leadTimer: ReturnType<typeof setTimeout> | undefined
+let leadSentAt = 0
+
+function applyLeadView(m: Record<string, unknown>) {
+  const x = Number(m.x)
+  const y = Number(m.y)
+  const z = clamp(Number(m.zoom), MIN_ZOOM, MAX_ZOOM)
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return
+  // Langsung tanpa animasi: posisi datang sampai 10 kali per detik, dan animasi akan tertinggal dari pengaju.
+  remoteView = { zoom: z, x: size.value.w / 2 - x * z, y: size.value.h / 2 - y * z }
+  view.value = remoteView
+}
+
+function leadPayload() {
+  const c = centerWorld()
+  return { x: Math.round(c.x), y: Math.round(c.y), zoom: view.value.zoom }
+}
+
+function startLead() {
+  if (state.value !== 'ok') return
+  stopFollowing()
+  send({ t: 'lead_start', ...leadPayload() })
+  leading.value = true
+  followers.value = 0
+}
+
+function stopLead() {
+  if (!leading.value) return
+  send({ t: 'lead_stop' })
+  leading.value = false
+  clearTimeout(leadTimer)
+}
+
+function stopFollowing() {
+  if (!following.value) return
+  following.value = null
+  send({ t: 'unfollow' })
+}
+
+// Pengaju: posisi dikirim paling sering tiap 100 ms, dengan kiriman terakhir sesudah gerakan berhenti.
+watch(view, () => {
+  if (following.value && toRaw(view.value) !== remoteView) stopFollowing()
+  if (!leading.value) return
+  clearTimeout(leadTimer)
+  const wait = Math.max(0, 100 - (Date.now() - leadSentAt))
+  leadTimer = setTimeout(() => {
+    leadSentAt = Date.now()
+    send({ t: 'lead_view', ...leadPayload() })
+  }, wait)
+})
+
+function onFollowEscape(e: KeyboardEvent) {
+  if (e.key !== 'Escape' || (e.target as HTMLElement | null)?.closest?.('dialog')) return
+  stopFollowing()
+}
+watch(following, (f) => {
+  if (f) window.addEventListener('keydown', onFollowEscape)
+  else window.removeEventListener('keydown', onFollowEscape)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onFollowEscape)
+  clearTimeout(leadTimer)
+})
+
+function onLeadMessage(m: Record<string, unknown>) {
+  const who = m.user as Who | undefined
+  switch (m.t) {
+    case 'follow':
+      if (!who) return
+      if (following.value && following.value.id !== who.id)
+        showToast(`${who.name} mengajak terakhir, sekarang kamu mengikutinya.`)
+      leading.value = false
+      following.value = who
+      applyLeadView(m)
+      return
+    case 'lead_view':
+      if (following.value) applyLeadView(m)
+      return
+    case 'lead_end':
+      if (!following.value) return
+      showToast(`${following.value.name} selesai mengajak. Tampilanmu tidak lagi mengikuti.`)
+      following.value = null
+      return
+    case 'lead_taken': {
+      const by = m.by as Who | undefined
+      leading.value = false
+      showToast(`${by?.name ?? 'Orang lain'} sekarang mengajak ke tampilannya.`)
+      return
+    }
+    case 'lead_count':
+      if (m.active === false) leading.value = false
+      else followers.value = Number(m.n) || 0
+      return
+  }
+}
+
 function onSocketMessage(m: Record<string, unknown>) {
   if (historyOpen.value && HISTORY_EVENTS.has(String(m.t))) scheduleHistoryReload()
+  if (typeof m.t === 'string' && (m.t.startsWith('lead_') || m.t === 'follow')) {
+    onLeadMessage(m)
+    return
+  }
   switch (m.t) {
     case 'joined': {
+      // Join ulang (pindah papan atau sambung ulang) melepas ajakan dan ikutan di server.
+      following.value = null
+      leading.value = false
       if (m.resync) load(true)
       else {
         if (Array.isArray(m.cards)) applyChanged(m.cards as Card[])
@@ -2827,6 +2946,7 @@ const actions: Partial<Record<ShortcutId, () => void>> = {
   addShape: () => void addCard('shape', menuAt ?? undefined, newShapeContent('rect'), { w: 160, h: 100 }),
   snap: toggleSnap,
   findInBoard: () => openFind(),
+  followMe: () => (leading.value ? stopLead() : startLead()),
 }
 // Pintasan yang ditangani tabel ini; sisanya (Ctrl+C, Ctrl+D, Ctrl+Z, Ctrl+A, N, G, Delete) tetap di penangan lama.
 const KEY_ACTIONS: ShortcutId[] = (Object.keys(actions) as ShortcutId[]).filter(
@@ -5362,6 +5482,7 @@ function moveFromDialog(to: string) {
 // Komentar (W3)
 
 const commentsFor = ref<string | null>(null)
+const commentFocus = ref('')
 const commentsReload = ref(0)
 const commentsCard = computed(() => (commentsFor.value ? (byId.value.get(commentsFor.value) ?? null) : null))
 
@@ -6771,6 +6892,9 @@ const toolBtn =
           { label: 'Cari papan dan kartu', action: openSearch },
           { label: 'Cari di papan ini', action: openFind },
           { label: 'Riwayat papan', action: openHistory },
+          leading
+            ? { label: 'Selesai mengajak', action: stopLead }
+            : { label: 'Ajak ke tampilanku', action: startLead },
           {
             label: listMode ? 'Tampilkan kanvas' : 'Tampilkan daftar',
             action: () => (listMode = !listMode),
@@ -6780,6 +6904,17 @@ const toolBtn =
       />
       <template v-else>
         <button type="button" :class="btn" title="Riwayat papan" @click="openHistory">Riwayat</button>
+        <button
+          v-if="state === 'ok'"
+          type="button"
+          :class="[btn, pressed]"
+          :aria-pressed="leading ? 'true' : 'false'"
+          :title="`Semua orang di papan ini mengikuti posisi dan zoom-mu (${keyLabel('followMe')})`"
+          data-testid="wb-lead"
+          @click="leading ? stopLead() : startLead()"
+        >
+          Ajak ke tampilanku
+        </button>
         <!-- W4: Tampilan Daftar (jalur pembaca layar dan ponsel kecil), ekspor, dan tanda template. -->
         <button
           type="button"
@@ -7724,8 +7859,25 @@ const toolBtn =
         >
           {{ uploadStatus }}
         </p>
+        <!-- Revisi 81: di ponsel di atas bar bawah (Tambah dan zoom), di layar lebar di atas kanvas. -->
+        <div
+          v-if="following || leading"
+          role="status"
+          data-testid="wb-follow-banner"
+          class="absolute right-2 bottom-16 left-2 z-30 mx-auto flex max-w-md flex-wrap items-center justify-between gap-2 rounded-card border border-line bg-surface p-3 shadow-dialog md:top-2 md:bottom-auto"
+        >
+          <span class="min-w-0 font-medium">
+            <template v-if="following">Mengikuti {{ following.name }}</template>
+            <template v-else>{{ followers }} orang mengikuti tampilanmu</template>
+          </span>
+          <button v-if="following" type="button" :class="btn" @click="stopFollowing">
+            Berhenti mengikuti
+          </button>
+          <button v-else type="button" :class="btn" @click="stopLead">Selesai</button>
+        </div>
         <div
           v-if="toast"
+          :class="following || leading ? 'max-md:bottom-36' : ''"
           class="absolute right-2 bottom-16 left-2 z-30 mx-auto flex max-w-md flex-wrap items-center justify-between gap-2 rounded-card border border-line bg-surface p-3 shadow-dialog"
           role="status"
         >
@@ -8001,7 +8153,8 @@ const toolBtn =
       :card="commentsCard"
       :can-write="canWrite"
       :reload="commentsReload"
-      @close="commentsFor = null"
+      :focus-comment="commentFocus"
+      @close="((commentsFor = null), (commentFocus = ''))"
       @card="upsert([$event])"
     />
 

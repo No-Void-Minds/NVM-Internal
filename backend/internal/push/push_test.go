@@ -81,3 +81,12 @@ func TestMessageTanpaRincian(t *testing.T) {
 		}
 	}
 }
+
+// Revisi 81: push sebutan tanpa nama penyebut dan tanpa isi komentar.
+func TestMentionMessage(t *testing.T) {
+	m := mentionMessage(9, "Rencana Q1", "b1", "c1", "m1")
+	if m.Title != "Disebut di komentar" || m.Body != "Kamu disebut di komentar papan Rencana Q1" ||
+		m.URL != "/whiteboard/b1?kartu=c1&komentar=m1" || m.Tag != "notif-9" {
+		t.Errorf("pesan %+v", m)
+	}
+}

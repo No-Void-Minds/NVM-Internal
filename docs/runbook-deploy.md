@@ -1068,6 +1068,17 @@ Tanpa migrasi dan tanpa perubahan backend: produksi tetap di versi 45, daftar DE
 
 Tab yang masih memakai bundle lama tetap jalan; banner versi baru meminta muat ulang. Kembali darurat: `rilis.sh --kembali` saja (image lama, skema sama). Tidak ada data yang perlu dibetulkan.
 
+### Daftar periksa rilis revisi 81 (sebut orang di komentar, ajak ke tampilanku)
+
+Migrasi 000046 (45 ke 46): kolom `notifications.wb_comment_id` dan jenis `wb_mention`. Tidak ada tabel baru, jadi daftar DELETE grants tidak berubah.
+
+- [ ] Job CI `pra-deploy` commit target hijau (termasuk `TestTurunNaik000046`).
+- [ ] `./deploy/rilis.sh --uji`, lalu `./deploy/rilis.sh`. Versi sesudahnya 46, tidak dirty.
+- [ ] Komentar kartu Whiteboard: ketik @, pilih nama, kirim. Nama tampil tebal; yang disebut menerima lonceng dan push "Kamu disebut di komentar papan <judul>".
+- [ ] Dua orang di papan yang sama: "Ajak ke tampilanku" memindahkan tampilan yang lain, banner "Mengikuti <nama>" tampil, Selesai melepasnya.
+
+Kembali darurat: `rilis.sh --kembali` lalu turun satu versi (`migrate ... down 1`) hanya bila skema 46 bermasalah. Down membuang notifikasi sebutan dan mengubah `<@id>` di komentar jadi `@Nama`; sebutan terstruktur tidak bisa dipulihkan sesudahnya.
+
 ### Darurat (manual)
 
 Hanya bila `rilis.sh` tidak bisa dipakai, misalnya GitHub API tidak bisa dihubungi saat perbaikan mendesak. Langkah ini tidak mengecek CI, jadi jalankan `./scripts/pra-deploy.sh` di laptop dulu.

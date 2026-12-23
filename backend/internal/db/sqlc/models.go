@@ -410,6 +410,7 @@ type Notification struct {
 	AccessRequestID pgtype.Int8
 	BorrowID        pgtype.Int8
 	CallID          pgtype.Int8
+	WbCommentID     pgtype.UUID
 }
 
 type NotificationSetting struct {

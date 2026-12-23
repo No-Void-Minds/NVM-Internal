@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"nvm-internal/internal/access"
 )
 
 const bumpWbBoardSeq = `-- name: BumpWbBoardSeq :one
@@ -995,6 +996,26 @@ func (q *Queries) InsertWbHome(ctx context.Context, arg InsertWbHomeParams) (pgt
 	return id, err
 }
 
+const insertWbMentionNotifications = `-- name: InsertWbMentionNotifications :exec
+INSERT INTO notifications (user_id, kind, wb_comment_id, actor_id)
+SELECT u.id, 'wb_mention', $1, $2::bigint
+FROM users u
+WHERE u.id = ANY($3::bigint[]) AND u.is_active AND NOT u.is_service AND u.deleted_at IS NULL
+  AND u.id <> $2::bigint
+`
+
+type InsertWbMentionNotificationsParams struct {
+	CommentID pgtype.UUID
+	ActorID   int64
+	UserIds   []int64
+}
+
+// Penerima disaring lagi di sini (akun manusia aktif, bukan penyebut), sama seperti InsertNotifications.
+func (q *Queries) InsertWbMentionNotifications(ctx context.Context, arg InsertWbMentionNotificationsParams) error {
+	_, err := q.db.Exec(ctx, insertWbMentionNotifications, arg.CommentID, arg.ActorID, arg.UserIds)
+	return err
+}
+
 const insertWbRoot = `-- name: InsertWbRoot :one
 INSERT INTO wb_boards (is_root, title, created_by, updated_by)
 VALUES (true, 'Hub NVM', $1, $1)
@@ -1008,6 +1029,36 @@ func (q *Queries) InsertWbRoot(ctx context.Context, actorID int64) (pgtype.UUID,
 	var id pgtype.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const listUserNamesByIDs = `-- name: ListUserNamesByIDs :many
+SELECT id, name FROM users WHERE id = ANY($1::bigint[])
+`
+
+type ListUserNamesByIDsRow struct {
+	ID   int64
+	Name string
+}
+
+// Nama terkini untuk sebutan di komentar, termasuk akun nonaktif supaya komentar lama tetap terbaca.
+func (q *Queries) ListUserNamesByIDs(ctx context.Context, ids []int64) ([]ListUserNamesByIDsRow, error) {
+	rows, err := q.db.Query(ctx, listUserNamesByIDs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUserNamesByIDsRow{}
+	for rows.Next() {
+		var i ListUserNamesByIDsRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listWbActivity = `-- name: ListWbActivity :many
@@ -1926,6 +1977,63 @@ func (q *Queries) ListWbLockedCards(ctx context.Context, arg ListWbLockedCardsPa
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWbMentionPeople = `-- name: ListWbMentionPeople :many
+SELECT u.id, u.name, u.username, u.avatar_id, u.role, u.division_id,
+       COALESCE((SELECT array_agg(r.division_id ORDER BY r.division_id) FROM access_requests r
+                 WHERE r.requester_id = u.id AND r.kind = 'whiteboard' AND r.status = 'approved' AND r.until > now()
+                   AND r.requester_division_id = u.division_id), '{}')::bigint[] AS grant_divisions,
+       (CASE WHEN u.role IN ('direksi', 'sekretaris') THEN
+          COALESCE((SELECT array_agg(p.id ORDER BY p.id) FROM divisions p
+                    WHERE p.is_direksi AND p.deleted_at IS NULL AND p.id <> u.division_id), '{}')
+        ELSE '{}' END)::bigint[] AS direksi_peers
+FROM users u
+WHERE u.is_active AND NOT u.is_service AND u.deleted_at IS NULL
+ORDER BY lower(u.name), u.id
+`
+
+type ListWbMentionPeopleRow struct {
+	ID             int64
+	Name           string
+	Username       string
+	AvatarID       pgtype.UUID
+	Role           access.Role
+	DivisionID     pgtype.Int8
+	GrantDivisions []int64
+	DireksiPeers   []int64
+}
+
+// Revisi 81: calon sebutan, akun manusia aktif yang belum dihapus. Siapa yang boleh melihat papan dihitung paket
+// access dari kolom yang sama dengan GetSessionUser (izin Whiteboard yang berlaku dan divisi direksi lain), supaya
+// aturan lihat tetap satu sumber.
+func (q *Queries) ListWbMentionPeople(ctx context.Context) ([]ListWbMentionPeopleRow, error) {
+	rows, err := q.db.Query(ctx, listWbMentionPeople)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListWbMentionPeopleRow{}
+	for rows.Next() {
+		var i ListWbMentionPeopleRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Username,
+			&i.AvatarID,
+			&i.Role,
+			&i.DivisionID,
+			&i.GrantDivisions,
+			&i.DireksiPeers,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

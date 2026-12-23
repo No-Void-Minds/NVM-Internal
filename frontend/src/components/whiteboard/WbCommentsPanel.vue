@@ -1,9 +1,18 @@
 <script setup lang="ts">
-import { ref, shallowRef, useId, watch } from 'vue'
+import { nextTick, ref, shallowRef, useId, watch } from 'vue'
 import BaseDialog from '../BaseDialog.vue'
 import AiBadge from '../AiBadge.vue'
+import WbMentionInput from './WbMentionInput.vue'
 import { ApiError } from '../../api/client'
-import { addComment, deleteComment, editComment, listComments, type Comment } from '../../api/whiteboard'
+import {
+  addComment,
+  deleteComment,
+  editComment,
+  listComments,
+  mentionCandidates,
+  type Comment,
+  type MentionPerson,
+} from '../../api/whiteboard'
 import { formatDateTime } from '../../utils/format'
 import { cardLabel, type Card } from '../../utils/whiteboard'
 
@@ -16,6 +25,8 @@ const props = defineProps<{
   card: Card | null
   canWrite: boolean
   reload: number
+  // Revisi 81: komentar yang dibuka dari notifikasi sebutan; digulir ke tengah dan diberi fokus.
+  focusComment?: string
 }>()
 const emit = defineEmits<{ close: []; card: [card: Card] }>()
 
@@ -31,6 +42,46 @@ const busy = ref(false)
 const editing = ref<string | null>(null)
 const editDraft = ref('')
 let abort: AbortController | null = null
+const newInput = ref<InstanceType<typeof WbMentionInput> | null>(null)
+const editInput = ref<InstanceType<typeof WbMentionInput>[]>([])
+
+// Calon sebutan dimuat saat @ pertama diketik, sekali per panel dibuka.
+const people = ref<MentionPerson[] | null>(null)
+const peopleError = ref('')
+let peopleBoard = ''
+async function needPeople() {
+  if (peopleBoard === props.board && (people.value || !peopleError.value)) return
+  peopleBoard = props.board
+  people.value = null
+  peopleError.value = ''
+  try {
+    people.value = (await mentionCandidates(props.board)).people
+  } catch (e) {
+    peopleBoard = ''
+    peopleError.value =
+      e instanceof ApiError ? e.message : 'Daftar nama gagal dimuat. Ketik @ lagi untuk mencoba.'
+  }
+}
+
+// Body dipecah jadi teks biasa dan sebutan, supaya nama bisa ditebalkan tanpa v-html.
+function parts(m: Comment): { text: string; mention: boolean }[] {
+  return m.body.split(/(<@\d+>)/).flatMap((t): { text: string; mention: boolean }[] => {
+    const id = /^<@(\d+)>$/.exec(t)?.[1]
+    if (id) return [{ text: `@${m.mentions[id] ?? 'pengguna'}`, mention: true }]
+    return t ? [{ text: t, mention: false }] : []
+  })
+}
+
+const highlighted = ref('')
+async function revealFocus() {
+  const id = props.focusComment
+  if (!id || !list.value.some((m) => m.id === id)) return
+  highlighted.value = id
+  await nextTick()
+  const el = document.getElementById(`${uid}-c-${id}`)
+  el?.scrollIntoView({ block: 'center' })
+  el?.focus({ preventScroll: true })
+}
 
 async function load(quiet = false) {
   const c = props.card
@@ -45,6 +96,7 @@ async function load(quiet = false) {
     me.value = res.me
     canModerate.value = res.can_moderate
     state.value = 'ok'
+    if (!quiet) void revealFocus()
   } catch (e) {
     if (ctrl.signal.aborted) return
     error.value = e instanceof ApiError ? e.message : 'Komentar gagal dimuat. Coba lagi.'
@@ -59,6 +111,8 @@ watch(
     draft.value = ''
     formError.value = ''
     editing.value = null
+    highlighted.value = ''
+    newInput.value?.reset()
     load()
   },
 )
@@ -91,18 +145,25 @@ async function submit() {
     formError.value = 'Tulis komentarnya dulu.'
     return
   }
-  if (await run(() => addComment(props.board, c.id, body))) draft.value = ''
+  const text = newInput.value?.toBody(body) ?? body
+  if (await run(() => addComment(props.board, c.id, text))) {
+    draft.value = ''
+    newInput.value?.reset()
+  }
+}
+
+async function startEdit(m: Comment) {
+  editing.value = m.id
+  await nextTick()
+  const input = editInput.value[0]
+  input?.reset()
+  editDraft.value = input?.fromBody(m.body, m.mentions) ?? m.body
 }
 
 async function saveEdit(id: string) {
-  if (await run(() => editComment(id, editDraft.value.trim()))) editing.value = null
-}
-
-function onDraftKey(e: KeyboardEvent) {
-  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-    e.preventDefault()
-    submit()
-  }
+  const body = editDraft.value.trim()
+  const text = editInput.value[0]?.toBody(body) ?? body
+  if (await run(() => editComment(id, text))) editing.value = null
 }
 
 const btn =
@@ -123,7 +184,15 @@ const btn =
         </div>
         <p v-else-if="list.length === 0" class="text-ink-muted">Belum ada komentar.</p>
         <ol v-else class="flex flex-col gap-3">
-          <li v-for="m in list" :key="m.id" class="border-b border-line pb-3 last:border-b-0">
+          <li
+            v-for="m in list"
+            :id="`${uid}-c-${m.id}`"
+            :key="m.id"
+            :tabindex="highlighted === m.id ? -1 : undefined"
+            class="border-b border-line pb-3 last:border-b-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mark"
+            :class="highlighted === m.id ? 'rounded-card bg-canvas px-2 pt-2' : ''"
+            :aria-label="highlighted === m.id ? `Komentar yang menyebutmu, dari ${m.user_name}` : undefined"
+          >
             <p class="text-sm">
               <span class="font-semibold">{{ m.user_name }}</span>
               <AiBadge :user-id="m.user_id" class="ml-1 align-middle" />
@@ -133,27 +202,30 @@ const btn =
               </span>
             </p>
             <template v-if="editing === m.id">
-              <label :for="`${uid}-e-${m.id}`" class="sr-only">Ubah komentar</label>
-              <textarea
+              <WbMentionInput
                 :id="`${uid}-e-${m.id}`"
+                ref="editInput"
                 v-model="editDraft"
-                maxlength="2000"
-                rows="3"
-                class="mt-1 w-full rounded-card border border-line bg-surface p-2"
+                label="Ubah komentar"
+                :people="people"
+                :people-error="peopleError"
+                class="mt-1"
+                @need="needPeople"
+                @submit="saveEdit(m.id)"
               />
               <div class="mt-1 flex flex-wrap gap-2">
                 <button type="button" :class="btn" :disabled="busy" @click="saveEdit(m.id)">Simpan</button>
                 <button type="button" :class="btn" @click="editing = null">Batal</button>
               </div>
             </template>
-            <p v-else class="mt-1 break-words whitespace-pre-line">{{ m.body }}</p>
+            <p v-else class="mt-1 break-words whitespace-pre-line">
+              <template v-for="(p, i) in parts(m)" :key="i">
+                <strong v-if="p.mention" class="font-semibold">{{ p.text }}</strong>
+                <template v-else>{{ p.text }}</template>
+              </template>
+            </p>
             <div v-if="canWrite && editing !== m.id" class="mt-1 flex flex-wrap gap-2">
-              <button
-                v-if="m.user_id === me"
-                type="button"
-                :class="btn"
-                @click="((editing = m.id), (editDraft = m.body))"
-              >
+              <button v-if="m.user_id === me" type="button" :class="btn" @click="startEdit(m)">
                 Ubah<span class="sr-only"> komentar {{ m.user_name }}</span>
               </button>
               <button
@@ -176,16 +248,17 @@ const btn =
         novalidate
         @submit.prevent="submit"
       >
-        <label :for="`${uid}-new`" class="text-sm font-medium">Komentar baru</label>
-        <textarea
+        <WbMentionInput
           :id="`${uid}-new`"
+          ref="newInput"
           v-model="draft"
-          maxlength="2000"
-          rows="3"
-          :aria-invalid="formError ? 'true' : undefined"
-          :aria-describedby="formError ? `${uid}-err` : undefined"
-          class="mt-1 w-full rounded-card border border-line bg-surface p-2"
-          @keydown="onDraftKey"
+          label="Komentar baru"
+          :people="people"
+          :people-error="peopleError"
+          :invalid="!!formError"
+          :describedby="formError ? `${uid}-err` : undefined"
+          @need="needPeople"
+          @submit="submit"
         />
         <p v-if="formError" :id="`${uid}-err`" role="alert" class="text-sm text-danger">{{ formError }}</p>
         <button type="submit" :class="btn" class="mt-2" :disabled="busy">Kirim komentar</button>

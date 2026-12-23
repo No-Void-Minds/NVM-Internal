@@ -65,6 +65,8 @@ export const SHORTCUTS = {
   // Revisi 80 O4: cari di papan yang sedang dibuka. Hanya saat fokus di kanvas, jadi Ctrl+F di luar kanvas tetap
   // pencarian bawaan browser.
   findInBoard: { ctrl: true, code: 'KeyF' },
+  // Revisi 81: ajak semua orang di papan ini ke tampilanku; tekan lagi untuk selesai.
+  followMe: { alt: true, shift: true, code: 'KeyF' },
 } satisfies Record<string, Combo>
 
 export type ShortcutId = keyof typeof SHORTCUTS
@@ -158,6 +160,7 @@ const TEXT: Record<ShortcutId, string> = {
   undo: 'Urungkan',
   redo: 'Ulangi (juga Ctrl+Shift+Z)',
   findInBoard: 'Cari di papan ini',
+  followMe: 'Ajak semua orang ke tampilanku, atau selesai mengajak',
 }
 
 export type HelpRow = { keys: string; text: string }
@@ -192,6 +195,7 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
       { keys: 'Ctrl+= / Ctrl+-', text: 'Perbesar / perkecil' },
       'fit',
       'zoomSel',
+      'followMe',
       'grid',
       'snap',
     ],

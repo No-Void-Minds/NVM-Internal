@@ -157,7 +157,15 @@ async function openTask(n: NotificationItem) {
   await markRead(n)
   close(false)
   // Revisi 68 P4: penyetuju PIC pinjaman belum bisa membuka task-nya, jadi permintaannya dibuka di halaman Akses.
-  if (n.access || n.kind === 'borrow_request') router.push('/akses')
+  if (n.mention) {
+    // Revisi 81: papan dibuka langsung di kartu dan komentar yang menyebut.
+    const m = n.mention
+    router.push({
+      name: 'whiteboard-board',
+      params: { id: m.board_id },
+      query: { kartu: m.card_id, komentar: m.comment_id },
+    })
+  } else if (n.access || n.kind === 'borrow_request') router.push('/akses')
   else router.push({ name: 'task-detail', params: { id: n.task_id } })
 }
 
@@ -166,12 +174,14 @@ function inert(n: NotificationItem): boolean {
   if (n.kind === 'borrow_request') return false
   // Revisi 69: panggilan tidak membuka halaman apa pun; dibaca lewat tombol Tandai dibaca.
   if (n.kind === 'panggilan') return true
+  if (n.mention) return n.mention.hidden || n.mention.gone
   return !n.access && (n.task_deleted || n.task_hidden)
 }
 
 function heading(n: NotificationItem): string {
   if (n.kind === 'panggilan') return `Kamu dipanggil ${n.actor_name ?? 'anggota tim'}`
   if (n.access) return `Akses ${accessKindLabel[n.access.kind]} ${n.access.division.name}`
+  if (n.mention) return n.mention.hidden ? 'Papan divisi lain' : `Papan ${n.mention.board_title}`
   return n.task_hidden ? 'Task divisi lain' : `${n.task_id} ${n.task_title}`
 }
 
@@ -278,6 +288,11 @@ const borrowDone: Record<string, string> = {
 }
 
 function requestLine(n: NotificationItem): string {
+  const m = n.mention
+  if (m) {
+    if (m.hidden) return ''
+    return m.gone ? 'Komentar, kartu, atau papannya sudah dihapus.' : `"${m.excerpt}"`
+  }
   const b = n.borrow
   if (b) {
     if (n.kind === 'borrow_rejected') return b.reject_note ? `Alasan penolakan: ${b.reject_note}` : ''
@@ -302,6 +317,11 @@ function requestLine(n: NotificationItem): string {
 function describe(n: NotificationItem): string {
   if (n.kind === 'panggilan') return n.call_message || 'Tanpa pesan.'
   const who = n.actor_name ?? 'Sistem'
+  if (n.mention) {
+    return n.mention.hidden
+      ? 'Papan ini tidak lagi bisa kamu lihat.'
+      : `${n.actor_name ?? 'Anggota tim'} menyebutmu di komentar.`
+  }
   if (n.task_hidden && !n.access) return 'Task ini di divisi lain dan tidak lagi bisa kamu lihat.'
   const a = n.access
   if (a) {

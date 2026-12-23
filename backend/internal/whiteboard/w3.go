@@ -1094,6 +1094,8 @@ type Comment struct {
 	Body      string  `json:"body"`
 	CreatedAt string  `json:"created_at"`
 	EditedAt  *string `json:"edited_at"`
+	// Mentions: nama terkini per id yang disebut di Body (revisi 81).
+	Mentions map[int64]string `json:"mentions"`
 }
 
 func cleanComment(v string) (string, error) {
@@ -1138,10 +1140,23 @@ func (s *Service) Comments(ctx context.Context, actor Actor, boardText, cardText
 	if err != nil {
 		return nil, err
 	}
+	ids := []int64{}
+	for _, r := range rows {
+		ids = append(ids, mentionIDs(r.Body)...)
+	}
+	names, err := mentionNames(ctx, q, ids)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Comment, 0, len(rows))
 	for _, r := range rows {
 		c := Comment{ID: idString(r.ID), CardID: idString(r.CardID), UserID: r.UserID, UserName: r.UserName,
-			AvatarID: optID(r.AvatarID), Body: r.Body, CreatedAt: ts(r.CreatedAt)}
+			AvatarID: optID(r.AvatarID), Body: r.Body, CreatedAt: ts(r.CreatedAt), Mentions: map[int64]string{}}
+		for _, id := range mentionIDs(r.Body) {
+			if n, ok := names[id]; ok {
+				c.Mentions[id] = n
+			}
+		}
 		if r.EditedAt.Valid {
 			e := ts(r.EditedAt)
 			c.EditedAt = &e
@@ -1179,13 +1194,29 @@ func (s *Service) AddComment(ctx context.Context, actor Actor, boardText, cardTe
 		if err := mayWrite(ctx, q, actor, boardID); err != nil {
 			return err
 		}
-		if _, err := q.InsertWbComment(ctx, sqlc.InsertWbCommentParams{CardID: cardID, UserID: actor.ID, Body: body}); err != nil {
+		ids := mentionIDs(body)
+		if err := checkMentions(ctx, q, boardID, ids, ids); err != nil {
+			return err
+		}
+		row, err := q.InsertWbComment(ctx, sqlc.InsertWbCommentParams{CardID: cardID, UserID: actor.ID, Body: body})
+		if err != nil {
+			return err
+		}
+		if err := notifyMentions(ctx, q, row.ID, actor.ID, ids); err != nil {
 			return err
 		}
 		if out, err = touchCard(ctx, q, boardID, cardID); err != nil {
 			return err
 		}
-		return record(ctx, q, boardID, actor.ID, "comment_added", cardID, map[string]any{"excerpt": excerpt(body)})
+		names, err := mentionNames(ctx, q, ids)
+		if err != nil {
+			return err
+		}
+		summary := map[string]any{"excerpt": excerpt(withNames(body, names))}
+		if len(ids) > 0 {
+			summary["mentions"] = ids
+		}
+		return record(ctx, q, boardID, actor.ID, "comment_added", cardID, summary)
 	})
 	return out, err
 }
@@ -1232,7 +1263,15 @@ func (s *Service) changeComment(ctx context.Context, actor Actor, idText string,
 		case body == nil && !mine && !mod:
 			return ErrForbidden
 		case body != nil:
-			err = q.UpdateWbComment(ctx, sqlc.UpdateWbCommentParams{Body: *body, ID: id})
+			// Revisi 81: hanya sebutan yang baru ditambahkan yang dicek dan diberi notifikasi.
+			next := mentionIDs(*body)
+			fresh := newIDs(mentionIDs(cur.Body), next)
+			if err := checkMentions(ctx, q, cur.BoardID, next, fresh); err != nil {
+				return err
+			}
+			if err = q.UpdateWbComment(ctx, sqlc.UpdateWbCommentParams{Body: *body, ID: id}); err == nil {
+				err = notifyMentions(ctx, q, id, actor.ID, fresh)
+			}
 		default:
 			err = q.SoftDeleteWbComment(ctx, sqlc.SoftDeleteWbCommentParams{ActorID: actor.ID, ID: id})
 		}

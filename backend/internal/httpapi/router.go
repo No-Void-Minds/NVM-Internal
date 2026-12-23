@@ -315,6 +315,7 @@ func New(log *slog.Logger, pool *pgxpool.Pool, cfg config.Config) (*gin.Engine, 
 	wbWrite.PUT("/boards/:id/connectors/:connectorId", s.wbUpdateConnector)
 	wbWrite.DELETE("/boards/:id/connectors/:connectorId", s.wbDeleteConnector)
 	wb.GET("/boards/:id/cards/:cardId/comments", s.wbComments)
+	wb.GET("/boards/:id/mention-candidates", s.wbMentionCandidates)
 	wbWrite.POST("/boards/:id/cards/:cardId/comments", s.wbAddComment)
 	wbWrite.PUT("/comments/:commentId", s.wbEditComment)
 	wbWrite.DELETE("/comments/:commentId", s.wbDeleteComment)

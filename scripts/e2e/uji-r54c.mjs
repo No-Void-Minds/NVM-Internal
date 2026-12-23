@@ -147,9 +147,12 @@ try {
   await saved(ps);
   await ps.waitForTimeout(400);
   const c1 = await cards();
-  const d = (id) => `${c1.get(id).x - c0.get(id).x},${c1.get(id).y - c0.get(id).y}`;
-  expect(d(comp.id) !== "0,0" && [si.id, s1.id, ch.id, sf.id].every((id) => d(id) === d(comp.id)), "state komposit", `komposit ${d(comp.id)}, isi ${[si.id, s1.id, ch.id, sf.id].map(d).join(" ")}`);
-  expect(d(act.id) === "0,0", "state komposit", "kartu di luar ikut bergeser");
+  // Geseran dibandingkan dengan toleransi: 45 dan 44.99999999999999 adalah geseran yang sama.
+  const dv = (id) => [c1.get(id).x - c0.get(id).x, c1.get(id).y - c0.get(id).y];
+  const d = (id) => dv(id).join(",");
+  const near = (p, q) => Math.abs(p[0] - q[0]) < 1e-6 && Math.abs(p[1] - q[1]) < 1e-6;
+  expect(!near(dv(comp.id), [0, 0]) && [si.id, s1.id, ch.id, sf.id].every((id) => near(dv(id), dv(comp.id))), "state komposit", `komposit ${d(comp.id)}, isi ${[si.id, s1.id, ch.id, sf.id].map(d).join(" ")}`);
+  expect(near(dv(act.id), [0, 0]), "state komposit", "kartu di luar ikut bergeser");
 
   // Muat ulang dan ekspor.
   await ps.reload();

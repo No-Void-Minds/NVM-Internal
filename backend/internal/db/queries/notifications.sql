@@ -47,7 +47,11 @@ SELECT n.id, n.kind, n.task_id, coalesce(t.title, '')::text AS task_title, coale
        n.borrow_id, b.status AS borrow_status, b.reject_note AS borrow_reject_note, bu.name AS borrow_user_name,
        b.division_id AS borrow_division_id, bd.name AS borrow_division_name, td.name AS task_division_name,
        -- Revisi 69: pesan panggilan; nama pemanggil sudah ada di actor_name.
-       cl.message AS call_message
+       cl.message AS call_message,
+       -- Revisi 81: sebutan di komentar Whiteboard. wb_gone: komentar, kartu, atau papannya sudah dihapus.
+       n.wb_comment_id, wc.card_id AS wb_card_id, wcard.board_id AS wb_board_id, wb.title AS wb_board_title,
+       wb.division_id AS wb_board_division_id, wc.body AS wb_comment_body,
+       (wc.deleted_at IS NOT NULL OR wcard.deleted_at IS NOT NULL OR wb.deleted_at IS NOT NULL)::bool AS wb_gone
 FROM notifications n
 LEFT JOIN tasks t ON t.id = n.task_id
 LEFT JOIN task_requests r ON r.id = n.request_id
@@ -60,6 +64,9 @@ LEFT JOIN users bu ON bu.id = b.user_id
 LEFT JOIN divisions bd ON bd.id = b.division_id
 LEFT JOIN divisions td ON td.id = t.division_id
 LEFT JOIN calls cl ON cl.id = n.call_id
+LEFT JOIN wb_comments wc ON wc.id = n.wb_comment_id
+LEFT JOIN wb_cards wcard ON wcard.id = wc.card_id
+LEFT JOIN wb_boards wb ON wb.id = wcard.board_id
 WHERE n.user_id = @user_id AND (sqlc.narg(before)::bigint IS NULL OR n.id < sqlc.narg(before)::bigint)
 ORDER BY n.id DESC
 LIMIT @lim;

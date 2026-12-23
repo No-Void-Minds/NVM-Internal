@@ -107,7 +107,8 @@ try {
     await ps.waitForTimeout(400);
   };
   const delta = (a, b, id) => [b.get(id).x - a.get(id).x, b.get(id).y - a.get(id).y];
-  const same = (p, q) => p[0] === q[0] && p[1] === q[1];
+  // Posisi tersimpan bisa berselisih pecahan kecil (50 dan 50.00000000000003), jadi dibandingkan dengan toleransi.
+  const same = (p, q) => Math.abs(p[0] - q[0]) < 1e-6 && Math.abs(p[1] - q[1]) < 1e-6;
 
   // 1. Seret pool dari pita namanya: anggota ikut, luar dan bawah tidak; satu Ctrl+Z.
   const c0 = await cards();

@@ -429,6 +429,13 @@ Ajakan revisi 64 (bisa ditunda 7 hari) dan tombol Matikan untuk perangkat yang s
   - jenis lain tidak berubah: tanpa `kind`, tanpa `requireInteraction`, tanpa toast.
 - Migrasi 000040: tabel `calls` (tanpa DELETE di grants), kolom `notifications.call_id`, jenis `panggilan` di CHECK, dan `notifications_subject` yang mewajibkan `call_id` dan melarang `task_id` untuk panggilan.
 
+## 14. Revisi 81: disebut di komentar Whiteboard
+
+- Jenis `wb_mention`, subjeknya `wb_comment_id` (CHECK `notifications_subject`). Penerima disaring di `InsertWbMentionNotifications`: akun manusia aktif, bukan penyebut.
+- Lonceng: "Papan <judul>", "<penyebut> menyebutmu di komentar.", dan potongan komentar dengan nama terkini. Klik membuka `/whiteboard/<papan>?kartu=<kartu>&komentar=<komentar>`. Papan yang tidak lagi terlihat: tanpa judul dan potongan.
+- Push: judul "Disebut di komentar", isi "Kamu disebut di komentar papan <judul>", tanpa nama penyebut dan isi komentar. Bisa dibisukan di Profil ("Disebut di komentar Whiteboard").
+- Aturan lengkap di `docs/sprint.md`, Keputusan revisi 81.
+
 ## Riwayat keputusan
 
 - 2026-12-09, N0: rancangan ditulis dan disetujui Rifky.

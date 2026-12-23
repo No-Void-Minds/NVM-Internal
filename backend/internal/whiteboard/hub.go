@@ -29,6 +29,10 @@ const (
 	// ratePerSecond: kursor, pilihan, dan gerakan seret per koneksi; lebihnya dibuang.
 	ratePerSecond = 30
 	maxIDs        = MaxBatch
+	// leadPerSecond: siaran posisi "Ajak ke tampilanku" (revisi 81) per koneksi.
+	leadPerSecond = 10
+	// zoom yang diterima dari pengaju; sedikit lebih longgar dari batas zoom klien.
+	minLeadZoom, maxLeadZoom = 0.01, 16
 )
 
 // Client adalah satu koneksi (satu tab). Field diakses di bawah kunci hub, kecuali Send yang dibaca transport.
@@ -53,6 +57,9 @@ type Client struct {
 	tokens   float64
 	last     time.Time
 	gone     bool
+	// leadTokens dan leadLast: batas laju siaran posisi pengaju, terpisah dari kursor.
+	leadTokens float64
+	leadLast   time.Time
 }
 
 func NewClient(userID int64, name string, avatarID *string, sub access.Subject) *Client {
@@ -79,6 +86,10 @@ type Hub struct {
 	clients map[*Client]bool
 	locks   map[string]*lockState
 	grabs   map[string]*Client
+	// leaders: pengaju "Ajak ke tampilanku" per papan, satu per papan (yang terakhir menang). followers: pengikut
+	// dan pengaju yang diikutinya.
+	leaders   map[string]*Client
+	followers map[*Client]*Client
 }
 
 func NewHub(svc *Service) *Hub {
@@ -86,6 +97,7 @@ func NewHub(svc *Service) *Hub {
 		svc: svc, now: time.Now,
 		rooms: map[string]map[*Client]bool{}, conns: map[int64]int{}, clients: map[*Client]bool{},
 		locks: map[string]*lockState{}, grabs: map[string]*Client{},
+		leaders: map[string]*Client{}, followers: map[*Client]*Client{},
 	}
 }
 
@@ -138,6 +150,10 @@ func (h *Hub) leave(c *Client) {
 			delete(h.grabs, card)
 			released = append(released, card)
 		}
+	}
+	h.unfollow(c)
+	if h.leaders[board] == c {
+		h.endLead(board)
 	}
 	delete(h.rooms[board], c)
 	if len(h.rooms[board]) == 0 {
@@ -271,6 +287,8 @@ type In struct {
 	Width  int    `json:"width"`
 	// All: grab semua atau tidak sama sekali (seret grup, revisi 50).
 	All bool `json:"all"`
+	// Zoom: tampilan pengaju "Ajak ke tampilanku" (revisi 81); X dan Y titik tengah layar di koordinat dunia.
+	Zoom float64 `json:"zoom"`
 }
 
 type Move struct {
@@ -381,7 +399,102 @@ func (h *Hub) Handle(ctx context.Context, c *Client, raw []byte) {
 			c.idle = idle
 			h.broadcastPresence(board)
 		}
+	case "lead_start":
+		h.startLead(c, board, in)
+	case "lead_view":
+		if h.leaders[board] == c && h.allowLead(c) && validView(in) {
+			for f, l := range h.followers {
+				if l == c {
+					h.send(f, msg{"t": "lead_view", "x": in.X, "y": in.Y, "zoom": in.Zoom})
+				}
+			}
+		}
+	case "lead_stop":
+		if h.leaders[board] == c {
+			h.endLead(board)
+		}
+	case "unfollow":
+		h.unfollow(c)
 	}
+}
+
+// Revisi 81, "Ajak ke tampilanku": semua koneksi lain di papan itu (orang lain, bukan tab lain milik pengaju)
+// langsung mengikuti posisi dan zoom pengaju. Hanya koneksi di ruangan papan yang menerima, dan ruangan hanya berisi
+// yang lolos CanSeeBoard saat join dan saat izinnya berubah (Regrant). Ajakan baru menggantikan yang lama.
+func (h *Hub) startLead(c *Client, board string, in In) {
+	if !validView(in) {
+		return
+	}
+	if prev := h.leaders[board]; prev != nil && prev != c {
+		h.send(prev, msg{"t": "lead_taken", "by": person(c)})
+	}
+	h.unfollow(c)
+	for f, l := range h.followers {
+		if l.board == board {
+			delete(h.followers, f)
+		}
+	}
+	h.leaders[board] = c
+	c.leadTokens, c.leadLast = leadPerSecond, h.now()
+	for f := range h.rooms[board] {
+		if f.UserID == c.UserID || f.gone {
+			continue
+		}
+		h.followers[f] = c
+		h.send(f, msg{"t": "follow", "user": person(c), "x": in.X, "y": in.Y, "zoom": in.Zoom})
+	}
+	h.leadCount(c)
+}
+
+// endLead melepas semua pengikut papan itu. Dipanggil dengan kunci hub terpegang.
+func (h *Hub) endLead(board string) {
+	c := h.leaders[board]
+	if c == nil {
+		return
+	}
+	delete(h.leaders, board)
+	for f, l := range h.followers {
+		if l == c {
+			delete(h.followers, f)
+			h.send(f, msg{"t": "lead_end", "user": person(c)})
+		}
+	}
+	h.send(c, msg{"t": "lead_count", "n": 0, "active": false})
+}
+
+func (h *Hub) unfollow(c *Client) {
+	l := h.followers[c]
+	if l == nil {
+		return
+	}
+	delete(h.followers, c)
+	h.leadCount(l)
+}
+
+// leadCount: jumlah orang (bukan tab) yang masih mengikuti pengaju.
+func (h *Hub) leadCount(c *Client) {
+	people := map[int64]bool{}
+	for f, l := range h.followers {
+		if l == c {
+			people[f.UserID] = true
+		}
+	}
+	h.send(c, msg{"t": "lead_count", "n": len(people), "active": true})
+}
+
+func (h *Hub) allowLead(c *Client) bool {
+	now := h.now()
+	c.leadTokens = min(leadPerSecond, c.leadTokens+now.Sub(c.leadLast).Seconds()*leadPerSecond)
+	c.leadLast = now
+	if c.leadTokens < 1 {
+		return false
+	}
+	c.leadTokens--
+	return true
+}
+
+func validView(in In) bool {
+	return finite(in.X) && finite(in.Y) && in.Zoom >= minLeadZoom && in.Zoom <= maxLeadZoom
 }
 
 func finite(v float64) bool { return v == v && v > -2*maxCoord && v < 2*maxCoord }

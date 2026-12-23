@@ -22,6 +22,7 @@ export type NotificationKind =
   | 'borrow_approved'
   | 'borrow_rejected'
   | 'panggilan'
+  | 'wb_mention'
 
 export type NotificationItem = {
   id: number
@@ -66,6 +67,17 @@ export type NotificationItem = {
   } | null
   // Revisi 69: pesan panggilan; null untuk jenis lain, '' bila dipanggil tanpa pesan.
   call_message: string | null
+  // Revisi 81: komentar Whiteboard yang menyebut penerima. hidden: papan tidak lagi terlihat (tanpa judul dan potongan);
+  // gone: komentar, kartu, atau papannya sudah dihapus.
+  mention: {
+    board_id: string
+    card_id: string
+    comment_id: string
+    board_title: string
+    excerpt: string
+    hidden: boolean
+    gone: boolean
+  } | null
 }
 
 export type NotificationPage = { items: NotificationItem[]; unread: number; next_before: number | null }

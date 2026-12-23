@@ -101,7 +101,8 @@ func (q *Queries) ListPushSubscriptions(ctx context.Context, userID int64) ([]Li
 const pushTargets = `-- name: PushTargets :many
 SELECT ps.id, ps.endpoint, ps.p256dh, ps.auth, n.kind, n.task_id, coalesce(t.title, '')::text AS task_title,
        ar.kind AS access_kind, ad.name AS access_division, ar.until AS access_until, td.name AS task_division,
-       coalesce(caller.name, '')::text AS caller_name, coalesce(cl.message, '')::text AS call_message
+       coalesce(caller.name, '')::text AS caller_name, coalesce(cl.message, '')::text AS call_message,
+       coalesce(wb.title, '')::text AS wb_board_title, wcard.board_id AS wb_board_id, wc.card_id AS wb_card_id, n.wb_comment_id
 FROM notifications n
 LEFT JOIN tasks t ON t.id = n.task_id
 LEFT JOIN divisions td ON td.id = t.division_id
@@ -111,6 +112,9 @@ JOIN push_subscriptions ps ON ps.user_id = n.user_id
 LEFT JOIN notification_settings ns ON ns.user_id = n.user_id
 LEFT JOIN calls cl ON cl.id = n.call_id
 LEFT JOIN users caller ON caller.id = n.actor_id
+LEFT JOIN wb_comments wc ON wc.id = n.wb_comment_id
+LEFT JOIN wb_cards wcard ON wcard.id = wc.card_id
+LEFT JOIN wb_boards wb ON wb.id = wcard.board_id
 WHERE n.id = $1 AND n.read_at IS NULL AND n.kind <> 'access_expiring'
   AND (n.kind = 'panggilan' OR NOT (n.kind = ANY(coalesce(ns.push_muted_kinds, '{}'::text[]))))
 `
@@ -129,6 +133,10 @@ type PushTargetsRow struct {
 	TaskDivision   pgtype.Text
 	CallerName     string
 	CallMessage    string
+	WbBoardTitle   string
+	WbBoardID      pgtype.UUID
+	WbCardID       pgtype.UUID
+	WbCommentID    pgtype.UUID
 }
 
 // Satu notifikasi ke semua perangkat penerimanya, kecuali jenis yang dimatikan untuk push. Task terhapus tetap
@@ -158,6 +166,10 @@ func (q *Queries) PushTargets(ctx context.Context, id int64) ([]PushTargetsRow, 
 			&i.TaskDivision,
 			&i.CallerName,
 			&i.CallMessage,
+			&i.WbBoardTitle,
+			&i.WbBoardID,
+			&i.WbCardID,
+			&i.WbCommentID,
 		); err != nil {
 			return nil, err
 		}

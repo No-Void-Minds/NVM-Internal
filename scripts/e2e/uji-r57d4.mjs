@@ -17,6 +17,8 @@ const expect = (ok, where, msg) => {
   checks++;
   if (!ok) fails.push(`${where}: ${msg}`);
 };
+// Koordinat tersimpan bisa berselisih pecahan kecil (100 dan 100.00000000000001), jadi dibandingkan dengan toleransi.
+const eq = (a, b) => Math.abs(a - b) < 1e-6;
 
 const staf = await session(browser, BASE, "staf");
 const sApi = await api(browser, BASE, staf.state);
@@ -94,16 +96,16 @@ try {
   let e1 = cardOf(v, E.id);
   const a = e1.content.attach;
   expect(a && a.card === T.id && a.side === "bottom" && Math.abs(a.at - 25) <= 2, "menempel", JSON.stringify(a));
-  expect(Math.abs(e1.x + 20 - (T.x + 2 * a.at)) <= 1 && e1.y === 80, "ditarik ke tepi", JSON.stringify({ x: e1.x, y: e1.y }));
+  expect(Math.abs(e1.x + 20 - (T.x + 2 * a.at)) <= 1 && eq(e1.y, 80), "ditarik ke tepi", JSON.stringify({ x: e1.x, y: e1.y }));
   expect(e1.z > cardOf(v, T.id).z, "di atas task", `${e1.z} <= ${cardOf(v, T.id).z}`);
   expect((await ps.locator("[aria-live]").allTextContents()).some((t) => t.includes("Event menempel di tepi task.")), "diumumkan", "pengumuman tidak ada");
   await press("Control+z");
   v = await until((x) => !cardOf(x, E.id).content.attach);
-  expect(!cardOf(v, E.id).content.attach && cardOf(v, E.id).x === 400 && cardOf(v, E.id).y === 0, "undo tempel satu langkah", JSON.stringify(cardOf(v, E.id)));
+  expect(!cardOf(v, E.id).content.attach && eq(cardOf(v, E.id).x, 400) && eq(cardOf(v, E.id).y, 0), "undo tempel satu langkah", JSON.stringify(cardOf(v, E.id)));
   await press("Control+Shift+z");
-  v = await until((x) => !!cardOf(x, E.id).content.attach && cardOf(x, E.id).y === 80);
+  v = await until((x) => !!cardOf(x, E.id).content.attach && eq(cardOf(x, E.id).y, 80));
   e1 = cardOf(v, E.id);
-  expect(!!e1.content.attach && e1.y === 80, "redo tempel", JSON.stringify({ a: e1.content.attach, y: e1.y }));
+  expect(!!e1.content.attach && eq(e1.y, 80), "redo tempel", JSON.stringify({ a: e1.content.attach, y: e1.y }));
 
   // 2. Task digeser: event ikut dengan selisih yang sama.
   const t0 = cardOf(v, T.id);
@@ -111,7 +113,7 @@ try {
   v = await until((x) => cardOf(x, T.id).x !== t0.x);
   const t1 = cardOf(v, T.id);
   const e2 = cardOf(v, E.id);
-  expect(e2.x - e1.x === t1.x - t0.x && e2.y - e1.y === t1.y - t0.y && t1.x !== t0.x, "event ikut task", JSON.stringify({ t: [t1.x - t0.x, t1.y - t0.y], e: [e2.x - e1.x, e2.y - e1.y] }));
+  expect(eq(e2.x - e1.x, t1.x - t0.x) && eq(e2.y - e1.y, t1.y - t0.y) && !eq(t1.x, t0.x), "event ikut task", JSON.stringify({ t: [t1.x - t0.x, t1.y - t0.y], e: [e2.x - e1.x, e2.y - e1.y] }));
 
   // 3. Task diubah ukurannya lewat pegangan kanan: event tetap di 25 persen sisi bawah.
   await unselect();
@@ -130,10 +132,10 @@ try {
   const t2 = cardOf(v, T.id);
   const e3 = cardOf(v, E.id);
   const at = cardOf(v, E.id).content.attach.at;
-  expect(Math.abs(e3.x + 20 - (t2.x + (t2.w * at) / 100)) <= 1 && e3.y + 20 === t2.y + t2.h, "event ikut ubah ukuran", JSON.stringify({ t: [t2.x, t2.w], e: [e3.x, e3.y], at }));
+  expect(Math.abs(e3.x + 20 - (t2.x + (t2.w * at) / 100)) <= 1 && eq(e3.y + 20, t2.y + t2.h), "event ikut ubah ukuran", JSON.stringify({ t: [t2.x, t2.w], e: [e3.x, e3.y], at }));
   await press("Control+z");
-  v = await until((x) => cardOf(x, T.id).w === 200);
-  expect(cardOf(v, E.id).x === e2.x && cardOf(v, E.id).y === e2.y, "undo ubah ukuran membawa event", JSON.stringify([cardOf(v, E.id).x, e2.x]));
+  v = await until((x) => eq(cardOf(x, T.id).w, 200));
+  expect(eq(cardOf(v, E.id).x, e2.x) && eq(cardOf(v, E.id).y, e2.y), "undo ubah ukuran membawa event", JSON.stringify([cardOf(v, E.id).x, e2.x]));
 
   // 4. Event diseret jauh dari task: lepas.
   const e4 = cardOf(v, E.id);
@@ -144,7 +146,7 @@ try {
   const e5 = cardOf(v, E.id);
   await dragCenterTo(t3, t3, t3.x + 100 + 40, t3.y + 50);
   v = await until((x) => cardOf(x, T.id).x !== t3.x);
-  expect(cardOf(v, E.id).x === e5.x, "event lepas tidak ikut", JSON.stringify([cardOf(v, E.id).x, e5.x]));
+  expect(eq(cardOf(v, E.id).x, e5.x), "event lepas tidak ikut", JSON.stringify([cardOf(v, E.id).x, e5.x]));
 
   // 5. Penanda loop lewat Gaya bentuk.
   await unselect();
@@ -174,7 +176,7 @@ try {
   await ps.mouse.up();
   await settle(ps);
   v = await until((x) => cardOf(x, SP.id).x !== sp0.x);
-  expect(cardOf(v, IN.id).x - IN.x === cardOf(v, SP.id).x - sp0.x && cardOf(v, SP.id).x !== sp0.x, "sub-proses terbuka membawa isi", JSON.stringify([cardOf(v, IN.id).x, cardOf(v, SP.id).x]));
+  expect(eq(cardOf(v, IN.id).x - IN.x, cardOf(v, SP.id).x - sp0.x) && !eq(cardOf(v, SP.id).x, sp0.x), "sub-proses terbuka membawa isi", JSON.stringify([cardOf(v, IN.id).x, cardOf(v, SP.id).x]));
   expect((await ps.locator(`[data-card="${SP.id}"] [data-mark]`).count()) === 0, "terbuka tanpa [+]", "penanda tampil");
   expect((await ps.locator(`[data-card="${SC.id}"] [data-mark]`).count()) === 2, "tertutup bertanda [+]", "penanda tidak tampil");
   await unselect();
@@ -186,7 +188,7 @@ try {
   await ps.mouse.up();
   await settle(ps);
   v = await until((x) => cardOf(x, SC.id).y !== SC.y);
-  expect(cardOf(v, SC.id).y !== SC.y && cardOf(v, IN2.id).y === IN2.y, "sub-proses tertutup tidak membawa", JSON.stringify([cardOf(v, SC.id).y, cardOf(v, IN2.id).y]));
+  expect(!eq(cardOf(v, SC.id).y, SC.y) && eq(cardOf(v, IN2.id).y, IN2.y), "sub-proses tertutup tidak membawa", JSON.stringify([cardOf(v, SC.id).y, cardOf(v, IN2.id).y]));
   expect(errors.length === 0, "galat halaman", errors.join(" | "));
   await ctx.close();
 } finally {

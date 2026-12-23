@@ -131,7 +131,22 @@ try {
     await ps.locator(".wb-canvas").focus();
     await ps.keyboard.press("Escape");
     await ps.locator(`[data-card="${list[0].id}"]`).click();
-    await ps.locator(`[data-card="${list[1].id}"]`).click({ modifiers: ["Shift"] });
+    // Pegangan port kartu terpilih punya area sentuh 44 px di layar (WbDiagramHandles), dan kartu tampilan Lengkap
+    // bisa saling tumpang. Shift+klik di titik kartu kedua yang memang paling atas (elementFromPoint), bukan tengahnya.
+    const spot = await ps.evaluate((id) => {
+      const el = document.querySelector(`[data-card="${id}"]`);
+      const r = el.getBoundingClientRect();
+      for (const fy of [0.5, 0.25, 0.75, 0.1, 0.9]) {
+        for (const fx of [0.5, 0.25, 0.75, 0.1, 0.9]) {
+          const x = r.width * fx;
+          const y = r.height * fy;
+          if (el.contains(document.elementFromPoint(r.left + x, r.top + y))) return { x, y };
+        }
+      }
+      return null;
+    }, list[1].id);
+    expect(!!spot, "garis siku", "kartu orang kedua tertutup seluruhnya");
+    await ps.locator(`[data-card="${list[1].id}"]`).click({ modifiers: ["Shift"], position: spot ?? undefined });
     await ps.keyboard.press("Alt+Shift+KeyK");
     await saved(ps);
     const conn = (await boardOf(board)).connectors.find((c) => c.from === list[0].id && c.to === list[1].id);

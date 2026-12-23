@@ -352,6 +352,14 @@ export type Comment = {
   body: string
   created_at: string
   edited_at: string | null
+  // Revisi 81: nama terkini per id yang disebut di body sebagai <@id>.
+  mentions: Record<string, string>
+}
+
+export type MentionPerson = { id: number; name: string; username: string; avatar_id: string | null }
+
+export function mentionCandidates(board: string, signal?: AbortSignal) {
+  return apiGet<{ people: MentionPerson[] }>(`/whiteboard/boards/${board}/mention-candidates`, signal)
 }
 
 export function listComments(board: string, card: string, signal?: AbortSignal) {

@@ -661,3 +661,31 @@ FROM divisions d
 JOIN wb_boards b ON b.division_id = d.id AND b.is_division_home AND b.deleted_at IS NULL
 WHERE d.is_active
 ORDER BY lower(d.name), d.id;
+
+-- name: ListWbMentionPeople :many
+-- Revisi 81: calon sebutan, akun manusia aktif yang belum dihapus. Siapa yang boleh melihat papan dihitung paket
+-- access dari kolom yang sama dengan GetSessionUser (izin Whiteboard yang berlaku dan divisi direksi lain), supaya
+-- aturan lihat tetap satu sumber.
+SELECT u.id, u.name, u.username, u.avatar_id, u.role, u.division_id,
+       COALESCE((SELECT array_agg(r.division_id ORDER BY r.division_id) FROM access_requests r
+                 WHERE r.requester_id = u.id AND r.kind = 'whiteboard' AND r.status = 'approved' AND r.until > now()
+                   AND r.requester_division_id = u.division_id), '{}')::bigint[] AS grant_divisions,
+       (CASE WHEN u.role IN ('direksi', 'sekretaris') THEN
+          COALESCE((SELECT array_agg(p.id ORDER BY p.id) FROM divisions p
+                    WHERE p.is_direksi AND p.deleted_at IS NULL AND p.id <> u.division_id), '{}')
+        ELSE '{}' END)::bigint[] AS direksi_peers
+FROM users u
+WHERE u.is_active AND NOT u.is_service AND u.deleted_at IS NULL
+ORDER BY lower(u.name), u.id;
+
+-- name: ListUserNamesByIDs :many
+-- Nama terkini untuk sebutan di komentar, termasuk akun nonaktif supaya komentar lama tetap terbaca.
+SELECT id, name FROM users WHERE id = ANY(@ids::bigint[]);
+
+-- name: InsertWbMentionNotifications :exec
+-- Penerima disaring lagi di sini (akun manusia aktif, bukan penyebut), sama seperti InsertNotifications.
+INSERT INTO notifications (user_id, kind, wb_comment_id, actor_id)
+SELECT u.id, 'wb_mention', @comment_id, @actor_id::bigint
+FROM users u
+WHERE u.id = ANY(@user_ids::bigint[]) AND u.is_active AND NOT u.is_service AND u.deleted_at IS NULL
+  AND u.id <> @actor_id::bigint;
