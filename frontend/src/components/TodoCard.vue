@@ -333,8 +333,8 @@ function titleUrl(title: string): string | null {
                     >
                       <path
                         d="M5 13l4 4L19 7"
-                        class="transition-[stroke-dashoffset] duration-150 ease-out motion-reduce:transition-none"
-                        :style="{ strokeDasharray: 24, strokeDashoffset: item.done ? 0 : 24 }"
+                        class="transition-opacity duration-150 ease-out motion-reduce:transition-none"
+                        :style="{ opacity: item.done ? 1 : 0 }"
                       />
                     </svg>
                   </span>

@@ -1026,8 +1026,8 @@ const buttonSecondary =
             class="mt-2 h-1.5 overflow-hidden rounded-[2px] border border-line bg-canvas"
           >
             <div
-              class="h-full bg-mark transition-[width] duration-200"
-              :style="{ width: `${subtaskPercent}%` }"
+              class="h-full origin-left bg-mark transition-transform duration-200 motion-reduce:transition-none"
+              :style="{ transform: `scaleX(${subtaskPercent / 100})` }"
             />
           </div>
 

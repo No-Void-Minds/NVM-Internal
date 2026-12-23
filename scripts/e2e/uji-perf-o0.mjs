@@ -287,6 +287,10 @@ async function load(page, cdp, url, ready, reload, full) {
   const isJs = (r) => r.type === "Script";
   const isCss = (r) => r.type === "Stylesheet";
   const isApi = (r) => new URL(r.url).pathname.startsWith("/api/") && r.type !== "WebSocket";
+  // PERF_PROBE=req: urutan request (mulai, selesai, KB terkirim) untuk mencari rantai jaringan sebelum LCP.
+  if (process.env.PERF_PROBE === "req" && !reload)
+    for (const r of [...all].sort((a, b) => a.start - b.start))
+      console.log(`REQ ${Math.round((r.start - t0) * 1000)}-${r.end ? Math.round((r.end - t0) * 1000) : "?"} ms ${r1(r.enc / 1024)} KB ${r.type} ${new URL(r.url).pathname}`);
   const vitals = await page.evaluate(() => ({
     fcp: performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? null,
     lcp: window.__perf?.lcp ?? null,

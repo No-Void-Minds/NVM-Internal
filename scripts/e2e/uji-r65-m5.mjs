@@ -274,9 +274,9 @@ try {
     {
       const { ctx, p } = await open("direksi", width, height);
       await p.goto(`${BASE}/pengaturan`);
-      await p.getByRole("button", { name: "Tambah divisi" }).waitFor({ timeout: 10000 });
+      await p.getByRole("button", { name: "Tambah divisi", exact: true }).waitFor({ timeout: 10000 });
       await checkLayout(p, W, "pengaturan", phone);
-      await p.getByRole("button", { name: "Tambah divisi" }).click();
+      await p.getByRole("button", { name: "Tambah divisi", exact: true }).click();
       const dlg = p.locator("dialog[open]");
       await dlg.waitFor({ timeout: 3000 });
       if (phone) {

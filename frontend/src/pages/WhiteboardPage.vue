@@ -16,6 +16,7 @@ import BaseDialog from '../components/BaseDialog.vue'
 import UserAvatar from '../components/UserAvatar.vue'
 import RowMenu from '../components/RowMenu.vue'
 import AccessLocked from '../components/AccessLocked.vue'
+import LoadingSkeleton from '../components/LoadingSkeleton.vue'
 import WbDivisionPicker from '../components/whiteboard/WbDivisionPicker.vue'
 import { accessVersion, lockedDivision } from '../utils/akses'
 import WbRichText from '../components/whiteboard/WbRichText'
@@ -142,14 +143,19 @@ import {
   listBoards,
   listHomes,
 } from '../api/whiteboard'
+import { takeBoard } from '../api/wbEarly'
 import { formatBytes } from '../utils/attachment'
 import { pastedFiles } from '../utils/pasteFiles'
 import { useSessionStore } from '../stores/session'
 import { formatDateTime } from '../utils/format'
 import {
+  activityDays,
   activityText,
+  findCards,
   bounds,
   cardLabel,
+  cardTitle,
+  LOD_ZOOM,
   clamp,
   colors,
   columnLayout,
@@ -237,7 +243,7 @@ import {
   type PersonContent,
   type PersonInfo,
 } from '../utils/wbPerson'
-import { find as findShortcut, label as keyLabel, type ShortcutId } from '../utils/wbShortcuts'
+import { HELP, find as findShortcut, label as keyLabel, type ShortcutId } from '../utils/wbShortcuts'
 import { restack, stackOrder, stackRanks, type StackKind } from '../utils/wbStack'
 
 // Whiteboard seperti Milanote (docs/whiteboard.md): semua adalah papan. /whiteboard membuka papan akar bersama,
@@ -346,7 +352,9 @@ async function load(keepView = false) {
         return
       }
     }
-    const res = await getBoard(boardKey.value, ctrl.signal)
+    const res = await ((!keepView && takeBoard(boardKey.value)) || getBoard(boardKey.value, ctrl.signal))
+    // Jawaban dari takeBoard tidak bisa dibatalkan signal; navigasi ke papan lain di tengahnya diabaikan di sini.
+    if (ctrl.signal.aborted) return
     board.value = res.board
     canWrite.value = res.can_write
     if (!keepView) startMount()
@@ -1148,6 +1156,7 @@ function colorOf(userId: number) {
 }
 
 function onSocketMessage(m: Record<string, unknown>) {
+  if (historyOpen.value && HISTORY_EVENTS.has(String(m.t))) scheduleHistoryReload()
   switch (m.t) {
     case 'joined': {
       if (m.resync) load(true)
@@ -2817,6 +2826,7 @@ const actions: Partial<Record<ShortcutId, () => void>> = {
   addTable: () => void addCard('table', menuAt ?? undefined),
   addShape: () => void addCard('shape', menuAt ?? undefined, newShapeContent('rect'), { w: 160, h: 100 }),
   snap: toggleSnap,
+  findInBoard: () => openFind(),
 }
 // Pintasan yang ditangani tabel ini; sisanya (Ctrl+C, Ctrl+D, Ctrl+Z, Ctrl+A, N, G, Delete) tetap di penangan lama.
 const KEY_ACTIONS: ShortcutId[] = (Object.keys(actions) as ShortcutId[]).filter(
@@ -6281,6 +6291,11 @@ function onKeydown(e: KeyboardEvent) {
       e.preventDefault()
       addCard('note')
       return
+    // Dibaca dari e.key, bukan kode tombol: letak ? berbeda per tata letak keyboard.
+    case '?':
+      e.preventDefault()
+      helpOpen.value = true
+      return
     case 'g':
     case 'G':
       e.preventDefault()
@@ -6299,16 +6314,167 @@ const historyOpen = ref(false)
 const activity = shallowRef<Activity[]>([])
 const historyState = ref<'loading' | 'error' | 'ok'>('loading')
 const historyError = ref('')
+// Revisi 80 O4: saring per orang, kelompok per hari, Tampilkan kartu, dan Pulihkan hapusan langsung dari Riwayat.
+const historyWho = ref(0)
+const historyNote = ref<{ text: string; bad?: boolean } | null>(null)
+const historyBusy = ref('')
 
 async function openHistory() {
   historyOpen.value = true
-  historyState.value = 'loading'
+  historyNote.value = null
+  await reloadHistory(false)
+}
+
+// quiet: muat ulang di latar (perubahan orang lain) tanpa mengganti daftar dengan teks memuat.
+async function reloadHistory(quiet = true) {
+  if (!quiet || historyState.value !== 'ok') historyState.value = 'loading'
   try {
     activity.value = (await boardActivity(bid.value)).activity
     historyState.value = 'ok'
   } catch (e) {
+    if (quiet && historyState.value === 'ok') return
     historyError.value = e instanceof ApiError ? e.message : 'Riwayat gagal dimuat.'
     historyState.value = 'error'
+  }
+}
+
+// Pesan WS yang menambah baris riwayat; beberapa yang beruntun digabung jadi satu muat ulang.
+const HISTORY_EVENTS = new Set(['changed', 'deleted', 'moved', 'connectors', 'connectors_gone', 'renamed'])
+let historyTimer: ReturnType<typeof setTimeout> | undefined
+function scheduleHistoryReload() {
+  clearTimeout(historyTimer)
+  historyTimer = setTimeout(() => historyOpen.value && void reloadHistory(), 1500)
+}
+
+const historyPeople = computed(() => {
+  const m = new Map<number, string>()
+  for (const a of activity.value) if (!m.has(a.user_id)) m.set(a.user_id, a.user_name)
+  return [...m].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, 'id'))
+})
+const historyDays = computed(() =>
+  activityDays(
+    historyWho.value ? activity.value.filter((a) => a.user_id === historyWho.value) : activity.value,
+  ),
+)
+
+function historyBatch(a: Activity): string {
+  return a.action === 'cards_deleted' && typeof a.summary.batch === 'string' ? a.summary.batch : ''
+}
+
+async function historyShow(id: string) {
+  historyOpen.value = false
+  listMode.value = false
+  await nextTick()
+  select([id])
+  await focusCard(id)
+}
+
+// Pulihkan dari Riwayat: hak tulis dan isi Tempat sampah tetap dicek server. Kartu yang kembali dicatat sebagai satu
+// langkah tambah, jadi Ctrl+Z membuangnya lagi.
+async function historyRestore(batch: string) {
+  if (historyBusy.value) return
+  historyBusy.value = batch
+  historyNote.value = null
+  const before = new Set(cards.value.map((c) => c.id))
+  try {
+    const res = await saving(() => restoreBatch(batch))
+    if (!res) {
+      historyNote.value = { text: 'Koneksi terputus. Pemulihan dikirim saat tersambung lagi.' }
+      return
+    }
+    await load(true)
+    const ids = cards.value.filter((c) => !before.has(c.id)).map((c) => c.id)
+    if (ids.length) record({ kind: 'create', ids })
+    historyNote.value = {
+      text: ids.length
+        ? `${ids.length} kartu dipulihkan. Urungkan dengan ${keyLabel('undo')} kalau keliru.`
+        : 'Isi Tempat sampah dipulihkan.',
+    }
+    await reloadHistory()
+  } catch (e) {
+    historyNote.value = {
+      text: e instanceof ApiError ? e.message : 'Pemulihan gagal. Coba lagi.',
+      bad: true,
+    }
+  } finally {
+    historyBusy.value = ''
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Cari di papan ini dan daftar pintasan (revisi 80 O4)
+
+const helpOpen = ref(false)
+const findOpen = ref(false)
+const findQ = ref('')
+const findIdx = ref(-1)
+const findInput = ref<HTMLInputElement | null>(null)
+// Kartu di cabang mind map yang dilipat tidak ikut: tidak terlihat dan tidak bisa dipilih.
+const findHits = computed(() =>
+  findOpen.value
+    ? findCards(
+        cards.value.filter((c) => !mind.value.hidden.has(c.id)),
+        findQ.value,
+      )
+    : [],
+)
+watch(findQ, () => (findIdx.value = -1))
+const findStatus = computed(() => {
+  const n = findHits.value.length
+  if (!findQ.value.trim()) return ''
+  if (!n) return 'Tidak ada yang cocok'
+  return findIdx.value >= 0 ? `${findIdx.value + 1} dari ${n}` : `${n} kartu`
+})
+
+async function openFind() {
+  if (state.value !== 'ok') return
+  listMode.value = false
+  findOpen.value = true
+  await nextTick()
+  findInput.value?.focus()
+  findInput.value?.select()
+}
+
+function closeFind() {
+  // Fokus kembali ke kartu yang ditemukan (bisa langsung diubah atau dihapus), kalau tidak ke kanvas. Dibaca sebelum
+  // bar ditutup: hasil cari kosong begitu findOpen false.
+  const id = findIdx.value >= 0 ? findHits.value[findIdx.value] : undefined
+  findOpen.value = false
+  if (id && byId.value.has(id)) void focusCard(id)
+  else canvas.value?.focus()
+}
+
+function findStep(dir: 1 | -1) {
+  const hits = findHits.value
+  if (!hits.length) return
+  findIdx.value = (findIdx.value + dir + hits.length) % hits.length
+  const id = hits[findIdx.value]!
+  const c = shownById.value.get(id) ?? byId.value.get(id)
+  if (!c) return
+  select([id])
+  focusedId.value = id
+  // Di bawah zoom level of detail isi kartu tidak terbaca, jadi hasil cari dibawa ke 100%.
+  const z = view.value.zoom < LOD_ZOOM ? 1 : view.value.zoom
+  view.value = {
+    zoom: z,
+    x: size.value.w / 2 - (c.x + c.w / 2) * z,
+    y: size.value.h / 2 - (c.y + c.h / 2) * z,
+  }
+  announce.value = `Kartu ${findIdx.value + 1} dari ${hits.length}: ${cardTitle(c)}`
+}
+
+function onFindKey(e: KeyboardEvent) {
+  if (e.key === 'Enter') {
+    e.preventDefault()
+    findStep(e.shiftKey ? -1 : 1)
+  } else if (e.key === 'Escape') {
+    e.preventDefault()
+    e.stopPropagation()
+    closeFind()
+  } else if ((e.ctrlKey || e.metaKey) && e.code === 'KeyF') {
+    // Ctrl+F kedua memilih teks cari, bukan membuka pencarian browser yang tidak melihat kartu di luar layar.
+    e.preventDefault()
+    findInput.value?.select()
   }
 }
 
@@ -6322,6 +6488,10 @@ watch(
     focusedId.value = null
     titleEditing.value = false
     searchOpen.value = false
+    findOpen.value = false
+    findQ.value = ''
+    historyOpen.value = false
+    historyWho.value = 0
     remoteLocks.value = {}
     remoteGrabs.value = {}
     remoteSel.value = {}
@@ -6599,6 +6769,7 @@ const toolBtn =
         label="Opsi papan"
         :items="[
           { label: 'Cari papan dan kartu', action: openSearch },
+          { label: 'Cari di papan ini', action: openFind },
           { label: 'Riwayat papan', action: openHistory },
           {
             label: listMode ? 'Tampilkan kanvas' : 'Tampilkan daftar',
@@ -6705,13 +6876,13 @@ const toolBtn =
       </aside>
 
       <div class="relative min-w-0 flex-1">
-        <div
+        <LoadingSkeleton
           v-if="state === 'loading'"
-          class="flex h-full items-center justify-center text-ink-muted"
-          role="status"
-        >
-          Memuat papan...
-        </div>
+          class="h-full overflow-hidden bg-canvas p-6"
+          label="Memuat papan..."
+          shape="cards"
+          :rows="6"
+        />
         <div v-else-if="state === 'error' && locked" class="mx-auto w-full max-w-xl p-4">
           <AccessLocked kind="whiteboard" :division="locked" @back="router.push({ name: 'whiteboard' })" />
         </div>
@@ -7181,6 +7352,100 @@ const toolBtn =
           Terputus, menyambung ulang. Perubahan disimpan saat tersambung lagi.
         </p>
 
+        <!-- Cari di papan ini (revisi 80 O4): kanan atas di desktop, di bawah bar pilihan di ponsel. -->
+        <form
+          v-if="findOpen && state === 'ok' && !listMode"
+          role="search"
+          aria-label="Cari di papan ini"
+          class="absolute top-2 right-2 z-30 flex w-[min(24rem,calc(100%-1rem))] items-center gap-1 rounded-card border border-line bg-surface p-1 shadow-menu max-md:top-28"
+          data-testid="wb-find"
+          @submit.prevent="findStep(1)"
+        >
+          <label :for="`${uid}-find`" class="sr-only">Teks yang dicari di papan ini</label>
+          <input
+            :id="`${uid}-find`"
+            ref="findInput"
+            v-model="findQ"
+            type="search"
+            enterkeyhint="search"
+            autocomplete="off"
+            placeholder="Cari di papan ini"
+            class="min-h-11 min-w-0 flex-1 rounded-card border border-line bg-surface px-2 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-mark"
+            @keydown="onFindKey"
+          />
+          <span
+            class="shrink-0 px-1 text-sm text-ink-muted tabular-nums"
+            role="status"
+            data-testid="wb-find-status"
+          >
+            {{ findStatus }}
+          </span>
+          <button
+            type="button"
+            :class="iconBtn"
+            class="border-transparent"
+            aria-label="Hasil sebelumnya"
+            title="Hasil sebelumnya (Shift Enter)"
+            :disabled="!findHits.length"
+            @click="findStep(-1)"
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              class="size-5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.75"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M6 15l6-6 6 6" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            :class="iconBtn"
+            class="border-transparent"
+            aria-label="Hasil berikutnya"
+            title="Hasil berikutnya (Enter)"
+            :disabled="!findHits.length"
+            @click="findStep(1)"
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              class="size-5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.75"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            :class="iconBtn"
+            class="border-transparent"
+            aria-label="Tutup pencarian di papan"
+            title="Tutup (Escape)"
+            @click="closeFind"
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              class="size-5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.75"
+              stroke-linecap="round"
+            >
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
+        </form>
+
         <!-- Minimap mulai 768 px: persegi per kartu dan bingkai layar, klik memindah tampilan ke titik itu. -->
         <WbMinimap
           v-if="state === 'ok' && !listMode && !phone"
@@ -7271,6 +7536,50 @@ const toolBtn =
             <span class="text-sm text-ink tabular-nums">{{ zoomPercent }}%</span>
           </RowMenu>
           <template v-else>
+            <button
+              type="button"
+              :class="iconBtn"
+              class="border-transparent"
+              aria-label="Cari di papan ini"
+              :title="`Cari di papan ini (${keyLabel('findInBoard')})`"
+              data-testid="wb-find-open"
+              @click="openFind"
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                class="size-5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.75"
+                stroke-linecap="round"
+              >
+                <path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M20 20l-4-4" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              :class="iconBtn"
+              class="border-transparent"
+              aria-label="Pintasan keyboard"
+              title="Pintasan keyboard (?)"
+              data-testid="wb-help-open"
+              @click="helpOpen = true"
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                class="size-5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.75"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <rect x="3" y="6" width="18" height="12" rx="2" />
+                <path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8" />
+              </svg>
+            </button>
             <button
               type="button"
               :class="iconBtn"
@@ -7444,7 +7753,8 @@ const toolBtn =
       Delete: hapus. Ctrl A: pilih semua. Ctrl Z dan Ctrl Shift Z: urungkan dan ulangi. Ctrl C, Ctrl V, Ctrl
       D: salin, tempel, duplikat. N: catatan baru. Ctrl 0: pas ke layar. Tahan Spasi untuk menggeser kanvas.
       Di kolom, Shift dan panah atas atau bawah mengubah urutan kartu. Tempel gambar atau berkas dengan Ctrl
-      V. Garis, komentar, dan pindah papan ada di bar kartu terpilih.
+      V. Garis, komentar, dan pindah papan ada di bar kartu terpilih. Tanda tanya: daftar pintasan lengkap.
+      Ctrl F: cari di papan ini.
     </p>
     <p class="sr-only" aria-live="polite">{{ announce }}</p>
 
@@ -7744,17 +8054,92 @@ const toolBtn =
       <div class="min-h-0 flex-1 overflow-y-auto px-5 py-4">
         <p v-if="historyState === 'loading'" role="status" class="text-ink-muted">Memuat riwayat...</p>
         <p v-else-if="historyState === 'error'" role="alert" class="text-danger">{{ historyError }}</p>
-        <p v-else-if="activity.length === 0" class="text-ink-muted">Belum ada riwayat.</p>
-        <ol v-else class="flex flex-col gap-3">
-          <li v-for="a in activity" :key="a.id" class="border-b border-line pb-3 last:border-b-0">
-            <p>
-              <span class="font-semibold">{{ a.user_name }}</span> {{ activityText(a) }}
-            </p>
-            <p class="text-sm text-ink-muted">
-              <time :datetime="a.updated_at">{{ formatDateTime(a.updated_at) }}</time>
-            </p>
-          </li>
-        </ol>
+        <p v-else-if="activity.length === 0" class="text-ink-muted">
+          Belum ada riwayat. Perubahan kartu, garis, dan judul papan tercatat di sini.
+        </p>
+        <template v-else>
+          <div v-if="historyPeople.length > 1" class="mb-4 flex flex-col gap-1">
+            <label :for="`${uid}-who`" class="text-sm font-medium">Tampilkan perubahan dari</label>
+            <select
+              :id="`${uid}-who`"
+              v-model.number="historyWho"
+              class="min-h-11 rounded-card border border-line bg-surface px-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mark"
+              data-testid="wb-history-who"
+            >
+              <option :value="0">Semua orang</option>
+              <option v-for="p in historyPeople" :key="p.id" :value="p.id">{{ p.name }}</option>
+            </select>
+          </div>
+          <p
+            v-if="historyNote"
+            :role="historyNote.bad ? 'alert' : 'status'"
+            class="mb-3"
+            :class="historyNote.bad ? 'text-danger' : 'text-ink'"
+            data-testid="wb-history-note"
+          >
+            {{ historyNote.text }}
+          </p>
+          <p v-if="historyDays.length === 0" class="text-ink-muted">Orang ini belum mengubah papan.</p>
+          <section v-for="d in historyDays" :key="d.day" class="mb-4 last:mb-0">
+            <h3 class="mb-2 text-sm font-semibold text-ink-muted">{{ d.label }}</h3>
+            <ol class="flex flex-col gap-3">
+              <li
+                v-for="a in d.items"
+                :key="a.id"
+                class="border-b border-line pb-3 last:border-b-0"
+                data-testid="wb-history-item"
+              >
+                <p>
+                  <span class="font-semibold">{{ a.user_name }}</span> {{ activityText(a) }}
+                </p>
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <time :datetime="a.updated_at" class="text-sm text-ink-muted">{{
+                    formatDateTime(a.updated_at)
+                  }}</time>
+                  <button
+                    v-if="a.entity_id && byId.has(a.entity_id)"
+                    type="button"
+                    class="min-h-11 text-sm font-medium text-accent underline underline-offset-2 hover:text-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mark"
+                    @click="historyShow(a.entity_id)"
+                  >
+                    Tampilkan kartu
+                  </button>
+                  <button
+                    v-if="canWrite && historyBatch(a)"
+                    type="button"
+                    class="min-h-11 text-sm font-medium text-accent underline underline-offset-2 hover:text-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mark disabled:opacity-60"
+                    :disabled="!!historyBusy"
+                    @click="historyRestore(historyBatch(a))"
+                  >
+                    {{ historyBusy === historyBatch(a) ? 'Memulihkan...' : 'Pulihkan' }}
+                  </button>
+                </div>
+              </li>
+            </ol>
+          </section>
+        </template>
+      </div>
+    </BaseDialog>
+
+    <BaseDialog :open="helpOpen" title="Pintasan keyboard" variant="panel" @close="helpOpen = false">
+      <div class="min-h-0 flex-1 overflow-y-auto px-5 py-4" data-testid="wb-help">
+        <p class="mb-4 text-sm text-ink-muted">
+          Berlaku saat fokus di kanvas. Di Mac, Ctrl bisa diganti Command.
+        </p>
+        <section v-for="sec in HELP" :key="sec.title" class="mb-5 last:mb-0">
+          <h3 class="mb-2 font-semibold">{{ sec.title }}</h3>
+          <dl class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1.5">
+            <template v-for="r in sec.rows" :key="sec.title + r.keys + r.text">
+              <dt class="min-w-0 break-words">{{ r.text }}</dt>
+              <dd class="text-right">
+                <kbd
+                  class="rounded border border-line bg-canvas px-1.5 py-0.5 font-mono text-sm whitespace-nowrap"
+                  >{{ r.keys }}</kbd
+                >
+              </dd>
+            </template>
+          </dl>
+        </section>
       </div>
     </BaseDialog>
   </div>

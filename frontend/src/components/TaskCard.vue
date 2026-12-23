@@ -31,7 +31,7 @@ const percent = computed(() =>
   <!-- Judul adalah tombol yang membentang ke seluruh kartu (after:inset-0), sehingga di langkah 4 tombol
        Pindahkan bisa ditaruh di dalam kartu tanpa menjadi tombol di dalam tombol. -->
   <article
-    class="relative rounded-card border p-3 transition-colors md:p-4 duration-150 hover:border-ink has-[h3_button:focus-visible]:outline-2 has-[h3_button:focus-visible]:outline-offset-2 has-[h3_button:focus-visible]:outline-mark"
+    class="relative rounded-card border p-3 md:p-4 hover:border-ink has-[h3_button:focus-visible]:outline-2 has-[h3_button:focus-visible]:outline-offset-2 has-[h3_button:focus-visible]:outline-mark"
     :class="
       fromDireksi
         ? 'border-direksi-line bg-direksi-bg'
@@ -100,7 +100,11 @@ const percent = computed(() =>
       </p>
       <!-- Dekoratif: angka di atasnya yang dibaca pembaca layar. -->
       <div class="mt-1 h-1.5 overflow-hidden rounded-[2px] border border-line bg-canvas" aria-hidden="true">
-        <div class="h-full bg-mark transition-[width] duration-200" :style="{ width: `${percent}%` }" />
+        <!-- Revisi 80 O5: skala, bukan lebar, supaya animasinya hanya transform. -->
+        <div
+          class="h-full origin-left bg-mark transition-transform duration-200 motion-reduce:transition-none"
+          :style="{ transform: `scaleX(${percent / 100})` }"
+        />
       </div>
     </div>
 

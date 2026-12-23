@@ -1,6 +1,6 @@
 # Optimasi (revisi 80)
 
-Status: **Gelombang 1 (O0 sampai O3) selesai, menunggu rilis. Gelombang 2 (O4 sampai O6) mulai setelah Rifky bilang lanjut.**
+Status: **Gelombang 1 dirilis (8392722). Gelombang 2 (O4 sampai O6) selesai di worktree, belum di-commit. Menunggu keputusan Rifky untuk usulan di bagian 8 dan 10.**
 
 Revisi 80 dikerjakan dalam dua gelombang. Gelombang 1 (O1 backend, O2 frontend, O3 Whiteboard) hanya soal performa, dan tampilannya tidak berubah. Gelombang 2 (O4 fitur Whiteboard, O5 poles UI, O6 gerbang akhir) baru dimulai setelah gelombang 1 dirilis dan Rifky bilang lanjut. Produksi berada di migrasi 45. Kalau ada migrasi baru, nomornya mulai 000046.
 
@@ -272,6 +272,106 @@ Tampilan, alur, dan data tidak berubah. Yang bisa terasa:
 - Kompresi API di produksi (temuan 8): cek sekali `curl -sI -H "Accept-Encoding: gzip" https://novoidminds.xyz/api/health` dari luar. Bila tidak ada `content-encoding`, tambahkan `gzip_proxied any;` di `frontend/nginx.conf` pada rilis berikutnya.
 - Seed O0 tetap di DB dev sampai O6 selesai. Cara menghapusnya ada di bagian 1.
 
+## 8. O4 fitur Whiteboard
+
+### Yang sudah ada sebelum revisi 80
+
+Dibandingkan Milanote dan Miro, Whiteboard NVM sudah punya: catatan, judul, checklist, tabel, gambar, berkas, tautan dengan pratinjau, kolom, papan bersarang, gambar bebas, bentuk dan diagram (mind map, UML, ERD), kartu orang, garis penghubung, komentar, template, Tempat sampah, ekspor PNG dan PDF, kursor dan pilihan orang lain secara realtime, kunci edit, kelompok, kunci posisi, sejajar dan sebar (Alt+Shift+A sampai Y), samakan ukuran, rapikan, peta kecil, zoom ke pilihan (Shift+2), salin dan tempel antar papan (format clipboard `nvm-whiteboard:`), Tampilan Daftar, dan pencarian isi lintas papan dengan lompat ke kartu. Karena itu sebagian besar daftar di permintaan revisi 80 tinggal diperiksa, bukan dibuat.
+
+### Belum ada, berurut manfaat untuk tim marketing lalu risiko
+
+| No | Fitur | Ada di | Manfaat | Risiko | Keputusan |
+|---|---|---|---|---|---|
+| 1 | Daftar pintasan (tekan ?) | Miro | Pintasan revisi 50 sudah banyak tetapi tidak terlihat di mana pun selain menu klik kanan | Rendah, hanya tampilan | Dikerjakan |
+| 2 | Cari di papan ini (Ctrl+F) | Miro, Milanote | Papan kampanye besar; Ctrl+F browser tidak melihat kartu di luar layar (culling) | Rendah, hanya baca data yang sudah dimuat | Dikerjakan |
+| 3 | Riwayat papan yang bisa dipakai: per hari, saring per orang, Tampilkan kartu, Pulihkan hapusan | Miro (activity), Milanote (trash) | Riwayat sebelumnya hanya daftar kalimat 200 baris; memulihkan harus lewat Tempat sampah | Rendah, endpoint sama dengan Tempat sampah | Dikerjakan |
+| 4 | Kembalikan papan utuh ke titik waktu (snapshot versi) | Miro | Tinggi saat papan rusak massal | Tinggi: butuh tabel snapshot dan pemulihan yang menimpa banyak kartu | Usulan, tunggu persetujuan |
+| 5 | Sebut orang (@nama) di komentar dengan notifikasi | Miro, Milanote | Tinggi untuk review materi | Sedang: menambah jenis notifikasi dan push, mengubah perilaku notifikasi yang dipakai tim | Usulan, tunggu persetujuan |
+| 6 | Deadline dan PIC per butir checklist | Milanote | Sedang; tumpang tindih dengan Task | Sedang: data baru di isi kartu, dua sumber deadline | Usulan, tunggu persetujuan |
+| 7 | Mode presentasi per bingkai (frame) | Miro | Sedang untuk presentasi ke Direksi | Sedang: butuh jenis kartu bingkai baru | Usulan, tunggu persetujuan |
+| 8 | Ajak semua orang ke tampilanku (follow) | Miro | Sedang untuk rapat | Rendah sampai sedang: hanya pesan WS, tanpa migrasi | Kandidat berikutnya tanpa migrasi |
+| 9 | Voting titik dan timer | Miro | Sedang untuk brainstorming | Sedang: data suara per orang | Usulan, tunggu persetujuan |
+| 10 | Video YouTube dan Instagram tersemat | Milanote | Sedang | Tinggi: iframe pihak ketiga membuka CSP revisi 64 | Tidak disarankan |
+| 11 | Tautan baca publik tanpa login | Miro, Milanote | Rendah untuk sistem internal | Tinggi: melewati akses per divisi revisi 68, 73, 78 | Tidak disarankan |
+
+### Yang dikerjakan
+
+- **Daftar pintasan.** Tombol `?` di kanvas, atau tombol keyboard di kanan bawah (desktop). Isinya dibangun dari tabel `SHORTCUTS` yang sama dengan penangan keyboard dan menu klik kanan, jadi teksnya tidak bisa berbeda dari tombol yang berlaku. `TEXT` bertipe `Record<ShortcutId, string>`, jadi pintasan baru tanpa teks gagal di `vue-tsc`, dan `tests/wbFind.test.ts` memastikan setiap pintasan muncul tepat sekali. Ponsel tidak menampilkan tombolnya (tanpa keyboard fisik).
+- **Cari di papan ini.** Ctrl+F saat fokus di kanvas, tombol kaca pembesar di kanan bawah (desktop), atau menu Opsi papan (ponsel). Mencari judul, isi catatan, butir checklist, teks bentuk, dan sel tabel, tanpa beda huruf besar kecil, dalam urutan baca. Enter dan Shift+Enter berpindah hasil, kartu dipilih dan dibawa ke tengah layar; di bawah zoom 40 persen (isi tidak terbaca) dibawa ke 100 persen. Escape menutup dan memindah fokus ke kartu yang ditemukan. Teks per kartu disimpan di WeakMap per objek kartu, jadi tidak pernah basi dan tidak dihitung ulang tiap ketikan.
+- **Riwayat papan.** Dikelompokkan per hari kantor (Asia/Jakarta, "Hari ini", "Kemarin"), saringan per orang bila lebih dari satu orang mengubah papan, tombol Tampilkan kartu untuk baris yang kartunya masih ada, dan Pulihkan untuk baris hapus. Riwayat yang sedang terbuka dimuat ulang 1,5 detik setelah pesan WS perubahan dari orang lain (beberapa pesan beruntun digabung).
+
+### Hak akses, realtime, Urungkan, ekspor, ponsel, keyboard
+
+| Fitur | Hak akses | Realtime | Urungkan | Ekspor | Ponsel | Keyboard |
+|---|---|---|---|---|---|---|
+| Daftar pintasan | Tidak membaca atau mengubah data | Tidak perlu | Tidak perlu | Tidak perlu | Tidak tampil (tanpa keyboard) | `?`, Escape menutup |
+| Cari di papan ini | Hanya kartu papan yang sudah dimuat (sudah disaring server per divisi) | Hasil dihitung dari kartu terkini, jadi kartu baru orang lain langsung ikut | Tidak mengubah data | Tidak perlu | Menu Opsi papan, bar di bawah bar pilihan | Ctrl+F, Enter, Shift+Enter, Escape |
+| Riwayat: Pulihkan | Server `Restore`: batch harus terlihat di Tempat sampah aktor dan `mayWrite` papan tujuan; tombol hanya untuk yang bisa menulis | Riwayat terbuka dimuat ulang dari pesan WS | Kartu yang kembali dicatat sebagai satu langkah tambah, Ctrl+Z membuangnya lagi | Tidak perlu | Dialog panel penuh | Tombol biasa, Tab dan Enter |
+
+Uji: `scripts/e2e/uji-r80.mjs` (1280 dan 360 px), 54 pemeriksaan.
+
+## 9. O5 poles UI/UX
+
+Dial dari Sprint 11 tetap: ENERGY 1, RHYTHM 2, MOTION 2 (revisi 80: animasi hanya transform dan opacity, 120 sampai 200 ms, tidak memblokir input, mati saat `prefers-reduced-motion`). Tanpa warna baru.
+
+Audit yang dijalankan: state memuat semua halaman (`LoadingSkeleton` sudah dipakai di Task, Detail, Aktivitas, Arsip, Pengguna, Audit, Pengaturan, Akses; yang masih teks polos: Timeline dan Whiteboard), semua transisi dan animasi di `style.css` dan komponen, dan pesan galat (galat jaringan sudah spesifik dari `api/client.ts`; teks "tidak terduga" hanya untuk galat kode, jadi dibiarkan). Kosong dan galat per halaman sudah ada sejak Sprint 11 dan tidak diubah.
+
+### Design Read per halaman yang diubah
+
+- Whiteboard: kanvas kerja tim marketing untuk merancang kampanye, bahasa visual NVM (kertas, tinta, garis tipis), ENERGY 1, RHYTHM 2, MOTION 2. Bar cari menempel di kanan atas seperti bar pilihan (permukaan surface, garis line, bayangan menu), tanpa warna baru. Daftar pintasan memakai panel kanan yang sama dengan Riwayat. Skeleton memuat berupa kartu di atas kanvas, bentuk yang sama dengan isi yang datang.
+- Timeline: kalender bulan untuk jadwal divisi, ENERGY 1, RHYTHM 1, MOTION 1. Skeleton 7 kolom kalender di layar lebar, baris di ponsel (agenda).
+- Task dan Detail task: papan kerja harian, ENERGY 1, RHYTHM 2, MOTION 2. Bilah progres sub task bergerak dengan scaleX; tepi kartu dan kolom berubah langsung saat hover.
+- To do (Beranda): centang muncul memudar 150 ms, bukan digambar.
+
+### Perubahan yang terlihat (untuk diberitahukan ke tim)
+
+- Whiteboard: tombol kaca pembesar dan tombol keyboard baru di kanan bawah (desktop). Ctrl+F di kanvas membuka "Cari di papan ini", tombol ? membuka daftar pintasan. Di ponsel, "Cari di papan ini" ada di menu Opsi papan.
+- Whiteboard, Riwayat papan: dikelompokkan per hari, bisa disaring per orang, ada tombol Tampilkan kartu dan Pulihkan.
+- Whiteboard dan Timeline: saat memuat tampil kerangka berbentuk isi, bukan tulisan "Memuat...".
+- Panel samping dan lembar dari bawah muncul sedikit lebih cepat (200 ms).
+- Hover tombol, tepi kartu Task, dan kolom berubah warna langsung, tanpa transisi.
+- Centang To do muncul memudar.
+
+## 10. Muat Whiteboard ponsel (gelombang 2)
+
+Ponsel 360 (CPU 4x, 150 ms, 1,6 Mbps), papan seed 500 kartu dan 300 garis, median 3 putaran, dua pasang A/B bergantian di sesi yang sama (A: build sebelum perubahan, B: sesudah).
+
+| Putaran | Siap (ms) | Muat ulang (ms) | TBT (ms) | JS gzip (KB) | Semua kartu (ms) |
+|---|---|---|---|---|---|
+| A1 | 4.592 | 4.655 | 1.123 | 295 | 6.821 |
+| B1 | 3.749 | 3.520 | 998 | 222 | 5.931 |
+| A2 | 4.448 | 4.363 | 804 | 295 | |
+| B2 | 3.610 | 3.500 | 814 | 222 | 5.726 |
+
+Waterfall B (`PERF_PROBE=req`): JSON papan 1.547 sampai 2.186 ms (sebelumnya 2.592 sampai 3.803), chunk Whiteboard 1.514 sampai 2.602 ms. LCP naik (2,8 ke 3,4 detik) karena kartu kini tampil lebih awal dan menjadi elemen terbesar, bukan tulisan "Memuat papan..."; ukuran yang dipakai tetap "siap" (kartu pertama di DOM).
+
+Target 3 detik belum tercapai (3,6 detik). Sisanya dan pilihannya, semuanya butuh keputusan Rifky karena menyentuh aset atau HTML:
+1. Font DIN dikirim sebagai TTF (Regular dan Medium 88 KB, dipreload di awal, berebut bandwidth dengan `index.js`). WOFF2 biasanya sekitar 30 sampai 40 persen lebih kecil; perlu cek lisensi konversi dan file baru di server (font tidak masuk git).
+2. Chunk Whiteboard baru diminta setelah `index.js` selesai (1,5 detik). Modulepreload khusus rute `/whiteboard/` perlu skrip di `index.html`, sedangkan CSP revisi 64 melarang skrip inline; bisa lewat `tema.js` yang dibuat saat build. Risiko sedang.
+3. Kompilasi dan render pertama sekitar 1 detik di CPU 4x setelah chunk tiba; memecah WhiteboardPage (7.800 baris) adalah pekerjaan besar.
+
+## 11. Gelombang 2: gerbang O6 (2026-12-22)
+
+Build O0 (6dfa3dc) dan build akhir gelombang 2 diukur berurutan di sesi yang sama, dengan backend uji 8082, data Seed O0, dan font yang sama di kedua build (lihat Riwayat soal font). Median 3 putaran. Hasil mentah: `docs/perf/gelombang2-o0.json` dan `docs/perf/gelombang2-akhir.json`.
+
+| Profil | Halaman | Siap (ms) | Muat ulang (ms) | LCP (ms) | TBT (ms) | Semua kartu (ms) |
+|---|---|---|---|---|---|---|
+| desktop | Task | 2.458 ke 1.448 | 6.434 ke 1.608 | 2.160 ke 1.060 | 607 ke 58 | 2.482 ke 1.910 (1.338 kartu) |
+| desktop | Task (Admin) | 2.963 ke 1.445 | 7.611 ke 1.593 | 2.552 ke 1.060 | 699 ke 54 | 3.022 ke 2.197 (1.752 kartu) |
+| desktop | Whiteboard | 1.478 ke 1.005 | 2.130 ke 1.144 | 740 ke 972 | 421 ke 227 | 1.869 ke 1.511 (500 kartu) |
+| ponsel | Task | 8.769 ke 3.673 | 8.241 ke 3.258 | 2.580 ke 2.600 | 4.191 ke 661 | 9.001 (1.338) ke 5.625 (362 kolom aktif) |
+| ponsel | Task (Admin) | 11.323 ke 3.791 | 10.671 ke 3.435 | 2.572 ke 2.588 | 5.489 ke 704 | 11.553 (1.752) ke 8.745 (695 kolom aktif) |
+| ponsel | Whiteboard | 7.120 ke 4.190 | 7.015 ke 4.238 | 2.764 ke 3.860 | 3.491 ke 1.722 | 7.203 ke 7.184 (500 kartu) |
+
+Halaman lain (Detail task, Aktivitas, Timeline, Arsip, Pengguna, Profil) di kedua profil berselisih di bawah 3 persen dari O0, di dalam goyangan antarputaran. Desktop Aktivitas siap 889 ke 659 ms, tapi muat ulangnya 894 ke 941 ms, jadi tidak diklaim sebagai perbaikan. JS gzip: Whiteboard 290,9 ke 221,9 KB, halaman lain turun 0,1 KB.
+
+Frame p95 Whiteboard (seret / geser, ms): desktop 93,0 / 92,9 ke 26,6 / 13,4. Ponsel 397,9 / 13,4 ke 66,4 / 39,9.
+
+Temuan yang belum selesai:
+1. LCP Whiteboard ponsel naik 2.764 ke 3.860 ms, padahal siap turun 7.120 ke 4.190 ms. Kemungkinan besar karena teks "Memuat papan..." (dulu dihitung sebagai LCP) diganti skeleton tanpa teks, sehingga LCP sekarang jatuh ke kartu sungguhan. Ini belum dibuktikan dengan trace.
+2. Geser ponsel dibandingkan gelombang 1 (A/B bergantian, 2 kali): 39,9 ke 52,9 ms, selisih satu frame. Seret sama (66,4). Tidak ada kode gelombang 2 yang berjalan saat view berubah, dan geser desktop tetap 13,4 ms, jadi penyebabnya belum ketemu. Kandidatnya: jadwal mount bertahap yang sekarang mulai lebih awal karena papan diminta lebih awal. O0 ponsel mencatat geser 13,4 ms di sesi ini, tapi 238,7 ms di sesi gelombang 1, jadi angka geser ponsel O0 tidak stabil dan tidak dipakai sebagai pembanding.
+3. Muat Whiteboard ponsel 4,2 detik di pengukuran penuh (3,6 sampai 3,7 detik di A/B bagian 10, yang diukur dengan papan dan putaran berbeda). Target 3 detik belum tercapai. Preload dua font TTF memakan sekitar 350 ms di semua halaman ponsel (Riwayat), dan ini bahan terkuat untuk usulan WOFF2.
+
 ## Riwayat
 
 - 2026-12-22: seed O0 diisi di DB dev. Percobaan pertama: 603 pindah status gagal karena sub task belum dicentang, 489 aktivitas gagal karena Manajer tidak punya Aktivitas, dan 72 jadwal gagal karena kategori salah. Skrip sudah diperbaiki, dan datanya dilengkapi sekali lewat API sampai sesuai tabel di bagian 1. Mode hapus API diganti `scripts/seed-o0-hapus.sql`.
@@ -284,3 +384,25 @@ Tampilan, alur, dan data tidak berubah. Yang bisa terasa:
 - 2026-12-22: O3 dicoba lalu dibuang: tanpa grid (tidak ada beda), tanpa clip peta kecil (tidak ada beda), `pointer-events: none` pada kartu selama seret (HitTest ponsel tetap 1,4 sampai 1,9 detik per 3 detik seret; asalnya jalur sentuh browser, bukan kode kita), dan v-memo di papan Task (tidak ada beda).
 - 2026-12-22: penyimpanan beruntun sudah digabung sebelum O3, jadi tidak diubah: ketikan catatan disimpan 1,5 detik setelah berhenti, geser dengan panah 400 ms setelah berhenti, seret satu kali saat dilepas, dan siaran posisi langsung ke pengguna lain dibatasi satu per 40 ms.
 - 2026-12-22: gerbang gelombang 1: check.sh lolos (eslint 0 warning), pra-deploy 384 lulus 0 gagal 0 dilewati, uji-kunci 48/0, uji-r76 59/0 (sekali gagal saat dijalankan paralel dengan uji-kunci karena keduanya memakai Tempat sampah akun Staf; lolos saat sendiri), uji-kursor 200/0, uji-perf-bentuk 4/0, uji-lebar 360, 768, 1024, 1280: 326/0. uji13 butuh variabel password DEV_*, jadi dijalankan Rifky (daftar mode di bagian 7).
+- 2026-12-22: gelombang 1 dirilis (8392722), gzip API produksi sudah aktif. Rifky mematikan 8080 dan 5173 lalu pergi sekitar 3 jam. Backend uji dijalankan sendiri di 8082 (godotenv membaca `backend/.env`, isinya tidak dibaca), Vite uji di 5175 dengan `VITE_API_TARGET=http://127.0.0.1:8082`.
+- 2026-12-22: O4 selesai (bagian 8): daftar pintasan, Cari di papan ini, Riwayat per hari dengan saringan, Tampilkan kartu, dan Pulihkan. `npm run check` lolos, unit 133/0, `uji-r80.mjs` 54/0. Usulan fitur yang butuh data baru (nomor 4 sampai 7 dan 9 di tabel bagian 8) menunggu persetujuan Rifky; tidak ada migrasi di gelombang 2 sejauh ini.
+- 2026-12-22: muat Whiteboard ponsel (bagian 10). Probe `PERF_PROBE=req` (baru di `uji-perf-o0.mjs`) menunjukkan JSON papan baru diminta 2,6 detik setelah buka (setelah chunk Whiteboard selesai), dan prefetch kode papan Task (sekitar 70 KB) berebut bandwidth dengannya. Perubahan: router meminta papan bersamaan dengan chunk (`api/wbEarly.ts`, dipakai sekali dalam 10 detik, permintaan dan cek akses sama), dan prefetch papan Task tidak dijalankan di halaman kanvas. Siap 4,5 ke 3,6 detik, belum di bawah 3 detik; usulan sisa di bagian 10.
+- 2026-12-22: O5 sebagian: motion disesuaikan dengan MOTION 2 (panel dan lembar 220 ke 200 ms; bilah progres sub task memakai scaleX, bukan width; transisi warna tombol, warna tepi kartu Task dan kolom, dan bayangan kartu Whiteboard yang diangkat dihapus; centang To do memudar, bukan digambar dengan stroke-dashoffset). Skeleton baru: kalender Timeline dan kartu Whiteboard, menggantikan teks "Memuat...".
+- 2026-12-22: uji setelah O4, O5 sebagian, dan muat papan lebih awal (backend uji 8082, Vite 5175): uji-r80 54/0, uji-r68-p5 45/0 (papan terkunci dan pengalihan Hub lewat jalur muat baru), uji-kunci 48/0, uji-r76 59/0, uji-kursor 200/0. Berikutnya: semua uji-r* dan uji-lebar 4 lebar, lalu gerbang O6 dari worktree bersih.
+- 2026-12-22: sapuan semua uji-r* berjalan. uji-r47 gagal di 360 px karena papan Task gelombang 1 hanya merender kolom aktif di layar sempit (perubahan yang sudah tercatat di bagian 7), bukan karena realtime: kartu memang hilang dari Requested. `waitColumn` di uji itu sekarang membuka tab kolom tujuan bila kartunya tidak dirender; lolos 51/0. check.sh dan unit test (133/0) dari worktree bersih lolos.
+- 2026-12-22: uji-r54b (2), uji-r54c (1), dan uji-r57d4 (1) gagal karena perbandingan `===` angka pecahan (mis. geser 50 lawan 50,00000000000003 hasil pengurangan di uji). Diulang terhadap kode sebelum revisi 80 (6dfa3dc, worktree terpisah, Vite 5176): kegagalan sama persis, jadi bukan regresi. Tidak diubah di revisi 80; usulan untuk Sprint 13: bandingkan dengan toleransi 1e-6.
+- 2026-12-22: tertunda karena butuh Rifky (tidak ditunggu, bagian lain jalan terus): (1) keputusan usulan O4 nomor 4 sampai 7 dan 9 di bagian 8; (2) keputusan tiga usulan muat ponsel di bagian 10 (WOFF2 butuh cek lisensi font, modulepreload lewat `tema.js` menyentuh CSP); (3) uji13 butuh password `DEV_*`, mode: wbdasar, wb2, wb3, wb4, wb5, todo, revision, centang, completed, beranda, dan timeline. Tidak ada migrasi dan tidak ada perubahan backend di gelombang 2, jadi DB dev tidak perlu disentuh. Kalau sesi putus: sisa O6 adalah membaca hasil sapuan (`sapu.log`), pra-deploy, check.sh dari worktree bersih, lalu laporan.
+- 2026-12-22: sapuan O6 selesai (backend uji 8082, Vite 5175). Semua uji-r* lolos kecuali yang di bawah. uji-antrean 4/0. uji-lebar 360, 768, 1024, 1280: 326/0. pra-deploy: 384 lulus, 0 gagal, 0 dilewati (DB test versi 45). check.sh dan unit 133/0 dari worktree bersih (HEAD 8392722 ditambah berkas gelombang 2), eslint 0 warning.
+  - uji-r65-m5 gagal karena locator "Tambah divisi" juga cocok dengan tombol "Tambah divisi direksi" (revisi 78). Locator diberi `exact: true`; lolos 215/0.
+  - uji-r68-p2 dan uji-r68-p4 kena batas login 429 karena berjalan tepat setelah uji yang banyak login. Diulang sendiri: 39/0 dan 40/0.
+  - uji-r74 butuh build sendiri (`E2E_DIST`). Sel Aktivitas di 320 px gagal juga di build 6dfa3dc: sel setinggi 204 px, dan setelah `scrollIntoViewIfNeeded` titik tengahnya tertutup navigasi bawah yang fixed. Uji sekarang menggulir chip ke tengah; lolos 121/0.
+  - uji-r51 gagal di baris 134 (Shift+klik kartu orang kedua tertutup lingkaran pegangan diagram kartu pertama setelah Ctrl+Minus). Gagal sama persis di 6dfa3dc, jadi bukan regresi revisi 80; tidak diubah, catatan untuk Sprint 13.
+  - uji-r78 gagal satu pemeriksaan migrasi karena data: divisi yang dibuat setelah migrasi 000045 (empat divisi Seed O0 dan satu sisa "UJI R68 P4" dari run yang kena 429) memang tidak ada di daftar lihat Creative Marketing. Bukan kode. Sisa divisi uji itu tidak dihapus (DELETE butuh izin); divisi Seed O0 hilang lewat `scripts/seed-o0-hapus.sql`.
+  - uji-restart butuh password `DEV_*` dan port 8081/5174 (sama dengan nvm-doomsday), jadi dijalankan Rifky bersama uji13.
+- 2026-12-22: jebakan ukur: build dari worktree git (O0 6dfa3dc, gelombang 1 8392722) tidak punya `public/fonts` karena font tidak masuk git, jadi DIN-Regular dan DIN-Medium dijawab 404 (3,2 KB lawan 44 KB). Akibatnya halaman ringan ponsel O0 tampak 330 sampai 450 ms lebih cepat dari gelombang 2 (A/B bergantian: Profil 1.749 lawan 2.075 ms, Timeline 1.684 lawan 2.035 ms). Bisect gelombang 1 lawan gelombang 2 menunjukkan selisih yang sama, lalu waterfall `PERF_PROBE=req` membuka penyebabnya. Angka ini sekaligus ukuran biaya preload dua TTF di ponsel (sekitar 350 ms), bahan usulan WOFF2 di bagian 10. Ukur ulang dengan font yang sama di semua build: salin `dist-gelombang/fonts` ke build worktree sebelum mengukur.
+- 2026-12-22: O6 selesai (bagian 11). Perf O0 lawan gelombang 2 diukur ulang dengan font yang sama. Backend uji 8082, Vite 5175, dan worktree wt-o6, wt-79, wt-g1 sudah dihentikan atau dihapus. Gelombang 2 belum di-commit; perintah commit ada di laporan sesi. Sisa untuk Rifky: keputusan usulan bagian 8 dan 10, uji13 dan uji-restart dengan `DEV_*`, dan divisi sisa "UJI R68 P4 162098" di DB dev (hapus lewat Pengaturan kalau mau).
+- 2026-12-23: uji13 gelombang 2 dari Rifky (5173, 8080): todo, revision, centang, completed, timeline, wb1, wb2, wb3, wb5 lolos. Tiga masalah:
+  - wb4 wbcari 403: dibuktikan dengan perekam respons. `/whiteboard/root` membuat prefetch router meminta `GET /api/whiteboard/boards/root` untuk Staf, yang tidak boleh membuka Hub (`can_see_hub` false). `load()` sejak revisi 68 sengaja tidak meminta Hub untuk mereka, tapi prefetch melewati aturan itu. Prefetch sekarang berjalan di akhir guard (sesudah login, ganti password, dan hak rute lolos; chunk lazy baru dimuat setelah guard) dan melewati `root` bila `can_see_hub` false. Bukti: Staf dan Admin, buka `root` dan buka UUID, masing-masing tepat satu GET papan, tanpa 4xx. uji-r80 54/0, uji-r68-p5 45/0, uji-r76 59/0, uji-kunci 48/0.
+  - centang dan wb1 "akun sementara belum terhapus (400)": akun layanan ditolak dihapus ("Akun layanan tidak bisa dihapus."), dan mematikan penandanya wajib menyertakan peran dan divisi. `hapusSementara` sekarang mematikan layanan (`role: staff`, divisi asal), menonaktifkan, lalu menghapus, dan mencatat status tiap langkah bila gagal. 26 akun `uji.u13cocom.*` dan `uji.u13wbcocom.*` yang menumpuk dihapus lewat API dengan urutan yang sama: 26 terhapus, sisa 0.
+  - beranda TimeoutError: log batch hanya berisi nama galat tanpa stack, dan run tunggal 09:23 lolos 13/0. Belum bisa dibuktikan (butuh password `DEV_*`). Perlu diulang dengan log penuh.
+  - Efek perbaikan router ke muat Whiteboard ponsel belum diukur: `uji-perf-o0.mjs` menolak jalan ("Sesi Manajer seed tidak sah", data Seed O0 sudah tidak ada di DB dev). Yang berubah hanya titik mulai permintaan papan, dari sebelum `/auth/me` ke sesudahnya (satu putaran jaringan, hanya di muat pertama). Permintaan papan tetap berangkat bersamaan dengan chunk halaman, sumber penghematan utama di bagian 10. Ukur ulang setelah seed diisi lagi.

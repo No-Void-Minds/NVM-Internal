@@ -9,6 +9,7 @@ import TimelineEventPanel from '../components/TimelineEventPanel.vue'
 import TimelineNotes from '../components/TimelineNotes.vue'
 import TimelineMarker from '../components/TimelineMarker.vue'
 import BaseDialog from '../components/BaseDialog.vue'
+import LoadingSkeleton from '../components/LoadingSkeleton.vue'
 import { ApiError } from '../api/client'
 import { listPeople, type Person } from '../api/board'
 import { listTimelineEvents } from '../api/timeline'
@@ -355,7 +356,11 @@ const navBtn =
           </div>
         </component>
 
-        <p v-if="state === 'loading'" role="status" class="text-sm text-ink-muted">Memuat jadwal...</p>
+        <LoadingSkeleton
+          v-if="state === 'loading'"
+          label="Memuat jadwal..."
+          :shape="wide ? 'calendar' : 'rows'"
+        />
         <AccessLocked
           v-else-if="state === 'error' && locked"
           kind="timeline"

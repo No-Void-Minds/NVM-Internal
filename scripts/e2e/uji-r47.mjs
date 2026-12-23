@@ -56,10 +56,17 @@ const columnOf = (page, id) =>
     const sec = tag?.closest("section[aria-labelledby]");
     return sec ? sec.getAttribute("aria-labelledby").replace("kolom-", "") : null;
   }, id);
+// Revisi 80 O2: di bawah 42rem hanya kolom aktif yang dirender, jadi kartu yang pindah ke kolom lain baru terlihat
+// setelah tab kolom tujuan dibuka. Urutan tab sama dengan urutan kolom papan.
+const ORDER = ["requested", "on_progress", "ready", "completed"];
 const waitColumn = async (page, id, status, ms = 5000) => {
   const end = Date.now() + ms;
   while (Date.now() < end) {
-    if ((await columnOf(page, id)) === status) return true;
+    const col = await columnOf(page, id);
+    if (col === status) return true;
+    const tabs = page.getByRole("group", { name: "Pilih kolom" });
+    if (col === null && (await tabs.isVisible().catch(() => false)))
+      await tabs.getByRole("button").nth(ORDER.indexOf(status)).click();
     await page.waitForTimeout(100);
   }
   return false;

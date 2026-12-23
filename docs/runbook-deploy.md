@@ -1056,6 +1056,18 @@ ro "SELECT u.id, u.username, u.name, u.role, u.is_active, b.old AS aktif_sebelum
 - [ ] Kirim daftar akun di atas ke Direksi dan Admin dengan pesan: jangan aktifkan sebelum perannya dibetulkan.
 - [ ] Tambah catatan di `deploy/rilis.log`: `KEMBALI, catatan: revisi 77 dan 78, <image saja | migrate down ke 43 dengan persetujuan Rifky>`.
 
+### Daftar periksa rilis revisi 80 gelombang 2 (fitur Whiteboard dan poles UI)
+
+Tanpa migrasi dan tanpa perubahan backend: produksi tetap di versi 45, daftar DELETE grants tidak berubah. Rincian di `docs/optimasi.md` bagian 8 sampai 11.
+
+- [ ] Job CI `pra-deploy` commit target hijau.
+- [ ] `./deploy/rilis.sh --uji`, lalu `./deploy/rilis.sh`. Versi sesudahnya tetap 45, tidak dirty.
+- [ ] Whiteboard di desktop: Ctrl+F di kanvas membuka "Cari di papan ini", tombol ? membuka daftar pintasan, Riwayat papan menampilkan kelompok "Hari ini".
+- [ ] Whiteboard di ponsel: menu Opsi papan berisi "Cari di papan ini"; papan terbuka seperti biasa (JSON papan sekarang diminta bersamaan dengan kode halaman).
+- [ ] Kirim daftar perubahan yang terlihat (`docs/optimasi.md` bagian 9) ke tim.
+
+Tab yang masih memakai bundle lama tetap jalan; banner versi baru meminta muat ulang. Kembali darurat: `rilis.sh --kembali` saja (image lama, skema sama). Tidak ada data yang perlu dibetulkan.
+
 ### Darurat (manual)
 
 Hanya bila `rilis.sh` tidak bisa dipakai, misalnya GitHub API tidak bisa dihubungi saat perbaikan mendesak. Langkah ini tidak mengecek CI, jadi jalankan `./scripts/pra-deploy.sh` di laptop dulu.

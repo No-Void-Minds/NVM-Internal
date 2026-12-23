@@ -624,10 +624,48 @@ export function drawingPoints(c: DrawingContent): number {
 export type Activity = {
   id: number
   action: string
+  entity_id: string | null
   summary: Record<string, unknown>
   created_at: string
   updated_at: string
+  user_id: number
   user_name: string
+}
+
+// Hari kantor (Asia/Jakarta, sama dengan officeTZ backend) dalam bentuk YYYY-MM-DD.
+const officeDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' })
+const dayLabel = new Intl.DateTimeFormat('id-ID', {
+  timeZone: 'Asia/Jakarta',
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+})
+
+// Riwayat papan per hari (revisi 80 O4): urutan dari server (terbaru dulu) dipertahankan, judul hari memakai
+// "Hari ini" dan "Kemarin" supaya baris terbaru cepat ditemukan.
+export function activityDays(
+  list: Activity[],
+  now = new Date(),
+): { day: string; label: string; items: Activity[] }[] {
+  const today = officeDay.format(now)
+  const yesterday = officeDay.format(new Date(now.getTime() - 86_400_000))
+  const out: { day: string; label: string; items: Activity[] }[] = []
+  for (const a of list) {
+    const d = new Date(a.updated_at)
+    const day = officeDay.format(d)
+    let g = out.at(-1)
+    if (!g || g.day !== day) {
+      g = {
+        day,
+        label: day === today ? 'Hari ini' : day === yesterday ? 'Kemarin' : dayLabel.format(d),
+        items: [],
+      }
+      out.push(g)
+    }
+    g.items.push(a)
+  }
+  return out
 }
 
 // Kalimat riwayat per papan. Nama pelaku ditulis terpisah oleh tampilan.
@@ -864,4 +902,27 @@ export function cardLines(card: Card): TextLine[] {
         muted: i > 0,
       }))
   }
+}
+
+// Teks yang dicari "Cari di papan ini" (revisi 80 O4): judul ringkas, baris teks, teks bentuk, dan sel tabel.
+// Disimpan per objek kartu: objek diganti setiap kali kartunya berubah, jadi isi cache tidak pernah basi, dan ketikan
+// di kolom cari tidak membaca ulang 500 dokumen.
+const searchCache = new WeakMap<Card, string>()
+
+export function cardSearchText(card: Card): string {
+  const hit = searchCache.get(card)
+  if (hit !== undefined) return hit
+  const parts = [cardTitle(card), ...cardLines(card).map((l) => l.text)]
+  if (card.kind === 'shape') parts.push(shapeText(card.content as ShapeContent))
+  if (card.kind === 'table') parts.push(...(card.content as TableContent).rows.flat())
+  const text = parts.join('\n').replace(/\s+/g, ' ').toLocaleLowerCase('id-ID')
+  searchCache.set(card, text)
+  return text
+}
+
+// findCards: id kartu yang memuat q (tanpa beda huruf besar kecil), dalam urutan baca. Spasi berlebih diabaikan.
+export function findCards<T extends Card>(cards: T[], q: string): string[] {
+  const needle = q.trim().replace(/\s+/g, ' ').toLocaleLowerCase('id-ID')
+  if (!needle) return []
+  return readingOrder(cards.filter((c) => cardSearchText(c).includes(needle))).map((c) => c.id)
 }

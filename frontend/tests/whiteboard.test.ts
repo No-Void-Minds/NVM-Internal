@@ -126,7 +126,16 @@ test('label kartu untuk pembaca layar', () => {
 
 test('kalimat riwayat', () => {
   const a = (action: string, summary: Record<string, unknown>) =>
-    activityText({ id: 1, action, summary, created_at: '', updated_at: '', user_name: 'Rina' })
+    activityText({
+      id: 1,
+      action,
+      entity_id: null,
+      summary,
+      created_at: '',
+      updated_at: '',
+      user_id: 1,
+      user_name: 'Rina',
+    })
   assert.equal(a('cards_arranged', { count: 3 }), 'mengatur letak, ukuran, atau warna 3 kartu')
   assert.equal(a('card_edited', { kind: 'note', excerpt: 'Halo' }), 'mengubah isi catatan: "Halo"')
   assert.equal(

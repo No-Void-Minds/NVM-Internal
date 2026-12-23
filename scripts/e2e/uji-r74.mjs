@@ -356,7 +356,8 @@ try {
       await ctx.close();
       continue;
     }
-    await chip.scrollIntoViewIfNeeded();
+    // Sel bisa setinggi 200 px; tanpa ke tengah, titik tengahnya jatuh di bawah navigasi bawah yang fixed di 320 px.
+    await chip.evaluate((a) => a.scrollIntoView({ block: "center" }));
     const res = await chip.evaluate((a) => {
       const isCell = (el) => [...el.children].some((c) => c.tagName === "BUTTON" && c.classList.contains("absolute"));
       let cell = a.parentElement;

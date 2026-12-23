@@ -361,11 +361,8 @@ textarea:focus-visible:not([aria-invalid='true']) {
   [aria-disabled='true'] {
     cursor: not-allowed;
   }
-  /* Umpan balik tekan dalam 100 ms untuk kontrol tanpa latar sendiri. Tekan tidak menggeser elemen. */
-  :where(button, [role='button'], [role='menuitem'], [role='tab'], summary) {
-    transition-property: background-color, color;
-    transition-duration: 100ms;
-  }
+  /* Umpan balik tekan langsung (revisi 80 O5: tanpa transisi warna, animasi hanya transform dan opacity). Tekan tidak
+     menggeser elemen. */
   :where(button, [role='button'], [role='menuitem'], [role='tab'], summary):active:not(:disabled) {
     background-color: var(--color-canvas);
   }
@@ -435,7 +432,7 @@ textarea:focus-visible:not([aria-invalid='true']) {
     overscroll-behavior: contain;
   }
   .dialog-modal.dialog-lembar[open] {
-    animation: sheet-in 220ms ease-out;
+    animation: sheet-in 200ms ease-out;
   }
 }
 @keyframes sheet-in {
@@ -468,7 +465,7 @@ html[data-keyboard] :is(.bar-bawah, .aksi-utama) {
 
 /* Buka panel dan dialog: memberi orientasi dari mana lapisan baru datang. Tutup tetap instan. */
 .dialog-panel[open] {
-  animation: panel-in 220ms ease-out;
+  animation: panel-in 200ms ease-out;
 }
 .dialog-modal[open] {
   animation: modal-in 200ms ease-out;
@@ -595,13 +592,6 @@ html[data-keyboard] :is(.bar-bawah, .aksi-utama) {
 }
 .wb-card-shape.wb-card-lifted {
   filter: drop-shadow(0 6px 10px color-mix(in srgb, var(--color-ink) 28%, transparent));
-}
-@media (prefers-reduced-motion: no-preference) {
-  .wb-card-lifted {
-    transition:
-      box-shadow 120ms ease-out,
-      filter 120ms ease-out;
-  }
 }
 /* Kartu yang sedang diedit: tepinya untuk menyeret (kursor move), area teks tetap kursor teks. */
 .wb-card-editing :is([contenteditable='true'], input, textarea) {

@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { setUnauthorizedHandler } from '../api/client'
+import { prefetchBoard } from '../api/wbEarly'
 import { useSessionStore } from '../stores/session'
 import type { Role } from '../utils/roles'
 import { dashboardDenied, homeFor, keepKembali } from './home'
@@ -172,6 +173,12 @@ router.beforeEach(async (to) => {
       replace: true,
     }
   }
+  // Revisi 80: papan Whiteboard diminta sebelum chunk halaman diunduh (chunk lazy baru dimuat setelah guard ini).
+  // Hanya untuk yang sudah lolos guard, dan Hub tidak diminta bagi yang tidak boleh membukanya (aturan revisi 68:
+  // halaman langsung mengarahkan ke papan divisi), supaya tidak ada permintaan yang pasti ditolak.
+  const id = to.params.id
+  if (to.name === 'whiteboard-board' && typeof id === 'string' && (id !== 'root' || user.can_see_hub))
+    prefetchBoard(id)
   return true
 })
 
@@ -181,6 +188,9 @@ let prefetched = false
 router.afterEach((to) => {
   document.title = to.meta.title ? `${to.meta.title} | NVM Internal` : 'NVM Internal'
   if (prefetched || !useSessionStore().user) return
+  // Revisi 80: di Whiteboard unduhan ini berebut bandwidth dengan JSON papan (ponsel 1,6 Mbps), jadi ditunda sampai
+  // pindah ke halaman lain.
+  if (to.meta.canvas) return
   prefetched = true
   const idle = window.requestIdleCallback ?? ((cb: () => void) => setTimeout(cb, 2000))
   idle(() => void BoardPage().catch(() => {}))

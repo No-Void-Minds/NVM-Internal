@@ -1700,16 +1700,19 @@ async function akunSementara(adm, label, divisionId, service = false) {
   const role = `sementara-${label}`;
   sessions[role] = await ctx.storageState();
   await ctx.close();
-  return { id, username, role, api: await apiAs(role) };
+  return { id, username, role, service, divisionId, api: await apiAs(role) };
 }
 
 async function hapusSementara(adm, akun) {
   if (!akun) return;
   await akun.api.ctx.close();
   delete sessions[akun.role];
-  await adm.call("POST", `/users/${akun.id}/deactivate`);
+  // Akun layanan tidak bisa dihapus, jadi penandanya dimatikan dulu (wajib peran dan divisi), lalu nonaktif (revisi 66).
+  const off = akun.service ? (await adm.call("POST", `/users/${akun.id}/service`, { on: false, role: "staff", division_id: akun.divisionId })).status : 204;
+  const de = (await adm.call("POST", `/users/${akun.id}/deactivate`)).status;
   const d = await adm.call("POST", `/users/${akun.id}/delete`, { confirm: akun.username });
-  if (d.status !== 204) info.push(`akun sementara ${akun.username} belum terhapus (${d.status})`);
+  if (d.status !== 204)
+    info.push(`akun sementara ${akun.username} belum terhapus (layanan mati ${off}, nonaktif ${de}, hapus ${d.status} ${JSON.stringify(d.body)})`);
 }
 
 async function divisiCommerce(adm) {

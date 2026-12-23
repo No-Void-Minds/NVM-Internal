@@ -915,7 +915,7 @@ const buttonSecondary =
               <section
                 v-for="col in columns"
                 :key="col.status"
-                class="min-w-0 rounded-card border bg-canvas p-2 transition-colors duration-150"
+                class="min-w-0 rounded-card border bg-canvas p-2"
                 :class="[col.status === activeColumn ? '' : 'hidden @2xl:block', columnDragClass(col.status)]"
                 :aria-labelledby="`kolom-${col.status}`"
                 @dragover="onDragOver($event, col.status)"

@@ -1,0 +1,1855 @@
+{
+  "when": "2026-12-22T12:13:23.474Z",
+  "dist": "dist-o0",
+  "seed": {
+    "tasksVisibleManajer": 1400,
+    "board": "a41a8096-3d53-4632-980b-3ad11404da78"
+  },
+  "profiles": {
+    "desktop": {
+      "Task": {
+        "first": {
+          "readyMs": 2458,
+          "idleMs": 2247,
+          "fcp": 736,
+          "lcp": 2160,
+          "tbt": 607,
+          "longTasks": 3,
+          "longMax": 594,
+          "fullMs": 2482,
+          "fullCount": 1338,
+          "dom": 37117,
+          "requests": 42,
+          "fromCache": 0,
+          "jsKB": 172.2,
+          "jsRawKB": 468.7,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 11,
+          "apiKB": 40.7,
+          "apiRawKB": 948.2,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/todos",
+            "/api/panggil/targets",
+            "/api/board?division=139",
+            "/api/me/task-counts",
+            "/api/labels",
+            "/api/divisions",
+            "/api/people",
+            "/api/users"
+          ]
+        },
+        "reload": {
+          "readyMs": 6434,
+          "idleMs": 5968,
+          "fcp": 3144,
+          "lcp": 5880,
+          "tbt": 1208,
+          "longTasks": 2,
+          "longMax": 1254,
+          "fullMs": 6461,
+          "fullCount": 1338,
+          "dom": 37117,
+          "requests": 42,
+          "fromCache": 1,
+          "jsKB": 172.2,
+          "jsRawKB": 468.7,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 11,
+          "apiKB": 40.7,
+          "apiRawKB": 948.2,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/todos",
+            "/api/panggil/targets",
+            "/api/board?division=139",
+            "/api/me/task-counts",
+            "/api/labels",
+            "/api/divisions",
+            "/api/people",
+            "/api/users"
+          ]
+        },
+        "samples": [
+          {
+            "ready": 2458,
+            "reload": 6434,
+            "tbt": 607
+          },
+          {
+            "ready": 4894,
+            "reload": 6384,
+            "tbt": 2538
+          },
+          {
+            "ready": 2232,
+            "reload": 9181,
+            "tbt": 545
+          }
+        ]
+      },
+      "Task (Admin)": {
+        "first": {
+          "readyMs": 2963,
+          "idleMs": 2642,
+          "fcp": 788,
+          "lcp": 2552,
+          "tbt": 699,
+          "longTasks": 3,
+          "longMax": 707,
+          "fullMs": 3022,
+          "fullCount": 1752,
+          "dom": 49373,
+          "requests": 43,
+          "fromCache": 0,
+          "jsKB": 172.2,
+          "jsRawKB": 468.7,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 12,
+          "apiKB": 53.2,
+          "apiRawKB": 1228.2,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/todos",
+            "/api/panggil/targets",
+            "/api/board",
+            "/api/me/task-counts",
+            "/api/labels",
+            "/api/divisions",
+            "/api/people",
+            "/api/users"
+          ]
+        },
+        "reload": {
+          "readyMs": 7611,
+          "idleMs": 6876,
+          "fcp": 2888,
+          "lcp": 6800,
+          "tbt": 1574,
+          "longTasks": 2,
+          "longMax": 1610,
+          "fullMs": 7653,
+          "fullCount": 1752,
+          "dom": 49373,
+          "requests": 43,
+          "fromCache": 1,
+          "jsKB": 172.2,
+          "jsRawKB": 468.7,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 12,
+          "apiKB": 53.2,
+          "apiRawKB": 1228.2,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/todos",
+            "/api/panggil/targets",
+            "/api/board",
+            "/api/me/task-counts",
+            "/api/labels",
+            "/api/divisions",
+            "/api/people",
+            "/api/users"
+          ]
+        },
+        "samples": [
+          {
+            "ready": 2963,
+            "reload": 7498,
+            "tbt": 686
+          },
+          {
+            "ready": 2958,
+            "reload": 7611,
+            "tbt": 699
+          },
+          {
+            "ready": 2995,
+            "reload": 7740,
+            "tbt": 717
+          }
+        ]
+      },
+      "Detail task": {
+        "first": {
+          "readyMs": 730,
+          "idleMs": 882,
+          "fcp": 720,
+          "lcp": 828,
+          "tbt": 31,
+          "longTasks": 2,
+          "longMax": 76,
+          "fullMs": null,
+          "fullCount": null,
+          "dom": 478,
+          "requests": 38,
+          "fromCache": 0,
+          "jsKB": 174.3,
+          "jsRawKB": 471.2,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 7,
+          "apiKB": 9.3,
+          "apiRawKB": 80.4,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/tasks/T-3475",
+            "/api/people",
+            "/api/labels",
+            "/api/users"
+          ]
+        },
+        "reload": {
+          "readyMs": 572,
+          "idleMs": 736,
+          "fcp": 560,
+          "lcp": 652,
+          "tbt": 0,
+          "longTasks": 0,
+          "longMax": 0,
+          "fullMs": null,
+          "fullCount": null,
+          "dom": 478,
+          "requests": 38,
+          "fromCache": 1,
+          "jsKB": 174.3,
+          "jsRawKB": 471.2,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 7,
+          "apiKB": 9.3,
+          "apiRawKB": 80.4,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/tasks/T-3475",
+            "/api/people",
+            "/api/labels",
+            "/api/users"
+          ]
+        },
+        "samples": [
+          {
+            "ready": 743,
+            "reload": 583,
+            "tbt": 33
+          },
+          {
+            "ready": 730,
+            "reload": 572,
+            "tbt": 31
+          },
+          {
+            "ready": 707,
+            "reload": 566,
+            "tbt": 30
+          }
+        ]
+      },
+      "Aktivitas": {
+        "first": {
+          "readyMs": 889,
+          "idleMs": 812,
+          "fcp": 636,
+          "lcp": 636,
+          "tbt": 78,
+          "longTasks": 3,
+          "longMax": 112,
+          "fullMs": null,
+          "fullCount": null,
+          "dom": 5408,
+          "requests": 36,
+          "fromCache": 0,
+          "jsKB": 183.4,
+          "jsRawKB": 497.7,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 5,
+          "apiKB": 9.5,
+          "apiRawKB": 229.3,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/activities?week=2026-12-22&division=139",
+            "/api/divisions"
+          ]
+        },
+        "reload": {
+          "readyMs": 894,
+          "idleMs": 813,
+          "fcp": 628,
+          "lcp": 628,
+          "tbt": 39,
+          "longTasks": 1,
+          "longMax": 86,
+          "fullMs": null,
+          "fullCount": null,
+          "dom": 5408,
+          "requests": 36,
+          "fromCache": 1,
+          "jsKB": 183.4,
+          "jsRawKB": 497.7,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 5,
+          "apiKB": 9.5,
+          "apiRawKB": 229.3,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/activities?week=2026-12-22&division=139",
+            "/api/divisions"
+          ]
+        },
+        "samples": [
+          {
+            "ready": 926,
+            "reload": 909,
+            "tbt": 78
+          },
+          {
+            "ready": 635,
+            "reload": 889,
+            "tbt": 80
+          },
+          {
+            "ready": 889,
+            "reload": 894,
+            "tbt": 77
+          }
+        ]
+      },
+      "Timeline": {
+        "first": {
+          "readyMs": 631,
+          "idleMs": 846,
+          "fcp": 596,
+          "lcp": 596,
+          "tbt": 17,
+          "longTasks": 1,
+          "longMax": 67,
+          "fullMs": null,
+          "fullCount": null,
+          "dom": 735,
+          "requests": 35,
+          "fromCache": 0,
+          "jsKB": 172.2,
+          "jsRawKB": 468.7,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 6,
+          "apiKB": 5.2,
+          "apiRawKB": 42.5,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/divisions",
+            "/api/timeline/events?month=2026-12&division=139",
+            "/api/timeline/notes?division=139"
+          ]
+        },
+        "reload": {
+          "readyMs": 485,
+          "idleMs": 697,
+          "fcp": 480,
+          "lcp": 480,
+          "tbt": 0,
+          "longTasks": 0,
+          "longMax": 0,
+          "fullMs": null,
+          "fullCount": null,
+          "dom": 735,
+          "requests": 35,
+          "fromCache": 1,
+          "jsKB": 172.2,
+          "jsRawKB": 468.7,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 6,
+          "apiKB": 5.2,
+          "apiRawKB": 42.5,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/divisions",
+            "/api/timeline/events?month=2026-12&division=139",
+            "/api/timeline/notes?division=139"
+          ]
+        },
+        "samples": [
+          {
+            "ready": 662,
+            "reload": 485,
+            "tbt": 20
+          },
+          {
+            "ready": 624,
+            "reload": 467,
+            "tbt": 17
+          },
+          {
+            "ready": 631,
+            "reload": 504,
+            "tbt": 16
+          }
+        ]
+      },
+      "Arsip": {
+        "first": {
+          "readyMs": 753,
+          "idleMs": 900,
+          "fcp": 724,
+          "lcp": 724,
+          "tbt": 29,
+          "longTasks": 2,
+          "longMax": 74,
+          "fullMs": null,
+          "fullCount": null,
+          "dom": 1367,
+          "requests": 39,
+          "fromCache": 0,
+          "jsKB": 178.2,
+          "jsRawKB": 484.5,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 8,
+          "apiKB": 11.6,
+          "apiRawKB": 117.8,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/archive?division=139",
+            "/api/labels",
+            "/api/divisions",
+            "/api/people",
+            "/api/users"
+          ]
+        },
+        "reload": {
+          "readyMs": 605,
+          "idleMs": 780,
+          "fcp": 604,
+          "lcp": 604,
+          "tbt": 0,
+          "longTasks": 0,
+          "longMax": 0,
+          "fullMs": null,
+          "fullCount": null,
+          "dom": 1367,
+          "requests": 39,
+          "fromCache": 1,
+          "jsKB": 178.2,
+          "jsRawKB": 484.5,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 8,
+          "apiKB": 11.6,
+          "apiRawKB": 117.8,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/archive?division=139",
+            "/api/labels",
+            "/api/divisions",
+            "/api/people",
+            "/api/users"
+          ]
+        },
+        "samples": [
+          {
+            "ready": 753,
+            "reload": 594,
+            "tbt": 29
+          },
+          {
+            "ready": 761,
+            "reload": 605,
+            "tbt": 28
+          },
+          {
+            "ready": 736,
+            "reload": 627,
+            "tbt": 35
+          }
+        ]
+      },
+      "Whiteboard": {
+        "first": {
+          "readyMs": 1478,
+          "idleMs": 985,
+          "fcp": 740,
+          "lcp": 740,
+          "tbt": 421,
+          "longTasks": 5,
+          "longMax": 283,
+          "fullMs": 1869,
+          "fullCount": 500,
+          "dom": 5407,
+          "requests": 35,
+          "fromCache": 0,
+          "jsKB": 290.9,
+          "jsRawKB": 850.1,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 4,
+          "apiKB": 40.4,
+          "apiRawKB": 389.5,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/whiteboard/boards/a41a8096-3d53-4632-980b-3ad11404da78"
+          ]
+        },
+        "reload": {
+          "readyMs": 2130,
+          "idleMs": 1100,
+          "fcp": 844,
+          "lcp": 844,
+          "tbt": 916,
+          "longTasks": 7,
+          "longMax": 538,
+          "fullMs": 2451,
+          "fullCount": 500,
+          "dom": 5407,
+          "requests": 35,
+          "fromCache": 1,
+          "jsKB": 290.9,
+          "jsRawKB": 850.1,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 4,
+          "apiKB": 40.4,
+          "apiRawKB": 389.5,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/whiteboard/boards/a41a8096-3d53-4632-980b-3ad11404da78"
+          ]
+        },
+        "frames": {
+          "cardsInDom": 500,
+          "drag": {
+            "p95": 93,
+            "p50": 13.3,
+            "n": 74
+          },
+          "pan": {
+            "p95": 92.9,
+            "p50": 13.4,
+            "n": 74
+          },
+          "cardsInDomAfterPan": 500
+        },
+        "samples": [
+          {
+            "ready": 1503,
+            "reload": 2150,
+            "tbt": 421,
+            "drag": 119.3,
+            "pan": 93
+          },
+          {
+            "ready": 1432,
+            "reload": 2105,
+            "tbt": 414,
+            "drag": 93,
+            "pan": 92.9
+          },
+          {
+            "ready": 1478,
+            "reload": 2130,
+            "tbt": 431,
+            "drag": 93,
+            "pan": 92.9
+          }
+        ]
+      },
+      "Pengguna": {
+        "first": {
+          "readyMs": 589,
+          "idleMs": 783,
+          "fcp": 576,
+          "lcp": 800,
+          "tbt": 82,
+          "longTasks": 3,
+          "longMax": 114,
+          "fullMs": null,
+          "fullCount": null,
+          "dom": 5263,
+          "requests": 37,
+          "fromCache": 0,
+          "jsKB": 185.3,
+          "jsRawKB": 499.6,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 5,
+          "apiKB": 7.5,
+          "apiRawKB": 84.4,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/users",
+            "/api/divisions"
+          ]
+        },
+        "reload": {
+          "readyMs": 507,
+          "idleMs": 702,
+          "fcp": 492,
+          "lcp": 712,
+          "tbt": 48,
+          "longTasks": 1,
+          "longMax": 98,
+          "fullMs": null,
+          "fullCount": null,
+          "dom": 5263,
+          "requests": 37,
+          "fromCache": 1,
+          "jsKB": 185.3,
+          "jsRawKB": 499.6,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 5,
+          "apiKB": 7.5,
+          "apiRawKB": 84.4,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/users",
+            "/api/divisions"
+          ]
+        },
+        "samples": [
+          {
+            "ready": 589,
+            "reload": 513,
+            "tbt": 80
+          },
+          {
+            "ready": 793,
+            "reload": 507,
+            "tbt": 91
+          },
+          {
+            "ready": 587,
+            "reload": 506,
+            "tbt": 82
+          }
+        ]
+      },
+      "Pengguna (Admin)": {
+        "first": {
+          "readyMs": 600,
+          "idleMs": 783,
+          "fcp": 576,
+          "lcp": 800,
+          "tbt": 81,
+          "longTasks": 3,
+          "longMax": 119,
+          "fullMs": null,
+          "fullCount": null,
+          "dom": 5416,
+          "requests": 37,
+          "fromCache": 0,
+          "jsKB": 185.3,
+          "jsRawKB": 499.6,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 5,
+          "apiKB": 7.6,
+          "apiRawKB": 84.5,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/users",
+            "/api/divisions"
+          ]
+        },
+        "reload": {
+          "readyMs": 499,
+          "idleMs": 704,
+          "fcp": 480,
+          "lcp": 720,
+          "tbt": 51,
+          "longTasks": 1,
+          "longMax": 101,
+          "fullMs": null,
+          "fullCount": null,
+          "dom": 5416,
+          "requests": 37,
+          "fromCache": 1,
+          "jsKB": 185.3,
+          "jsRawKB": 499.6,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 5,
+          "apiKB": 7.6,
+          "apiRawKB": 84.5,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/users",
+            "/api/divisions"
+          ]
+        },
+        "samples": [
+          {
+            "ready": 582,
+            "reload": 491,
+            "tbt": 79
+          },
+          {
+            "ready": 608,
+            "reload": 528,
+            "tbt": 81
+          },
+          {
+            "ready": 600,
+            "reload": 499,
+            "tbt": 86
+          }
+        ]
+      },
+      "Profil": {
+        "first": {
+          "readyMs": 624,
+          "idleMs": 835,
+          "fcp": 600,
+          "lcp": 600,
+          "tbt": 9,
+          "longTasks": 2,
+          "longMax": 57,
+          "fullMs": null,
+          "fullCount": null,
+          "dom": 238,
+          "requests": 37,
+          "fromCache": 0,
+          "jsKB": 178.6,
+          "jsRawKB": 482.7,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 6,
+          "apiKB": 2.4,
+          "apiRawKB": 1.4,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/notifications/settings",
+            "/api/push/subscriptions"
+          ]
+        },
+        "reload": {
+          "readyMs": 437,
+          "idleMs": 626,
+          "fcp": 420,
+          "lcp": 420,
+          "tbt": 0,
+          "longTasks": 0,
+          "longMax": 0,
+          "fullMs": null,
+          "fullCount": null,
+          "dom": 238,
+          "requests": 37,
+          "fromCache": 1,
+          "jsKB": 178.6,
+          "jsRawKB": 482.7,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 6,
+          "apiKB": 2.4,
+          "apiRawKB": 1.4,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/notifications/settings",
+            "/api/push/subscriptions"
+          ]
+        },
+        "samples": [
+          {
+            "ready": 609,
+            "reload": 437,
+            "tbt": 6
+          },
+          {
+            "ready": 638,
+            "reload": 479,
+            "tbt": 12
+          },
+          {
+            "ready": 624,
+            "reload": 437,
+            "tbt": 9
+          }
+        ]
+      }
+    },
+    "ponsel": {
+      "Task": {
+        "first": {
+          "readyMs": 8769,
+          "idleMs": 8409,
+          "fcp": 2580,
+          "lcp": 2580,
+          "tbt": 4191,
+          "longTasks": 4,
+          "longMax": 3962,
+          "fullMs": 9001,
+          "fullCount": 1338,
+          "dom": 37117,
+          "requests": 42,
+          "fromCache": 0,
+          "jsKB": 172.2,
+          "jsRawKB": 468.7,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 11,
+          "apiKB": 40.7,
+          "apiRawKB": 948.2,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/todos",
+            "/api/panggil/targets",
+            "/api/board?division=139",
+            "/api/me/task-counts",
+            "/api/labels",
+            "/api/divisions",
+            "/api/people",
+            "/api/users"
+          ]
+        },
+        "reload": {
+          "readyMs": 8241,
+          "idleMs": 7928,
+          "fcp": 2460,
+          "lcp": 2460,
+          "tbt": 3835,
+          "longTasks": 4,
+          "longMax": 3712,
+          "fullMs": 8490,
+          "fullCount": 1338,
+          "dom": 37117,
+          "requests": 42,
+          "fromCache": 1,
+          "jsKB": 172.2,
+          "jsRawKB": 468.7,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 11,
+          "apiKB": 40.7,
+          "apiRawKB": 948.2,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/todos",
+            "/api/panggil/targets",
+            "/api/board?division=139",
+            "/api/me/task-counts",
+            "/api/labels",
+            "/api/divisions",
+            "/api/people",
+            "/api/users"
+          ]
+        },
+        "samples": [
+          {
+            "ready": 9074,
+            "reload": 8236,
+            "tbt": 4384
+          },
+          {
+            "ready": 8738,
+            "reload": 9733,
+            "tbt": 4191
+          },
+          {
+            "ready": 8769,
+            "reload": 8241,
+            "tbt": 4183
+          }
+        ]
+      },
+      "Task (Admin)": {
+        "first": {
+          "readyMs": 11323,
+          "idleMs": 10662,
+          "fcp": 2572,
+          "lcp": 2572,
+          "tbt": 5489,
+          "longTasks": 4,
+          "longMax": 5218,
+          "fullMs": 11553,
+          "fullCount": 1752,
+          "dom": 49373,
+          "requests": 43,
+          "fromCache": 0,
+          "jsKB": 172.2,
+          "jsRawKB": 468.7,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 12,
+          "apiKB": 53.2,
+          "apiRawKB": 1228.2,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/todos",
+            "/api/panggil/targets",
+            "/api/board",
+            "/api/me/task-counts",
+            "/api/labels",
+            "/api/divisions",
+            "/api/people",
+            "/api/users"
+          ]
+        },
+        "reload": {
+          "readyMs": 10671,
+          "idleMs": 9915,
+          "fcp": 2448,
+          "lcp": 2448,
+          "tbt": 4923,
+          "longTasks": 4,
+          "longMax": 4764,
+          "fullMs": 10880,
+          "fullCount": 1752,
+          "dom": 49373,
+          "requests": 43,
+          "fromCache": 1,
+          "jsKB": 172.2,
+          "jsRawKB": 468.7,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 12,
+          "apiKB": 53.2,
+          "apiRawKB": 1228.2,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/todos",
+            "/api/panggil/targets",
+            "/api/board",
+            "/api/me/task-counts",
+            "/api/labels",
+            "/api/divisions",
+            "/api/people",
+            "/api/users"
+          ]
+        },
+        "samples": [
+          {
+            "ready": 11396,
+            "reload": 10469,
+            "tbt": 5540
+          },
+          {
+            "ready": 11323,
+            "reload": 10802,
+            "tbt": 5489
+          },
+          {
+            "ready": 11214,
+            "reload": 10671,
+            "tbt": 5347
+          }
+        ]
+      },
+      "Detail task": {
+        "first": {
+          "readyMs": 2622,
+          "idleMs": 3130,
+          "fcp": 2348,
+          "lcp": 2628,
+          "tbt": 200,
+          "longTasks": 3,
+          "longMax": 175,
+          "fullMs": null,
+          "fullCount": null,
+          "dom": 478,
+          "requests": 38,
+          "fromCache": 0,
+          "jsKB": 174.3,
+          "jsRawKB": 471.2,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 7,
+          "apiKB": 9.3,
+          "apiRawKB": 80.4,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/tasks/T-3475",
+            "/api/people",
+            "/api/labels",
+            "/api/users"
+          ]
+        },
+        "reload": {
+          "readyMs": 2392,
+          "idleMs": 2849,
+          "fcp": 2072,
+          "lcp": 2360,
+          "tbt": 68,
+          "longTasks": 2,
+          "longMax": 118,
+          "fullMs": null,
+          "fullCount": null,
+          "dom": 478,
+          "requests": 38,
+          "fromCache": 1,
+          "jsKB": 174.3,
+          "jsRawKB": 471.2,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 7,
+          "apiKB": 9.3,
+          "apiRawKB": 80.4,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/tasks/T-3475",
+            "/api/people",
+            "/api/labels",
+            "/api/users"
+          ]
+        },
+        "samples": [
+          {
+            "ready": 2644,
+            "reload": 2390,
+            "tbt": 199
+          },
+          {
+            "ready": 2610,
+            "reload": 2400,
+            "tbt": 200
+          },
+          {
+            "ready": 2622,
+            "reload": 2392,
+            "tbt": 206
+          }
+        ]
+      },
+      "Aktivitas": {
+        "first": {
+          "readyMs": 2512,
+          "idleMs": 3002,
+          "fcp": 2184,
+          "lcp": 2184,
+          "tbt": 203,
+          "longTasks": 3,
+          "longMax": 141,
+          "fullMs": null,
+          "fullCount": null,
+          "dom": 1606,
+          "requests": 36,
+          "fromCache": 0,
+          "jsKB": 183.4,
+          "jsRawKB": 497.7,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 5,
+          "apiKB": 9.5,
+          "apiRawKB": 229.3,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/activities?week=2026-12-22&division=139",
+            "/api/divisions"
+          ]
+        },
+        "reload": {
+          "readyMs": 1954,
+          "idleMs": 2719,
+          "fcp": 1912,
+          "lcp": 1912,
+          "tbt": 139,
+          "longTasks": 2,
+          "longMax": 138,
+          "fullMs": null,
+          "fullCount": null,
+          "dom": 1606,
+          "requests": 36,
+          "fromCache": 1,
+          "jsKB": 183.4,
+          "jsRawKB": 497.7,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 5,
+          "apiKB": 9.5,
+          "apiRawKB": 229.3,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/activities?week=2026-12-22&division=139",
+            "/api/divisions"
+          ]
+        },
+        "samples": [
+          {
+            "ready": 2537,
+            "reload": 1972,
+            "tbt": 203
+          },
+          {
+            "ready": 2512,
+            "reload": 1953,
+            "tbt": 185
+          },
+          {
+            "ready": 2247,
+            "reload": 1954,
+            "tbt": 209
+          }
+        ]
+      },
+      "Timeline": {
+        "first": {
+          "readyMs": 2036,
+          "idleMs": 3001,
+          "fcp": 2004,
+          "lcp": 2004,
+          "tbt": 203,
+          "longTasks": 2,
+          "longMax": 173,
+          "fullMs": null,
+          "fullCount": null,
+          "dom": 957,
+          "requests": 35,
+          "fromCache": 0,
+          "jsKB": 172.2,
+          "jsRawKB": 468.7,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 6,
+          "apiKB": 5.2,
+          "apiRawKB": 42.5,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/divisions",
+            "/api/timeline/events?month=2026-12&division=139",
+            "/api/timeline/notes?division=139"
+          ]
+        },
+        "reload": {
+          "readyMs": 1833,
+          "idleMs": 2816,
+          "fcp": 1804,
+          "lcp": 1804,
+          "tbt": 90,
+          "longTasks": 2,
+          "longMax": 139,
+          "fullMs": null,
+          "fullCount": null,
+          "dom": 957,
+          "requests": 35,
+          "fromCache": 1,
+          "jsKB": 172.2,
+          "jsRawKB": 468.7,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 6,
+          "apiKB": 5.2,
+          "apiRawKB": 42.5,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/divisions",
+            "/api/timeline/events?month=2026-12&division=139",
+            "/api/timeline/notes?division=139"
+          ]
+        },
+        "samples": [
+          {
+            "ready": 2034,
+            "reload": 1833,
+            "tbt": 203
+          },
+          {
+            "ready": 2036,
+            "reload": 1828,
+            "tbt": 205
+          },
+          {
+            "ready": 2045,
+            "reload": 1935,
+            "tbt": 182
+          }
+        ]
+      },
+      "Arsip": {
+        "first": {
+          "readyMs": 2492,
+          "idleMs": 3241,
+          "fcp": 2420,
+          "lcp": 2420,
+          "tbt": 218,
+          "longTasks": 3,
+          "longMax": 175,
+          "fullMs": null,
+          "fullCount": null,
+          "dom": 1367,
+          "requests": 39,
+          "fromCache": 0,
+          "jsKB": 178.2,
+          "jsRawKB": 484.5,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 8,
+          "apiKB": 11.6,
+          "apiRawKB": 117.8,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/archive?division=139",
+            "/api/labels",
+            "/api/divisions",
+            "/api/people",
+            "/api/users"
+          ]
+        },
+        "reload": {
+          "readyMs": 2360,
+          "idleMs": 3000,
+          "fcp": 2172,
+          "lcp": 2172,
+          "tbt": 139,
+          "longTasks": 3,
+          "longMax": 129,
+          "fullMs": null,
+          "fullCount": null,
+          "dom": 1367,
+          "requests": 39,
+          "fromCache": 1,
+          "jsKB": 178.2,
+          "jsRawKB": 484.5,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 8,
+          "apiKB": 11.6,
+          "apiRawKB": 117.8,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/archive?division=139",
+            "/api/labels",
+            "/api/divisions",
+            "/api/people",
+            "/api/users"
+          ]
+        },
+        "samples": [
+          {
+            "ready": 2492,
+            "reload": 2318,
+            "tbt": 204
+          },
+          {
+            "ready": 2473,
+            "reload": 2410,
+            "tbt": 218
+          },
+          {
+            "ready": 2508,
+            "reload": 2360,
+            "tbt": 239
+          }
+        ]
+      },
+      "Whiteboard": {
+        "first": {
+          "readyMs": 7120,
+          "idleMs": 3892,
+          "fcp": 2764,
+          "lcp": 2764,
+          "tbt": 3491,
+          "longTasks": 9,
+          "longMax": 1702,
+          "fullMs": 7203,
+          "fullCount": 500,
+          "dom": 5406,
+          "requests": 35,
+          "fromCache": 0,
+          "jsKB": 290.9,
+          "jsRawKB": 850.1,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 4,
+          "apiKB": 40.4,
+          "apiRawKB": 389.6,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/whiteboard/boards/a41a8096-3d53-4632-980b-3ad11404da78"
+          ]
+        },
+        "reload": {
+          "readyMs": 7015,
+          "idleMs": 4245,
+          "fcp": 3128,
+          "lcp": 3128,
+          "tbt": 3117,
+          "longTasks": 8,
+          "longMax": 1469,
+          "fullMs": 7330,
+          "fullCount": 500,
+          "dom": 5406,
+          "requests": 35,
+          "fromCache": 1,
+          "jsKB": 290.9,
+          "jsRawKB": 850.1,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 4,
+          "apiKB": 40.4,
+          "apiRawKB": 389.6,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/whiteboard/boards/a41a8096-3d53-4632-980b-3ad11404da78"
+          ]
+        },
+        "frames": {
+          "cardsInDom": 500,
+          "drag": {
+            "p95": 397.9,
+            "p50": 198.8,
+            "n": 26
+          },
+          "pan": {
+            "p95": 13.4,
+            "p50": 13.3,
+            "n": 140
+          },
+          "cardsInDomAfterPan": 500
+        },
+        "samples": [
+          {
+            "ready": 7137,
+            "reload": 6966,
+            "tbt": 3491,
+            "drag": 397.8,
+            "pan": 172.4
+          },
+          {
+            "ready": 7120,
+            "reload": 7372,
+            "tbt": 3507,
+            "drag": 437.6,
+            "pan": 13.4
+          },
+          {
+            "ready": 7049,
+            "reload": 7015,
+            "tbt": 3415,
+            "drag": 397.9,
+            "pan": 13.4
+          }
+        ]
+      },
+      "Pengguna": {
+        "first": {
+          "readyMs": 2110,
+          "idleMs": 2977,
+          "fcp": 2084,
+          "lcp": 2640,
+          "tbt": 393,
+          "longTasks": 3,
+          "longMax": 287,
+          "fullMs": null,
+          "fullCount": null,
+          "dom": 5263,
+          "requests": 37,
+          "fromCache": 0,
+          "jsKB": 185.3,
+          "jsRawKB": 499.6,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 5,
+          "apiKB": 7.5,
+          "apiRawKB": 84.4,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/users",
+            "/api/divisions"
+          ]
+        },
+        "reload": {
+          "readyMs": 1862,
+          "idleMs": 2713,
+          "fcp": 1820,
+          "lcp": 2844,
+          "tbt": 640,
+          "longTasks": 2,
+          "longMax": 631,
+          "fullMs": null,
+          "fullCount": null,
+          "dom": 5263,
+          "requests": 37,
+          "fromCache": 1,
+          "jsKB": 185.3,
+          "jsRawKB": 499.6,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 5,
+          "apiKB": 7.5,
+          "apiRawKB": 84.4,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/users",
+            "/api/divisions"
+          ]
+        },
+        "samples": [
+          {
+            "ready": 2119,
+            "reload": 1856,
+            "tbt": 383
+          },
+          {
+            "ready": 2110,
+            "reload": 1862,
+            "tbt": 407
+          },
+          {
+            "ready": 2094,
+            "reload": 1871,
+            "tbt": 393
+          }
+        ]
+      },
+      "Pengguna (Admin)": {
+        "first": {
+          "readyMs": 2076,
+          "idleMs": 2955,
+          "fcp": 2052,
+          "lcp": 2624,
+          "tbt": 394,
+          "longTasks": 3,
+          "longMax": 288,
+          "fullMs": null,
+          "fullCount": null,
+          "dom": 5416,
+          "requests": 37,
+          "fromCache": 0,
+          "jsKB": 185.3,
+          "jsRawKB": 499.6,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 5,
+          "apiKB": 7.6,
+          "apiRawKB": 84.5,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/users",
+            "/api/divisions"
+          ]
+        },
+        "reload": {
+          "readyMs": 1880,
+          "idleMs": 2747,
+          "fcp": 1828,
+          "lcp": 2900,
+          "tbt": 667,
+          "longTasks": 2,
+          "longMax": 655,
+          "fullMs": null,
+          "fullCount": null,
+          "dom": 5416,
+          "requests": 37,
+          "fromCache": 1,
+          "jsKB": 185.3,
+          "jsRawKB": 499.6,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 5,
+          "apiKB": 7.6,
+          "apiRawKB": 84.5,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/users",
+            "/api/divisions"
+          ]
+        },
+        "samples": [
+          {
+            "ready": 2094,
+            "reload": 1885,
+            "tbt": 417
+          },
+          {
+            "ready": 2064,
+            "reload": 1872,
+            "tbt": 394
+          },
+          {
+            "ready": 2076,
+            "reload": 1880,
+            "tbt": 389
+          }
+        ]
+      },
+      "Profil": {
+        "first": {
+          "readyMs": 2106,
+          "idleMs": 2993,
+          "fcp": 2072,
+          "lcp": 2072,
+          "tbt": 164,
+          "longTasks": 2,
+          "longMax": 143,
+          "fullMs": null,
+          "fullCount": null,
+          "dom": 241,
+          "requests": 37,
+          "fromCache": 0,
+          "jsKB": 178.6,
+          "jsRawKB": 482.7,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 6,
+          "apiKB": 2.4,
+          "apiRawKB": 1.4,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/notifications/settings",
+            "/api/push/subscriptions"
+          ]
+        },
+        "reload": {
+          "readyMs": 1805,
+          "idleMs": 2665,
+          "fcp": 1756,
+          "lcp": 1756,
+          "tbt": 32,
+          "longTasks": 1,
+          "longMax": 82,
+          "fullMs": null,
+          "fullCount": null,
+          "dom": 241,
+          "requests": 37,
+          "fromCache": 1,
+          "jsKB": 178.6,
+          "jsRawKB": 482.7,
+          "cssKB": 16,
+          "cssRawKB": 75.4,
+          "apiN": 6,
+          "apiKB": 2.4,
+          "apiRawKB": 1.4,
+          "apis": [
+            "/api/auth/me",
+            "/api/notifications?limit=1",
+            "/api/push/key",
+            "/api/notifications/settings",
+            "/api/push/subscriptions"
+          ]
+        },
+        "samples": [
+          {
+            "ready": 2122,
+            "reload": 1805,
+            "tbt": 192
+          },
+          {
+            "ready": 2106,
+            "reload": 1816,
+            "tbt": 164
+          },
+          {
+            "ready": 2093,
+            "reload": 1796,
+            "tbt": 145
+          }
+        ]
+      }
+    }
+  },
+  "api": {
+    "manajer /api/auth/me": {
+      "p50": 3.2,
+      "p95": 33.1,
+      "kb": 0.9
+    },
+    "manajer /api/notifications?limit=1": {
+      "p50": 2.8,
+      "p95": 4.5,
+      "kb": 0.3
+    },
+    "manajer /api/push/key": {
+      "p50": 2.3,
+      "p95": 5.4,
+      "kb": 0.1
+    },
+    "manajer /api/todos": {
+      "p50": 2.4,
+      "p95": 4.6,
+      "kb": 0
+    },
+    "manajer /api/panggil/targets": {
+      "p50": 2.7,
+      "p95": 4.8,
+      "kb": 2.4
+    },
+    "manajer /api/board?division=139": {
+      "p50": 159.1,
+      "p95": 167.8,
+      "kb": 844.8
+    },
+    "manajer /api/me/task-counts": {
+      "p50": 10.5,
+      "p95": 19.9,
+      "kb": 0.1
+    },
+    "manajer /api/labels": {
+      "p50": 2.7,
+      "p95": 4.4,
+      "kb": 0.5
+    },
+    "manajer /api/divisions": {
+      "p50": 3.8,
+      "p95": 5.1,
+      "kb": 23
+    },
+    "manajer /api/people": {
+      "p50": 3.2,
+      "p95": 4.9,
+      "kb": 16.1
+    },
+    "manajer /api/users": {
+      "p50": 5,
+      "p95": 10.4,
+      "kb": 60.1
+    },
+    "admin /api/auth/me": {
+      "p50": 2.8,
+      "p95": 16,
+      "kb": 0.9
+    },
+    "admin /api/notifications?limit=1": {
+      "p50": 3,
+      "p95": 5.4,
+      "kb": 0.5
+    },
+    "admin /api/push/key": {
+      "p50": 2,
+      "p95": 4.2,
+      "kb": 0.1
+    },
+    "admin /api/todos": {
+      "p50": 3.8,
+      "p95": 11.5,
+      "kb": 0
+    },
+    "admin /api/panggil/targets": {
+      "p50": 2.6,
+      "p95": 4.5,
+      "kb": 0.1
+    },
+    "admin /api/board": {
+      "p50": 193.4,
+      "p95": 224.3,
+      "kb": 1100.7
+    },
+    "admin /api/me/task-counts": {
+      "p50": 21,
+      "p95": 24.5,
+      "kb": 0.1
+    },
+    "admin /api/labels": {
+      "p50": 3,
+      "p95": 5.7,
+      "kb": 3.8
+    },
+    "admin /api/divisions": {
+      "p50": 3.6,
+      "p95": 5.6,
+      "kb": 23
+    },
+    "admin /api/people": {
+      "p50": 3.7,
+      "p95": 10.1,
+      "kb": 16.1
+    },
+    "admin /api/users": {
+      "p50": 4.9,
+      "p95": 7.5,
+      "kb": 60.1
+    },
+    "manajer /api/tasks/T-x": {
+      "p50": 8.1,
+      "p95": 15.7,
+      "kb": 2.4
+    },
+    "manajer /api/activities?week=2026-12-22&division=139": {
+      "p50": 8,
+      "p95": 13,
+      "kb": 205
+    },
+    "manajer /api/timeline/events?month=2026-12&division=139": {
+      "p50": 4.9,
+      "p95": 9.1,
+      "kb": 18.2
+    },
+    "manajer /api/timeline/notes?division=139": {
+      "p50": 3.2,
+      "p95": 7.4,
+      "kb": 0
+    },
+    "manajer /api/archive?division=139": {
+      "p50": 12.7,
+      "p95": 18,
+      "kb": 16.8
+    },
+    "manajer /api/whiteboard/boards/:id": {
+      "p50": 32.1,
+      "p95": 49.7,
+      "kb": 388.3
+    },
+    "manajer /api/notifications/settings": {
+      "p50": 2.6,
+      "p95": 5.2,
+      "kb": 0
+    },
+    "manajer /api/push/subscriptions": {
+      "p50": 2.8,
+      "p95": 5.3,
+      "kb": 0
+    }
+  },
+  "memory": {
+    "desktop": {
+      "minutes": 0,
+      "hops": 0,
+      "pages": 0,
+      "start": {
+        "heapMB": 42.6,
+        "nodes": 74199,
+        "listeners": 9226
+      },
+      "end": {
+        "heapMB": 42.8,
+        "nodes": 74199,
+        "listeners": 9226
+      }
+    },
+    "ponsel": {
+      "minutes": 0,
+      "hops": 0,
+      "pages": 0,
+      "start": {
+        "heapMB": 42.6,
+        "nodes": 71888,
+        "listeners": 9226
+      },
+      "end": {
+        "heapMB": 42.8,
+        "nodes": 71888,
+        "listeners": 9226
+      }
+    }
+  },
+  "bundle": {
+    "jsKB": 1569,
+    "jsGzKB": 487.1,
+    "cssKB": 75.4,
+    "files": 38,
+    "largest": [
+      {
+        "f": "WbNoteEditor-xCj0wly0.js",
+        "kb": 565.8,
+        "gzKB": 164.4
+      },
+      {
+        "f": "WhiteboardPage-DoHh4Mdf.js",
+        "kb": 379.1,
+        "gzKB": 116
+      },
+      {
+        "f": "index-oJYBMXJU.js",
+        "kb": 197.3,
+        "gzKB": 60.7
+      },
+      {
+        "f": "index-DGVGPa8X.css",
+        "kb": 75.4,
+        "gzKB": 15.2
+      },
+      {
+        "f": "runtime-core.esm-bundler-BX2KspQw.js",
+        "kb": 67,
+        "gzKB": 26
+      },
+      {
+        "f": "TaskFormPanel-GPGsh-ac.js",
+        "kb": 62,
+        "gzKB": 17.6
+      },
+      {
+        "f": "BoardPage-BL69DHdC.js",
+        "kb": 46.9,
+        "gzKB": 14.4
+      },
+      {
+        "f": "TaskForm-CQWJQzAY.js",
+        "kb": 36.3,
+        "gzKB": 11.2
+      }
+    ]
+  },
+  "errors": []
+}
